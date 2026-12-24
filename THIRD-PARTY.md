@@ -13,9 +13,10 @@ MIT, see `LICENSE`.
 | [Dragonbox](https://github.com/jk-jeon/dragonbox) | Apache 2.0 with LLVM exceptions, chosen from two | The same |
 | Microsoft's C runtime, `libcmt.lib` and `libvcruntime.lib` | Microsoft's own terms | Start and end of the program, copying of memory |
 
-The list was made with Blood 0.0.21 and not yet again for 0.0.22, from the names of the functions in the linked program (`/MAP` of the linker), compared with Blood's
-`THIRD-PARTY-NOTICES.md`. What else is named there is not in the program: no tables of Unicode, FDLIBM, musl or Brotli.
-Make it again when the version of Blood or the packages in `package.lock` change.
+The list was made with Blood 0.0.21 and not yet again for 0.0.22, from the names of the functions in the linked program
+(`/MAP` of the linker), compared with Blood's `THIRD-PARTY-NOTICES.md`. What else is named there is not in the program:
+no tables of Unicode, FDLIBM, musl or Brotli. Make it again when the version of Blood or the packages in `package.lock`
+change.
 
 **Nothing of Mojang's** is in the repository or in the program. Models, textures and letters are read from the player's
 own jar while it runs. The sizes of chests, villagers and the like, and what blocks do to light, were read from the

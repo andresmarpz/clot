@@ -1,0 +1,43 @@
+# What it draws, and what not
+
+**Coordinates** are those of the world if the file says where it stood, in `Psychomode.Origin` as
+[LITEMATIC.md](LITEMATIC.md) has it: files saved by [Psychomode](https://github.com/andresmarpz/psychomode)
+do. `--origin X,Y,Z` names the place of the lowest north-west corner instead and wins. With neither they count from that
+corner. The first lines of the output say which it is. Cells of `structure_void`, of which a file says nothing, are left
+out.
+
+- Block models as the game has them, with its fixed shade by the direction of a face.
+- Light by the rules of the game: 0 to 15 for each block, from the sky and from lamps, stopped by full blocks and by the
+  closed sides of slabs and stairs, with soft corners. `--time` chooses the colours. The shadows of the sun are not the
+  game's, which has none; `--flat` leaves all of it out.
+- What a block gives off and stops is in the game's code, not in its data. `src/models/glow.blood` derives it from the
+  model and has lists for the rest, for 26.4.1. Unknown blocks count as full ones without light, and the output names
+  them.
+- The darkest places are brighter than in the game, and the night is darker than there: one has to see the plan, and to
+  see by its lamps.
+- Blocks that the game draws with code have no model in its jar. `src/models/shapes.blood` has shapes for chests of all
+  kinds, shulker boxes, banners with their patterns, heads, decorated pots with their sherds, conduits, bells and
+  statues of copper golems, with the numbers of 26.4.1. The few others, such as end portals, become a box with a cross
+  on each side, and the output names them. Blocks that the jar doesn't know become a magenta one.
+- What is written on signs, on both sides, in the colour of the side; colours of single words are left out.
+- Entities in the file: villagers with the clothes of their biome, trade and level, wandering traders, frames with their
+  item, armor stands in their pose, boats, minecarts with their load, paintings. All others are a box of their size, and
+  the output names them. `--no-entities` leaves all of them out.
+- Properties that a file leaves out are taken as the game most likely has them, and the output names those too.
+- Grass, leaves and water have the colours of plains, whatever the biome will be.
+- Water and lava are flat in their block; the game slopes them where they flow.
+- Glass and water are drawn last, far ones first, each mixed with what is behind it. Water takes away more of it the
+  longer the way through the water is, so a map shows where a lake is deep.
+
+## What looks different from the game
+
+- Dusk and night are chosen by eye. The shadows of the sun have small steps from close by, and there are none under
+  water.
+- At the edge of the file, and with `--cut`, the sky shines into what is opened.
+- Nothing moves: banners hang straight, chests are shut. Minecarts don't tilt with a rail on a slope.
+- Player heads have the usual face. Books on lecterns, what stands wear, who rides in a boat and the pictures of maps
+  are missing; the output names them.
+- Which of its several looks a stone or a patch of grass has is not the same as in the game, and plants stand in the
+  middle of their block.
+- Letters that the game's jar doesn't have, such as Chinese ones, are question marks.
+- Inside one block, clear faces that cross may be drawn in the wrong order.

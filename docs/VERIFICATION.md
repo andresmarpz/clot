@@ -1,0 +1,37 @@
+# What was tried, and what wasn't
+
+"Works" needs a test or a picture that someone looked at. The rest is listed as not verified.
+
+- **Tests**: 124 in Blood, on a jar and schematics that they make themselves. One makes 16 random edits and compares
+  each picture with that of a build drawn from nothing, on the processor and on the card. Planted faults make them fail:
+  a mirrored picture, rulers one block off, swapped halves of chests, signs turned the wrong way, a wrong or ignored
+  origin.
+- **Two renderers**: eleven pictures of real builds and samples, drawn by both at twice the size: at most 0.04 % of the
+  pixels differ by more than 16 of 255, and none by the order of glass and water. A test compares them on every run
+  where there is a card.
+- **Files read and written again**: eight real builds, with up to 17 regions: the same picture, and the same data of all
+  blocks with data. Several regions become one.
+  Pending ticks and a preview picture are not kept.
+- **The server**: a real exchange over standard input and output, and the window with a file that changed under it.
+- **macOS**: on an Apple M5 a sample of all shapes and a small house came out the same as on Windows, pixel for pixel.
+- **By eye**, with the jar of 26.4.1: the three samples from several sides, and a real build of 295 states beside the
+  pictures of an earlier renderer: every edge and all villagers in the same places.
+- **Files that Psychomode saved** in its live test: drawn at the place that they name, with their villager and frame.
+- **Light** against the game's own classes for all 37,840 states: 26 differ, none that matters.
+- **Shapes**: of the game's 1310 blocks only `end_portal`, `end_gateway`, `moving_piston` and the upper half of a young
+  `pitcher_crop` are still boxes.
+- **Limits**: 256 MB unzipped, 67,108,864 blocks in a region, 134 million cells in the box around all regions to draw
+  it, and 33 million to edit it.
+
+Not verified:
+
+- Cards of AMD and Intel. A card without "rasterizer ordered views" is refused, and the server then takes the processor.
+- What a joined block looks like beside one that the game itself joined: the rules were written from memory of the
+  game's.
+- **A computer without the Visual Studio Build Tools.** Only the list of DLLs was checked. Processors without AVX2 can't
+  run it: Blood builds for x86-64-v3.
+- **Linux** beyond CI: the tests, `bench` and `sample`. No picture with a game's jar was looked at there.
+- Files with entities that Litematica itself wrote, or with regions of a negative size.
+- Pictures beside screenshots of the game, and whether monsters do appear on the places that `--dark` marks.
+- Other versions of the game, resource packs, and blocks of other mods, which become magenta boxes.
+- Signs as before 1.21.5 and before 1.20: only with texts made for the tests.

@@ -1,0 +1,70 @@
+# Architecture
+
+One program: a command line, a server for agents and a window, all over the same open build.
+
+    .litematic ──> schematic ──> world ──> render ──> PNG or window
+                      ^            ^          ^
+     steps ──> editor ┘   models ──┘          └── processor, or graphics card
+                            ^
+                 the player's own jar (game)
+
+## Layers
+
+The source is in `src/`, a folder for each layer. A file uses its own folder and those above it in this table, never
+those below. `tools/check_layers.py` checks that, in CI too; with `--graph` it prints who uses whom.
+
+| Folder | What it knows | Files |
+|---|---|---|
+| `graphics` | Pixels and quads. Nothing of Minecraft | `picture`, `quad`; `raster`, the renderer on the processor; `camera`; `png` |
+| `platform` | The system | `win`, calls into Windows and COM; `launch`, the window as a process of its own |
+| `game` | The player's game and its data | `install`, where it is; `jar`; `nbt`; `state`, block states; `assets`, models and textures; `font` |
+| `models` | How a block or an entity looks, and what it does to light | `bake`, states as faces; `rig`, `shapes`, blocks that the game draws in code; `signs`; `beings`, entities; `glow`; `catalog`, which blocks there are |
+| `schematic` | A build and its file | `litematic` reads; `write`; `build`, blocks that can change; `area`, boxes as text |
+| `editor` | Changing and asking | `edit`, the steps; `join`, fences, stairs, doors; `turn`; `ask`, answers as text |
+| `world` | A build in its light | `scene`, all faces that can be seen; `light`; `hour`, colours of the time of day |
+| `render` | From a scene to a picture | `options`; `draw`; `gpu`, the renderer on the card; `grid`, `label`; `steps`, how long each took |
+| `app` | What stays open | `studio`, the build with all that is kept; `mcp`, the server; `window` |
+| `cli` | The commands | `run`, `commands`, `inspect`, `usage`; `sample` and `bench`, builds to look at and to measure with |
+
+Beside them are `main.blood`, the entry, and `error.blood`, what went wrong in words, which everyone may use.
+
+A folder is no namespace, as Blood's own style has it: `src/world/light.blood` is `clot.light`. So a file can move
+without a change in those that use it.
+
+## Where does a change go?
+
+| You want to | Look at |
+|---|---|
+| Add a step for `edit` | `editor/edit.blood`: `HELP` and `Work.step` |
+| Add a question for `ask` | `editor/ask.blood` |
+| Add a tool of the server | `app/mcp.blood` |
+| Add an option of pictures | `render/options.blood`, then `render/draw.blood` |
+| Draw a block that is a box with a cross | `models/shapes.blood` |
+| Draw an entity | `models/beings.blood` |
+| Correct how a block shines | `models/glow.blood` |
+| Follow a new version of the game | `tools/States.java`, `clot states` |
+
+## From a step to its picture
+
+1. `clot.edit` reads all steps, changes a copy of the build and lets blocks join. If one step is wrong, the copy is
+   thrown away.
+2. `clot.scene` puts the build into a grid of shapes. Shapes, textures and the jar are kept as long as the program runs.
+3. `clot.light` works out the light of the whole build, and `Field.changes` compares it with the light before, row by
+   row.
+4. `Scene.draw_over` makes new faces only for parts of the build, 16 rows of one layer each, that changed or have a
+   change nearby. The others keep theirs.
+5. The picture from the sun is drawn, then that from the eye. The card gets only the parts that are new.
+6. `clot.png` packs the picture on all cores.
+
+Another view of the same build needs only the last picture and step 6.
+
+## Rules that hold it together
+
+- **The picture doesn't depend on how it was made**: not on the number of cores, nor on what was edited before. Quads
+  have one order, and each band of the picture sees all of them in it. A test compares pictures after random edits with
+  those of a build drawn from nothing.
+- **Two renderers, one picture.** Both use the same quads and the same whole numbers for edges. A test compares them
+  where there is a card.
+- **The system stays outside.** Files, the clock, calls into Windows and the card are services in Blood's sense: a
+  function says in `needs` what it touches, and tests give it something else.
+- **A wrong word changes nothing.** Steps are all or nothing, and an unknown block is refused with the nearest names.
