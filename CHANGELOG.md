@@ -14,4 +14,7 @@
 
 - After an edit only the parts around it get new light and faces: the picture after an edit of a build of 200 x 80 x 200
   takes 0.05 s instead of 0.32 to 0.41 s on the graphics card.
+- The shadows of the sun have smooth edges instead of small steps.
+- The processor skips faces that are hidden before it works them out, and after an edit draws the shadows again only near
+  it.
 - The source is in layers under `src/`.

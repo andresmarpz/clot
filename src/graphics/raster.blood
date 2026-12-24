@@ -60,14 +60,29 @@ pub struct Sun {
 /// No sun, for the night and for flat pictures.
 pub fn no_sun() -> Sun { Sun { seen: Sheet { w: 0, h: 0, bands: [] }, matrix: math.Mat4.IDENTITY, beam: math.Vec3.ZERO, span: 1.0, grain: 0.0 } }
 
-/// Whether the sun reaches a point, given as pixels of its picture and what the depth buffer holds there.
+/// How far a point is moved off its face before the sun is asked, in pixels of the sun's picture, so that no face lies in its
+/// own shadow.
+pub const OFF: f32 = 2.5
+
+/// How much of the sun reaches a point, 0 to 1, given as pixels of its picture and what the depth buffer holds there: the mean
+/// over two pixels each way, which makes the edges of shadows smooth. Beyond the picture there is no shadow.
 @inline
-priv fn Sun.reaches(s: Sun, x: f32, y: f32, front: f32) -> bool {
-    if x < 0.0 || y < 0.0 { return true }
+priv fn Sun.reaches(s: Sun, x: f32, y: f32, front: f32) -> f32 {
+    if x < 1.0 || y < 1.0 { return 1.0 }
     let i = x.to_u64()
     let j = y.to_u64()
-    if i >= s.seen.w || j >= s.seen.h { return true }
-    front >= s.seen.deep(i, j)
+    if i + 1 >= s.seen.w || j + 1 >= s.seen.h { return 1.0 }
+    let u = x - i.to_f32()
+    let v = y - j.to_f32()
+    let sum: f32 = 0.0
+    for k in 0u64..3 {
+        let row = j + k - 1
+        let depth = s.seen.bands[row / ROWS].depth.view_of()
+        let at = row % ROWS * s.seen.w + i
+        let part = (if front >= depth[at - 1] { 1.0 - u } else { 0.0 }) + (if front >= depth[at] { 1.0 } else { 0.0 }) + (if front >= depth[at + 1] { u } else { 0.0 })
+        sum += part * (if k == 0 { 1.0 - v } else if k == 1 { 1.0 } else { v })
+    }
+    sum * 0.25
 }
 
 /// How far things are, from what the depth buffer holds, and what water does over such a way.
@@ -414,10 +429,11 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
                     let r = (r0[0] + rest[0].dx * k) * far
                     let g = (r0[1] + rest[1].dx * k) * far
                     let b = (r0[2] + rest[2].dx * k) * far
-                    if shone && sun.reaches((r0[3] + rest[3].dx * k) * far, (r0[4] + rest[4].dx * k) * far, (r0[5] + rest[5].dx * k) * far) {
-                        r += beam.x
-                        g += beam.y
-                        b += beam.z
+                    if shone {
+                        let part = sun.reaches((r0[3] + rest[3].dx * k) * far, (r0[4] + rest[4].dx * k) * far, (r0[5] + rest[5].dx * k) * far)
+                        r += beam.x * part
+                        g += beam.y * part
+                        b += beam.z * part
                     }
                     let seen = toned(texel, r, g, b)
                     if kind == .Solid {
@@ -457,7 +473,7 @@ pub fn draw_lit(mut s: Sheet, quads: [clot.quad.Quad], textures: [clot.picture.T
 /// The place of a quad's corner in the picture of the sun. It is taken a little before the face, so that this one doesn't
 /// lie in its own shadow.
 priv fn Sun.place(s: Sun, p: math.Vec3, out: math.Vec3) -> [f32; 3] {
-    let v = s.matrix.mul_vec4(p.add(out.scale(s.grain * 1.5)).extend(1.0))
+    let v = s.matrix.mul_vec4(p.add(out.scale(s.grain * OFF)).extend(1.0))
     [(v.x + 1.0) * 0.5 * s.seen.w.to_f32(), (1.0 - v.y) * 0.5 * s.seen.h.to_f32(), 2.0 - v.z + SLACK / s.span]
 }
 

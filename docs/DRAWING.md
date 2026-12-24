@@ -31,8 +31,8 @@ out.
 
 ## What looks different from the game
 
-- Dusk and night are chosen by eye. The shadows of the sun have small steps from close by, and there are none under
-  water.
+- Dusk and night are chosen by eye. The shadows of the sun have smooth edges, a little wider in large builds, and there
+  are none under water.
 - At the edge of the file, and with `--cut`, the sky shines into what is opened.
 - Nothing moves: banners hang straight, chests are shut. Minecarts don't tilt with a rail on a slope.
 - Player heads have the usual face. Books on lecterns, what stands wear, who rides in a boat and the pictures of maps

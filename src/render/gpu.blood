@@ -59,7 +59,7 @@ const SHADERS: str = """
         p.place = 0;
         if (lit > 0 && p.shine > 0) {
             float3 a = asfloat(quads.Load3(q)), b = asfloat(quads.Load3(q + 20)), c = asfloat(quads.Load3(q + 40));
-            float4 s = mul(sun, float4(at + normalize(cross(b - a, c - a)) * grain * 1.5, 1));
+            float4 s = mul(sun, float4(at + normalize(cross(b - a, c - a)) * grain * 2.5, 1));
             p.place = float3((s.x + 1) * 0.5 * 2048, (1 - s.y) * 0.5 * 2048, 2 - s.z + slack);
         }
         p.at = mul(camera, float4(at, 1));
@@ -91,9 +91,17 @@ const SHADERS: str = """
         if (lit == 0) return parts(t) * p.what.y >> 8;
         float3 tone = p.tone;
         if (p.shine > 0) {
-            bool reached = true;
-            if (p.place.x >= 0 && p.place.y >= 0 && p.place.x < 2048 && p.place.y < 2048) reached = p.place.z * 0.5 >= seen.Load(int3(p.place.xy, 0));
-            if (reached) tone += beam.rgb * p.shine;
+            float part = 1;
+            if (p.place.x >= 1 && p.place.y >= 1 && p.place.x < 2047 && p.place.y < 2047) {
+                int2 i = int2(p.place.xy);
+                float2 f = p.place.xy - i;
+                float3 across = float3(1 - f.x, 1, f.x), down = float3(1 - f.y, 1, f.y);
+                part = 0;
+                for (int k = 0; k < 3; k++) for (int n = 0; n < 3; n++)
+                    if (p.place.z * 0.5 >= seen.Load(int3(i.x + n - 1, i.y + k - 1, 0))) part += across[n] * down[k];
+                part *= 0.25;
+            }
+            tone += beam.rgb * p.shine * part;
         }
         return min(uint3(float3(parts(t)) * max(tone, 0)), 255);
     }
