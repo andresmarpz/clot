@@ -7,6 +7,8 @@ namespace clot.gpu
 const WORDS: u64 = 36
 /// The nearest that anything is drawn, as in `clot.camera`.
 const NEAR: f32 = 0.05
+/// Quads that are packed before they go to the card.
+const AT_ONCE: u64 = 65_536
 /// The size of the picture that the sun has, each way.
 const SUN: u64 = 2048
 /// Bytes of memory for descriptions and results.
@@ -573,12 +575,24 @@ pub fn Card.load(mut c: Card, key: str, d: clot.scene.Drawing, textures: Vec<clo
         c.widen(mut quads, end * WORDS)?
         c.quads = quads
     }
-    let words = std.tasks.par_map_dynamic(fresh, 4) { i =>
-        let out: Vec<u32> = Vec.filled(d.quads[i].len() * WORDS, 0)
-        pack(mut out, d.quads[i], 0)
-        out
+    // Some at a time: all of a large build at once would be a copy of it in the card's large format.
+    let from: u64 = 0
+    while from < fresh.len() {
+        let to = from
+        let quads: u64 = 0
+        while to < fresh.len() && quads < AT_ONCE {
+            quads += d.quads[fresh[to]].len()
+            to += 1
+        }
+        let some = fresh.slice(from, to)
+        let words = std.tasks.par_map_dynamic(some, 4) { i =>
+            let out: Vec<u32> = Vec.filled(d.quads[i].len() * WORDS, 0)
+            pack(mut out, d.quads[i], 0)
+            out
+        }
+        for i in 0..some.len() { c.send(c.quads, parts[some[i]].1 * WORDS, words[i]) }
+        from = to
     }
-    for i in 0..fresh.len() { c.send(c.quads, parts[fresh[i]].1 * WORDS, words[i]) }
     let list: Vec<u32> = []
     for i in 0..parts.len() { for k in 0..d.quads[i].len() { list.push((parts[i].1 + k).to_u32()) } }
     let order = c.order
