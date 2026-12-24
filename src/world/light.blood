@@ -93,6 +93,169 @@ pub fn Field.changes(now: Field, old: Field) -> Option<Vec<bool>> needs { std.ta
     .Some(rows)
 }
 
+/// How far a change can reach: light starts at 15 and loses at least 1 with each step.
+const REACH: u64 = 15
+
+/// Cells of the grid, from `low` up to and with `high`.
+@derive(Copy)
+struct Range {
+    low: [u64; 3]
+    high: [u64; 3]
+}
+
+/// One of the two lights, while it is worked out again.
+struct Job {
+    lamp: bool
+    range: Range
+    level: Vec<u8>
+    /// The rows of the grid in which it is another one than before.
+    rows: Vec<bool>
+}
+
+/// Brings the light of a scene without a cut up to date after a change of blocks, and says which rows of the grid, layer by
+/// layer, have other blocks or another light than before. None, and nothing done, if all has to be worked out anew.
+pub fn Field.follow(mut f: Field, s: clot.scene.Scene) -> Option<Vec<bool>> needs { std.tasks.Tasks } {
+    let n = f.cells.len()
+    if n == 0 || f.size != s.grid || n != s.cells.len() || f.lamp.len() != n || f.sky.len() != n { return .None }
+    let wide = f.size[0]
+    let deep = f.size[2]
+    let rows: Vec<u64> = []
+    for r in 0..f.size[1] { rows.push(r) }
+    // For each layer the rows that changed, and from where to where along x.
+    let found = std.tasks.par_map(rows) { y =>
+        let out: Vec<(u64, u64, u64)> = []
+        for z in 0..deep {
+            let a = (y * deep + z) * wide
+            if f.cells.view_of()[a..a + wide] == s.cells.view_of()[a..a + wide] { continue }
+            let from = a
+            while f.cells[from] == s.cells[from] { from += 1 }
+            let to = a + wide - 1
+            while f.cells[to] == s.cells[to] { to -= 1 }
+            out.push((z, from - a, to - a))
+        }
+        out
+    }
+    let all: Vec<bool> = Vec.filled(f.size[1] * deep, false)
+    let r = Range { low: [wide, f.size[1], deep], high: [0, 0, 0] }
+    let any = false
+    for y in 0..found.len() {
+        for c in found[y] {
+            any = true
+            all[y * deep + c.0] = true
+            r.low = [std.num.min(r.low[0], c.1), std.num.min(r.low[1], y), std.num.min(r.low[2], c.0)]
+            r.high = [std.num.max(r.high[0], c.2), std.num.max(r.high[1], y), std.num.max(r.high[2], c.0)]
+        }
+    }
+    if !any { return .Some(all) }
+    for i in 0u64..3 {
+        r.low[i] = if r.low[i] > REACH + 1 { r.low[i] - REACH } else { 1 }
+        r.high[i] = std.num.min(r.high[i] + REACH, f.size[i] - 2)
+    }
+    // The light of the sky comes down all the way below a change.
+    let below = r
+    below.low[1] = 1
+    // Of the whole build it is faster anew, with nothing to compare.
+    if (r.high[0] - r.low[0]) * (r.high[2] - r.low[2]) * 2 > wide * deep { return .None }
+    f.bodies.clear()
+    for shape in s.shapes { f.bodies.push(shape.body) }
+    for y in 0..found.len() {
+        for c in found[y] {
+            let a = (y * deep + c.0) * wide
+            for i in a + c.1..a + c.2 + 1 { f.cells[i] = s.cells[i] }
+        }
+    }
+    let jobs: Vec<Job> = [
+        Job { lamp: true, range: r, level: std.mem.replace(mut f.lamp, []), rows: [] }
+        Job { lamp: false, range: below, level: std.mem.replace(mut f.sky, []), rows: [] }
+    ]
+    std.tasks.par_for_chunks_mut(mut jobs, 1) { _, mut some => for k in 0..some.len() { f.again(mut some[k]) } }
+    for j in jobs { for k in 0..j.rows.len() { all[k] = all[k] || j.rows[k] } }
+    let sky = jobs.pop() ?? Job { lamp: false, range: r, level: [], rows: [] }
+    let lamp = jobs.pop() ?? Job { lamp: true, range: r, level: [], rows: [] }
+    f.sky = std.mem.replace(mut sky.level, [])
+    f.lamp = std.mem.replace(mut lamp.level, [])
+    .Some(all)
+}
+
+/// Works the light in a range out again. What lies around it is as it was, and shines in.
+priv fn Field.again(f: Field, mut j: Job) {
+    let wide = f.size[0]
+    let deep = f.size[2]
+    let layer = wide * deep
+    let a = j.range.low
+    let b = j.range.high
+    let across = b[0] - a[0] + 1
+    let old: Vec<u8> = Vec.with_capacity(across * (b[2] - a[2] + 1) * (b[1] - a[1] + 1))
+    for y in a[1]..b[1] + 1 {
+        for z in a[2]..b[2] + 1 {
+            let row = y * layer + z * wide
+            for i in row + a[0]..row + b[0] + 1 {
+                old.push(j.level[i])
+                j.level[i] = 0
+            }
+        }
+    }
+    let queue: Vec<u32> = []
+    // The cells around the range, a side at a time.
+    for y in a[1]..b[1] + 1 {
+        for z in a[2]..b[2] + 1 { for x in [a[0] - 1, b[0] + 1] { queue.push((y * layer + z * wide + x).to_u32()) } }
+        for z in [a[2] - 1, b[2] + 1] { for x in a[0]..b[0] + 1 { queue.push((y * layer + z * wide + x).to_u32()) } }
+    }
+    for y in [a[1] - 1, b[1] + 1] { for z in a[2]..b[2] + 1 { for x in a[0]..b[0] + 1 { queue.push((y * layer + z * wide + x).to_u32()) } } }
+    if j.lamp {
+        for y in a[1]..b[1] + 1 {
+            for z in a[2]..b[2] + 1 {
+                let row = y * layer + z * wide
+                for i in row + a[0]..row + b[0] + 1 {
+                    let g = f.bodies[f.cells[i].to_u64()].gives.to_u8()
+                    if g > 0 {
+                        j.level[i] = g
+                        queue.push(i.to_u32())
+                    }
+                }
+            }
+        }
+    } else {
+        for z in a[2]..b[2] + 1 {
+            for x in a[0]..b[0] + 1 {
+                let c = z * wide + x
+                // Only in a column that is open to the sky is there all of its light.
+                let y = b[1] + 1
+                if y < f.size[1] - 1 && j.level[y * layer + c] < 15 { continue }
+                while y > a[1] {
+                    y -= 1
+                    let i = y * layer + c
+                    if f.stops_sky(i, y) { break }
+                    j.level[i] = 15
+                    queue.push(i.to_u32())
+                }
+            }
+        }
+    }
+    f.spread(mut j.level, mut queue)
+    j.rows = Vec.filled(f.size[1] * deep, false)
+    let n: u64 = 0
+    for y in a[1]..b[1] + 1 {
+        for z in a[2]..b[2] + 1 {
+            let row = y * layer + z * wide
+            let same = true
+            for i in row + a[0]..row + b[0] + 1 {
+                same = same && j.level[i] == old[n]
+                n += 1
+            }
+            j.rows[y * deep + z] = !same
+        }
+    }
+}
+
+/// Whether the full light of the sky doesn't come into a cell from the one above it.
+@inline
+priv fn Field.stops_sky(f: Field, i: u64, y: u64) -> bool {
+    let me = f.cells[i]
+    let over = f.cells[i + f.size[0] * f.size[2]]
+    me != 0 && (me == WALL || f.bodies[me.to_u64()].stops > 0) || y + 2 < f.size[1] && (me != 0 || over != 0) && clot.glow.between(f.bodies[over.to_u64()], f.bodies[me.to_u64()], 0)
+}
+
 /// Takes away all above a height, as the cut of a picture does.
 priv fn Field.lift(mut f: Field, cut: i64) {
     if cut >= f.size[1].to_i64() - 2 * RIM.to_i64() - 1 { return }
@@ -123,9 +286,7 @@ priv fn Field.fall(f: Field) -> Vec<u8> {
         for c in 0..layer {
             if !open[c] { continue }
             let i = y * layer + c
-            let me = f.cells[i]
-            let over = f.cells[i + layer]
-            if me != 0 && (me == WALL || f.bodies[me.to_u64()].stops > 0) || y + 2 < f.size[1] && (me != 0 || over != 0) && clot.glow.between(f.bodies[over.to_u64()], f.bodies[me.to_u64()], 0) {
+            if f.stops_sky(i, y) {
                 open[c] = false
                 continue
             }

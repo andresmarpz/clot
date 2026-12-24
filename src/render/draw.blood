@@ -295,13 +295,24 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
     if !hour.flat || o.dark {
         // Monsters stand between the blocks above the cut too, which the light of the picture doesn't have any more.
         if o.dark { dark = clot.light.lamps(s).dark() }
-        light = clot.light.both(s)
+    }
+    let made = "$cut ${o.time ?? "day"} ${o.flat}"
+    let old = std.mem.replace(mut h.light, clot.light.none())
+    // From here on what is held is of no use if something fails.
+    let same = h.made == made
+    h.made = ""
+    let changed: Option<Vec<bool>> = .None
+    if !hour.flat || o.dark {
+        // The lamps above a cut shine too, but the light that is held knows nothing of what is there.
+        if same && cut >= s.size[1].to_i64() - 1 { changed = old.follow(s) }
+        if changed is .Some {
+            light = move old
+        } else {
+            light = clot.light.both(s)
+            if same { changed = light.changes(old) }
+        }
     }
     steps.done("light")
-    // From here on what is held is of no use if something fails.
-    let made = "$cut ${o.time ?? "day"} ${o.flat}"
-    let changed: Option<Vec<bool>> = if h.made == made { light.changes(h.light) } else { .None }
-    h.made = ""
     h.number += 1
     s.draw_over(mut l, light, hour, mut h.drawing, changed, h.number)?
     if o.dark {
