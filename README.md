@@ -150,6 +150,7 @@ For a new version of the game, `States.java` asks the game itself about every bl
   blocks with data. Several regions become one.
   Pending ticks and a preview picture are not kept.
 - **The server**: a real exchange over standard input and output, and the window with a file that changed under it.
+- **macOS**: on an Apple M5 a sample of all shapes and a small house came out the same as on Windows, pixel for pixel.
 - **By eye**, with the jar of 26.4.1: the three samples from several sides, and a real build of 295 states beside the
   pictures of an earlier renderer: every edge and all villagers in the same places.
 - **Files that Psychomode saved** in its live test: drawn at the place that they name, with their villager and frame.
@@ -166,7 +167,7 @@ Not verified:
   game's.
 - **A computer without the Visual Studio Build Tools.** Only the list of DLLs was checked. Processors without AVX2 can't
   run it: Blood builds for x86-64-v3.
-- **macOS and Linux** beyond CI: the tests, `bench` and `sample`. No picture with a game's jar was looked at there.
+- **Linux** beyond CI: the tests, `bench` and `sample`. No picture with a game's jar was looked at there.
 - Files with entities that Litematica itself wrote, or with regions of a negative size.
 - Pictures beside screenshots of the game, and whether monsters do appear on the places that `--dark` marks.
 - Other versions of the game, resource packs, and blocks of other mods, which become magenta boxes.
