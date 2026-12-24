@@ -51,6 +51,7 @@ jobs:
         run: |
           clang --version
           blood --version
+          blood pkg fetch
           blood test
 
       - name: Build
@@ -104,6 +105,7 @@ jobs:
       - name: Test
         run: |
           blood --version
+          blood pkg fetch
           blood test
 
       - name: Build

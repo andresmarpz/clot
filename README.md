@@ -59,6 +59,7 @@ It needs Blood **0.0.22** exactly (`toolchain` in `package.blood`): the language
 On macOS (Apple silicon) it also needs the Xcode Command Line Tools, on Linux (x86-64 with AVX2, or arm64) Clang 16 or
 newer. Install Blood with its `install.sh --version 0.0.22`, then:
 
+    blood pkg fetch
     blood build clot.main -o clot
 
 There it draws on the processor only: `view`, `--gpu` and the window of the MCP server are for Windows so far. CI builds
@@ -80,8 +81,8 @@ reaches every linker started from the same window, so close it afterwards.
 `blood test` runs the tests. Hand out `THIRD-PARTY.md` together with the program: it has the licences of all that is in
 it.
 
-The first build fetches Blood's packages `color`, `image`, `math` and `zip` from GitHub, at the commits in
-`package.lock`.
+`blood pkg fetch` brings Blood's packages `color`, `image`, `math` and `zip` from GitHub, at the commits in
+`package.lock`. A new machine needs it once, before the first test.
 
 After a change to models or cameras, look at the result: `clot sample OUT.litematic` writes a schematic with stairs,
 fences, doors, rails and the like in a known order (`sample.blood` lists it). In its north-west corner five red blocks
