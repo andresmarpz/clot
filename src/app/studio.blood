@@ -167,14 +167,23 @@ priv fn Studio.show(mut s: Studio, only: Option<clot.area.Area>, bare: bool, mut
     s.shown = ""
     s.held.key = ""
     if !clot.scene.fits(s.build.size) { fail bad("the build is too large to draw") }
-    let r = s.build.region()
     if part is .Some(a) {
         let b = s.build.clone()
         b.fit(a.low, a.high)
-        r = b.region()
+        let r = b.region()
+        if bare { r.entities.clear() }
+        s.scene.place(mut s.lib, [move r])?
+    } else {
+        // The cells are lent to the region, as a copy of a large build takes long.
+        let cells = std.mem.replace(mut s.build.cells, [])
+        let list: Vec<clot.litematic.Region> = [s.build.region()]
+        list[0].cells = move cells
+        if bare { list[0].entities.clear() }
+        let failed: Option<clot.assets.Error> = .None
+        s.scene.place(mut s.lib, list) catch { e => { failed = .Some(e) } }
+        s.build.cells = std.mem.replace(mut list[0].cells, [])
+        if failed is .Some(e) { fail e }
     }
-    if bare { r.entities.clear() }
-    s.scene.place(mut s.lib, [move r])?
     s.shown = key
     steps.done("place")
     low

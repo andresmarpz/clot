@@ -311,6 +311,9 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
             light = clot.light.both(s)
             if same { changed = light.changes(old) }
         }
+    } else {
+        light = clot.light.blocks(s)
+        if same { changed = light.changes(old) }
     }
     steps.done("light")
     h.number += 1

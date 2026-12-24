@@ -149,10 +149,16 @@ pub fn Scene.place(mut s: Scene, mut l: clot.bake.Library, regions: Vec<clot.lit
             for k in 0..r.size[2] {
                 let row = from + j * layer + k * s.grid[0]
                 let own = (j * r.size[2] + k) * r.size[0]
-                for i in 0..r.size[0] {
-                    let n = numbers[r.cells[own + i].to_u64()]
-                    s.counts[n.to_u64()] += 1
-                    if n != NOTHING { cells[row + i] = n }
+                // Most blocks are like the one before them.
+                let i: u64 = 0
+                while i < r.size[0] {
+                    let state = r.cells[own + i]
+                    let from = i
+                    i += 1
+                    while i < r.size[0] && r.cells[own + i] == state { i += 1 }
+                    let n = numbers[state.to_u64()]
+                    s.counts[n.to_u64()] += i - from
+                    if n != NOTHING { for k in from..i { cells[row + k] = n } }
                 }
             }
         }

@@ -60,6 +60,13 @@ priv fn Field.shine(f: Field) -> Vec<u8> {
     level
 }
 
+/// Only the blocks up to the cut, for a flat picture: enough to see later what changed.
+pub fn blocks(s: clot.scene.Scene) -> Field {
+    let f = grid(s)
+    f.lift(s.cut)
+    f
+}
+
 /// Both lights of a scene, each worked out by a core of its own. The lamps above the cut shine as well.
 pub fn both(s: clot.scene.Scene) -> Field needs { std.tasks.Tasks } {
     let whole = grid(s)
@@ -79,12 +86,13 @@ pub fn Field.changes(now: Field, old: Field) -> Option<Vec<bool>> needs { std.ta
     for y in 0..now.size[1] { layers.push(y) }
     let wide = now.size[0]
     let deep = now.size[2]
+    let lit = now.lamp.len() > 0
     let found = std.tasks.par_map(layers) { y =>
         let out: Vec<bool> = Vec.filled(deep, false)
         for z in 0..deep {
             let a = (y * deep + z) * wide
             let b = a + wide
-            out[z] = now.cells.view_of()[a..b] != old.cells.view_of()[a..b] || now.lamp.view_of()[a..b] != old.lamp.view_of()[a..b] || now.sky.view_of()[a..b] != old.sky.view_of()[a..b]
+            out[z] = now.cells.view_of()[a..b] != old.cells.view_of()[a..b] || lit && (now.lamp.view_of()[a..b] != old.lamp.view_of()[a..b] || now.sky.view_of()[a..b] != old.sky.view_of()[a..b])
         }
         out
     }
