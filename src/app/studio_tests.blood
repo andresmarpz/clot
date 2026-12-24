@@ -213,13 +213,29 @@ test "a file has all blocks, words on signs and the place to count from when it 
     let t = studio()?
     t.open("again.litematic", bytes, .None)?
     assert t.build.low == [-3, 1, 0] && t.build.size == [6, 3, 5] && !t.build.world
-    for y in 1i64..4 { for z in 0i64..5 { for x in -3i64..3 { assert at(s, x, y, z) == at(t, x, y, z) } } }
+    for y in 1i64..4 { for z in 0i64..5 { for x in -3i64..3 { assert clot.defaults.complete(at(s, x, y, z)) == at(t, x, y, z) } } }
     assert t.answer("at 0,3,0")?.contains("Hello|you & me")
     assert t.build.about.version == 4242
     // Written again it is the same but for the time.
     let again = clot.litematic.open(t.bytes(1000)?)?
     let first = clot.litematic.open(bytes)?
     assert again.regions[0].cells == first.regions[0].cells && again.regions[0].tiles[0].raw == first.regions[0].tiles[0].raw
+}
+
+test "a file names every property of its blocks, and they are matched by name as before" {
+    let s = studio()?
+    s.edit("fill 0,0,0 oak_log\nfill 1,0,0 oak_log[y]\nfill 2,0,0 oak_log[x]\nfill 3,0,0 oak_slab\nfill 4,0,0 stone\nfill 5,0,0 mod:thing")?
+    assert at(s, 0, 0, 0) == "oak_log" && at(s, 3, 0, 0) == "oak_slab"
+    let file = clot.litematic.open(s.bytes(1)?)?
+    let r = file.regions[0]
+    // The bare log and the one with its default are one state of the file.
+    assert r.palette == ["minecraft:air", "minecraft:oak_log[axis=y]", "minecraft:oak_log[axis=x]", "minecraft:oak_slab[type=bottom,waterlogged=false]", "minecraft:stone", "mod:thing"]
+    assert r.cells == [1u32, 1, 2, 3, 4, 5]
+    let t = studio()?
+    t.open("again.litematic", s.bytes(1)?, .None)?
+    assert t.answer("find oak_log")? == "3 blocks: 0..2,0,0\n" && t.answer("find oak_slab[type=bottom]")? == "1 blocks: 3,0,0\n"
+    t.edit("replace oak_log stone\nreplace oak_slab oak_planks")?
+    assert at(t, 0, 0, 0) == "stone" && at(t, 2, 0, 0) == "stone" && at(t, 3, 0, 0) == "oak_planks"
 }
 
 test "with an origin the coordinates are those of the world, in the file as well" {

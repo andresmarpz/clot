@@ -1,5 +1,5 @@
-/// Writes a build as .litematic, as `docs/LITEMATIC.md` has it: one region, air first in its palette, only states that occur.
-/// Data of blocks and entities is written as it was read, but for its place.
+/// Writes a build as .litematic, as `docs/LITEMATIC.md` has it: one region, air first in its palette, only states that occur,
+/// each with every property that its block has: other programs don't fill in the game's defaults. Data of blocks and entities is written as it was read, but for its place.
 namespace clot.write
 
 /// The kinds of NBT that are written here.
@@ -126,12 +126,20 @@ priv fn state(mut b: std.bytes.Bytes, name: str) {
 pub fn file(b: clot.build.Build, version: i64, now: i64) -> Vec<u8> {
     let counts = b.counts()
     let numbers: Vec<u64> = Vec.filled(b.palette.len(), 0)
-    let used: Vec<u64> = [0]
+    // The palette of the file. Two states of the build are one there, if only defaults set them apart.
+    let used: Vec<str> = ["air"]
+    let listed: Map<str, u64> = Map.new()
     let blocks: u64 = 0
     for i in 1..b.palette.len() {
         if counts[i] == 0 { continue }
-        numbers[i] = used.len()
-        used.push(i)
+        let full = clot.defaults.complete(b.palette[i])
+        if listed.lookup(full) is .Some(n) {
+            numbers[i] = n
+        } else {
+            numbers[i] = used.len()
+            listed.insert(full.clone(), used.len())
+            used.push(move full)
+        }
         if b.solid(i.to_u32()) { blocks += counts[i] }
     }
     // Where the box lies, counted from the origin of the file, which is its lowest corner then.
@@ -168,7 +176,7 @@ pub fn file(b: clot.build.Build, version: i64, now: i64) -> Vec<u8> {
     head(mut out, LIST, "BlockStatePalette")
     out.push_byte(COMPOUND)
     out.push_u32_be(used.len().to_u32())
-    for i in used { state(mut out, b.palette[i]) }
+    for name in used { state(mut out, name) }
     let bits = clot.litematic.bits_for(used.len())
     let longs: Vec<u64> = Vec.filled((b.cells.len() * bits + 63) / 64, 0)
     for i in 0..b.cells.len() {

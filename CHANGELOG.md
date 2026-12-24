@@ -6,6 +6,8 @@
   as an edit inside; west, north and down still make all faces anew.
 - Large builds need less memory, as faces are held in a fifth of the space: a picture of the harbour, 1.5 million blocks,
   takes 208 MB instead of 322.
+- Files that Clot writes name every property of every block of the game, with the game's defaults where nothing was
+  said, so that other programs don't draw such blocks wrong or leave them out.
 
 ## 0.2.0
 

@@ -17,7 +17,7 @@ those below. `tools/check_layers.py` checks that, in CI too; with `--graph` it p
 |---|---|---|
 | `graphics` | Pixels and quads. Nothing of Minecraft | `picture`, `quad`; `mesh`, many quads in little room; `raster`, the renderer on the processor, with `dirty`, what of a picture to draw again; `camera`; `png` |
 | `platform` | The system | `win`, calls into Windows and COM; `launch`, the window as a process of its own |
-| `game` | The player's game and its data | `install`, where it is; `jar`; `nbt`; `state`, block states; `assets`, models and textures; `font` |
+| `game` | The player's game and its data | `install`, where it is; `jar`; `nbt`; `state`, block states; `defaults`, their properties; `assets`, models and textures; `font` |
 | `models` | How a block or an entity looks, and what it does to light | `bake`, states as faces; `rig`, `shapes`, blocks that the game draws in code; `signs`; `beings`, entities; `glow`; `catalog`, which blocks there are |
 | `schematic` | A build and its file | `litematic` reads; `write`; `build`, blocks that can change; `area`, boxes as text |
 | `editor` | Changing and asking | `edit`, the steps; `join`, fences, stairs, doors; `turn`; `ask`, answers as text |
@@ -43,7 +43,7 @@ without a change in those that use it.
 | Draw a block that is a box with a cross | `models/shapes.blood` |
 | Draw an entity | `models/beings.blood` |
 | Correct how a block shines | `models/glow.blood` |
-| Follow a new version of the game | `tools/States.java`, `clot states` |
+| Follow a new version of the game | `tools/States.java`, `clot states`; `tools/Defaults.java` for `game/defaults.blood` |
 
 ## From a step to its picture
 

@@ -247,9 +247,12 @@ priv fn replaced(mut c: clot.catalog.Catalog, l: clot.bake.Library, old: str, fr
     }
     let new = clot.state.parse(c.check(l, target)?)
     let known = c.of(l, new.id)
+    // A file says all properties, so one that changes nothing in the looks must be one that the new block has.
+    let has = clot.state.parse("x[${clot.defaults.of(new.id) ?? ""}]")
+    let listed = clot.defaults.of(new.id) is .Some(_)
     for p in s.props {
         if new.value(p.0) is .Some(_) { continue }
-        let fits = clot.catalog.silent(p.0) && known.len() > 0 && clot.join.kind_of(new.id) == clot.join.kind_of(s.id)
+        let fits = clot.catalog.silent(p.0) && known.len() > 0 && clot.join.kind_of(new.id) == clot.join.kind_of(s.id) && (!listed || has.value(p.0) is .Some(_))
         for k in known { fits = fits || k.0 == p.0 && k.1.contains(p.1) }
         if fits { new.set(p.0, p.1) }
     }

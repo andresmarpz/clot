@@ -1,0 +1,12 @@
+/// The table of defaults, as the game made it.
+namespace clot.defaults
+
+test "a state gets what it leaves out, and keeps what it says" {
+    assert complete("deepslate") == "deepslate[axis=y]"
+    assert complete("minecraft:bone_block[axis=z]") == "bone_block[axis=z]"
+    assert complete("stone_slab[type=top]") == "stone_slab[type=top,waterlogged=false]"
+    // Not what one would guess: a hopper looks down, and the block of a mushroom has its skin all around.
+    assert of("hopper") == .Some("enabled=true,facing=down")
+    assert of("red_mushroom_block") == .Some("down=true,east=true,north=true,south=true,up=true,west=true")
+    assert complete("stone") == "stone" && complete("mod:oak_log") == "mod:oak_log" && of("no_such_block") == .None
+}
