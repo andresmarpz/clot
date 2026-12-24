@@ -2,7 +2,7 @@
 
 "Works" needs a test or a picture that someone looked at. The rest is listed as not verified.
 
-- **Tests**: 125 in Blood, on a jar and schematics that they make themselves. One makes 16 random edits and compares
+- **Tests**: 134 in Blood, on a jar and schematics that they make themselves. One makes 16 random edits and compares
   each picture with that of a build drawn from nothing, on the processor and on the card. Planted faults make them fail:
   a mirrored picture, rulers one block off, swapped halves of chests, signs turned the wrong way, a wrong or ignored
   origin.
@@ -12,6 +12,10 @@
 - **Two renderers**: eleven pictures of real builds and samples, drawn by both at twice the size: at most 0.04 % of the
   pixels differ by more than 16 of 255, and none by the order of glass and water. A test compares them on every run
   where there is a card.
+- **The live view**: `clot mcp` and `clot live` with the page in the browser of OpenCode on Windows: a village of 238,071
+  blocks, a cottage that grew by six edits, another build in place of the first, day, a place to point at that the agent
+  was told once, and a server that went and came back. Requests of other sites are refused. The page alone, with a mock
+  server: 904,704 faces, night and dusk, a lost context, narrow windows and touch, in Chrome.
 - **Files read and written again**: eight real builds, with up to 17 regions: the same picture, and the same data of all
   blocks with data. Several regions become one.
   Pending ticks and a preview picture are not kept.
@@ -30,6 +34,8 @@
 
 Not verified:
 
+- The live view in Firefox and Safari, on macOS and Linux, on a real touch screen, and beside the pictures of the other
+  renderers pixel by pixel.
 - Cards of AMD and Intel. A card without "rasterizer ordered views" is refused, and the server then takes the processor.
 - What a joined block looks like beside one that the game itself joined: the rules were written from memory of the
   game's.
