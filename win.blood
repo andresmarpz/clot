@@ -2,6 +2,9 @@
 /// them, so that a picture from the processor doesn't wait for them.
 namespace clot.win
 
+/// Other systems have none of these functions, and their linkers would miss them. So the two services exist on Windows
+/// alone, and each way into them stands behind `std.os.target() is .Windows`, by which the compiler leaves it out elsewhere.
+@target(os: "windows")
 pub shareable extern service Kernel {
     fn load(@ptr name: [u8], file: u64, flags: u32) -> u64 = "LoadLibraryExA"
     fn find(lib: u64, @ptr name: [u8]) -> u64 = "GetProcAddress"
@@ -13,6 +16,7 @@ pub shareable extern service Kernel {
 /// Shareable only for the compiler: the context of the graphics card must be used by one thread at a time, and is.
 /// Calls by address: functions of libraries, and methods of COM objects, whose first argument is the object. All whole
 /// numbers and addresses go as u64, as the calling convention has it.
+@target(os: "windows")
 pub shareable extern service Call {
     @indirect fn c0(f: u64) -> u64
     @indirect fn c1(f: u64, a: u64) -> u64

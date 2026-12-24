@@ -100,9 +100,19 @@ out.
 
 ## Build
 
-It needs Blood **0.0.22** exactly (`toolchain` in `package.blood`): the language changes with every release. On Windows
-it also needs Clang 16 or newer with `lld-link.exe`, the Visual Studio Build Tools with C++, and a Windows SDK. Install
-Blood from its [release](https://github.com/anomalyco/blood/releases/tag/v0.0.22) with `install.ps1 -Version 0.0.22`;
+It needs Blood **0.0.22** exactly (`toolchain` in `package.blood`): the language changes with every release.
+
+On macOS (Apple silicon) it also needs the Xcode Command Line Tools, on Linux (x86-64 with AVX2, or arm64) Clang 16 or
+newer. Install Blood with its `install.sh --version 0.0.22`, then:
+
+    blood pkg fetch
+    blood build clot.main -o clot
+
+There it draws on the processor only: `view`, `--gpu` and the window of the MCP server are for Windows so far. CI builds
+and tests all three systems (`.github/workflows/ci.yml`) and keeps the programs for macOS and Linux as artifacts.
+
+On Windows it needs Clang 16 or newer with `lld-link.exe`, the Visual Studio Build Tools with C++, and a Windows SDK.
+Install Blood from its [release](https://github.com/anomalyco/blood/releases/tag/v0.0.22) with `install.ps1 -Version 0.0.22`;
 `-InstallRoot` and `-NoPathUpdate` keep it apart from another version. Name Clang in `BLOOD_CC` if it isn't on the PATH.
 Then, in this folder, in PowerShell:
 
@@ -117,8 +127,8 @@ reaches every linker started from the same window, so close it afterwards.
 `blood test` runs the tests. Hand out `THIRD-PARTY.md` together with the program: it has the licences of all that is in
 it.
 
-The first build fetches Blood's packages `color`, `image`, `math` and `zip` from GitHub, at the commits in
-`package.lock`.
+`blood pkg fetch` brings Blood's packages `color`, `image`, `math` and `zip` from GitHub, at the commits in
+`package.lock`. A new machine needs it once, before the first test.
 
 After a change to models or cameras, look at the result: `clot sample OUT.litematic` writes a schematic with stairs,
 fences, doors, rails and the like in a known order (`sample.blood` lists it). In its north-west corner five red blocks
@@ -131,13 +141,14 @@ For a new version of the game, `States.java` asks the game itself about every bl
 
 ## What was tried, and what wasn't
 
-- **Tests**: 115 in Blood, on a jar and schematics that they make themselves. Planted faults make them fail: a mirrored
+- **Tests**: 123 in Blood, on a jar and schematics that they make themselves. Planted faults make them fail: a mirrored
   picture, rulers one block off, swapped halves of chests, signs turned the wrong way, a wrong or ignored origin.
 - **Two renderers**: eleven pictures of real builds and samples, drawn by both at twice the size: at most 0.04 % of the
   pixels differ by more than 16 of 255, and none by the order of glass and water. A test compares them on every run
   where there is a card.
 - **Files read and written again**: eight real builds, with up to 17 regions: the same picture, and the same data of all
   blocks with data. Several regions become one.
+  Pending ticks and a preview picture are not kept.
 - **The server**: a real exchange over standard input and output, and the window with a file that changed under it.
 - **By eye**, with the jar of 26.4.1: the three samples from several sides, and a real build of 295 states beside the
   pictures of an earlier renderer: every edge and all villagers in the same places.
@@ -154,7 +165,8 @@ Not verified:
 - What a joined block looks like beside one that the game itself joined: the rules were written from memory of the
   game's.
 - **A computer without the Visual Studio Build Tools.** Only the list of DLLs was checked. Processors without AVX2 can't
-  run it: Blood builds for x86-64-v3. Linux and macOS were not tried.
+  run it: Blood builds for x86-64-v3.
+- **macOS and Linux** beyond CI: the tests, `bench` and `sample`. No picture with a game's jar was looked at there.
 - Files with entities that Litematica itself wrote, or with regions of a negative size.
 - Pictures beside screenshots of the game, and whether monsters do appear on the places that `--dark` marks.
 - Other versions of the game, resource packs, and blocks of other mods, which become magenta boxes.
