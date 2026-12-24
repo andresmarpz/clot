@@ -42,7 +42,8 @@ The JSON:
   "low": [0, 0, 0], "high": [13, 9, 11],
   "edits": [{"change": 5, "text": "fill 3..4,1..3,3 oak_planks"}],
   "touched": [[3, 1, 3], [5, 4, 4]],
-  "hour": {"time": "day", "lit": true, "sky": [156, 201, 240], "sun": [0.42, 0.75, 0.51], "beam": [0.33, 0.32, 0.29]},
+  "hour": {"time": "day", "lit": true, "sky": [156, 201, 240],
+           "heaven": [[74, 112, 160], [128, 172, 214], [214, 232, 246], [142, 190, 238], [70, 124, 208]], "sun": [0.42, 0.75, 0.51], "beam": [0.33, 0.32, 0.29]},
   "water": {"murk": 0.1, "gloom": 0.05, "dim": 0.4},
   "cut": null, "point": null,
   "textures": {"from": 0, "sizes": [[16, 16]]},
@@ -55,6 +56,8 @@ The JSON:
   add for the coordinates that the player and the agent use. `low` up to and without `high` is the box around what is drawn.
 - `edits` are the changes since `change`, the oldest first; `touched` is the box around the blocks that changed since the
   drawing before, or null.
+- `heaven` are the colours of the sky from straight below to straight above, at the heights that `src/world/hour.blood` has;
+  `sky` is the one colour behind the build without `lit`.
 - `textures.from` is how many the page has already. With 0 it forgets the old ones.
 - With `all` the page forgets its parts. There are `count` parts; those that aren't in `parts` stay as they are. A part is
   its number, how many solid quads and how many panes it has, its corner x, y, z, and for each axis how many bits of a

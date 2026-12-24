@@ -117,11 +117,13 @@ pub fn scene(n: News, d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>
     for e in n.edits { edits.push("{\"change\":${e.0},\"text\":${std.json.encode(e.1)}}") }
     let (_, _, _, murk, gloom, dim) = clot.raster.Lens.of(math.Mat4.IDENTITY, !hour.flat).numbers()
     let sky = hour.backdrop
+    let heaven: Vec<str> = []
+    for c in hour.heaven { heaven.push(vector(c)) }
     let head = "{\"run\":${std.json.encode(n.run)},\"number\":${n.number},\"change\":${n.change},\"name\":${std.json.encode(n.name)},\"base\":${triple(n.base)},\"size\":[${n.size[0]},${n.size[1]},${n.size[2]}],\"blocks\":${n.blocks},\"empty\":${n.blocks == 0}"
     let nothing = d.count() == 0
     head.push(",\"low\":${triple(if nothing { [0, 0, 0] } else { d.low })},\"high\":${triple(if nothing { [0, 0, 0] } else { d.high })},\"edits\":[${std.text.join(edits, ",")}]")
     head.push(",\"touched\":${if n.touched is .Some(b) { "[${triple(b.0)},${triple(b.1)}]" } else { "null" }}")
-    head.push(",\"hour\":{\"time\":\"${n.time}\",\"lit\":${!hour.flat},\"sky\":[${sky & 255},${sky >> 8 & 255},${sky >> 16 & 255}],\"sun\":${vector(hour.sun)},\"beam\":${vector(hour.beam)}}")
+    head.push(",\"hour\":{\"time\":\"${n.time}\",\"lit\":${!hour.flat},\"sky\":[${sky & 255},${sky >> 8 & 255},${sky >> 16 & 255}],\"heaven\":[${std.text.join(heaven, ",")}],\"sun\":${vector(hour.sun)},\"beam\":${vector(hour.beam)}}")
     head.push(",\"water\":{\"murk\":$murk,\"gloom\":$gloom,\"dim\":$dim},\"cut\":${if n.cut is .Some(y) { "$y" } else { "null" }}")
     head.push(",\"point\":${if n.point is .Some(a) { "{\"low\":${triple(a.low)},\"high\":${triple(a.high)}}" } else { "null" }}")
     head.push(",\"textures\":{\"from\":${n.textures},\"sizes\":[${std.text.join(sizes, ",")}]},\"all\":${n.since == 0},\"count\":${d.stamps.len()},\"parts\":[${std.text.join(list, ",")}]}")

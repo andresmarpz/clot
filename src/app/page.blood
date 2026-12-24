@@ -521,12 +521,26 @@ void main() {
 
 const SKY = `${HEAD}
 in float vUp;
-uniform vec3 uSky;
+uniform vec3 uSky, uHeaven[5];
+uniform vec3 uTilt;     // how far ahead and up point upwards, and half the height of the window one block away
+uniform bool uLit;
 out vec4 colour;
+const float HEIGHTS[5] = float[5](-1.0, -0.45, 0.02, 0.3, 1.0);
+vec3 pace(int i) {
+    return i != 1 && i != 3 ? vec3(0.0) : (uHeaven[i + 1] - uHeaven[i - 1]) / (HEIGHTS[i + 1] - HEIGHTS[i - 1]);
+}
+// As Hour.behind in src/world/hour.blood.
+vec3 heaven() {
+    float v = (vUp * 2.0 - 1.0) * uTilt.z, y = (uTilt.x + uTilt.y * v) / sqrt(1.0 + v * v);
+    int i = 0;
+    while (i < 3 && y > HEIGHTS[i + 1]) i++;
+    float wide = HEIGHTS[i + 1] - HEIGHTS[i], part = clamp((y - HEIGHTS[i]) / wide, 0.0, 1.0), rest = 1.0 - part;
+    return mix(uHeaven[i], uHeaven[i + 1], part * part * (3.0 - 2.0 * part))
+        + pace(i) * part * rest * rest * wide - pace(i + 1) * part * part * rest * wide;
+}
 void main() {
-    vec3 low = mix(uSky, vec3(1.0), 0.14), high = uSky * 0.84;
     float noise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-    colour = vec4(mix(low, high, smoothstep(0.05, 1.0, vUp)) + noise / 255.0, 1.0);
+    colour = vec4((uLit ? heaven() : uSky) + noise / 255.0, 1.0);
 }
 `;
 
@@ -1004,6 +1018,9 @@ const view = (() => {
         gl.disable(gl.DEPTH_TEST);
         gl.useProgram(programs.sky.p);
         gl.uniform3fv(programs.sky.at.uSky, state.hour.sky.map(v => v / 255));
+        gl.uniform3fv(programs.sky.at["uHeaven[0]"], state.hour.heaven.flat().map(v => v / 255));
+        gl.uniform3fv(programs.sky.at.uTilt, lens.tilt);
+        gl.uniform1i(programs.sky.at.uLit, state.hour.lit ? 1 : 0);
         gl.bindVertexArray(null);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.enable(gl.DEPTH_TEST);
@@ -1205,7 +1222,7 @@ const camera = (() => {
             const row = i => [clip[i], clip[4 + i], clip[8 + i], clip[12 + i]];
             const w = row(3);
             const planes = [0, 1, 2].flatMap(i => [w.map((v, k) => v + row(i)[k]), w.map((v, k) => v - row(i)[k])]);
-            return { view: viewMatrix, clip, planes, near, far, eye: from, distance: at.distance };
+            return { view: viewMatrix, clip, planes, near, far, eye: from, distance: at.distance, tilt: [-back[1], up[1], Math.tan(FOV / 2)] };
         },
     };
 })();

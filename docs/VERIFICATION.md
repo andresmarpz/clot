@@ -20,7 +20,8 @@
 - **The live view**: `clot mcp` and `clot live` with the page in the browser of OpenCode on Windows: a village of 238,071
   blocks, a cottage that grew by six edits, another build in place of the first, day, a place to point at that the agent
   was told once, and a server that went and came back. Requests of other sites are refused. The page alone, with a mock
-  server: 904,704 faces, night and dusk, a lost context, narrow windows and touch, in Chrome.
+  server: 904,704 faces, night and dusk, a lost context, narrow windows and touch, in Chrome. Its sky beside that of
+  `clot draw` from the same eye, by day, at dusk and at night: no pixel differs by more than 1 of 255.
 - **Files read and written again**: eight real builds, with up to 17 regions: the same picture, and the same data of all
   blocks with data. Several regions become one.
   Pending ticks and a preview picture are not kept.
@@ -39,8 +40,8 @@
 
 Not verified:
 
-- The live view in Firefox and Safari, on macOS and Linux, on a real touch screen, and beside the pictures of the other
-  renderers pixel by pixel.
+- The live view in Firefox and Safari, on macOS and Linux, and on a real touch screen. The build itself differs
+  from `clot draw`: of a far village 1 to 9 % of the pixels by more than 16 of 255. Why was not looked into.
 - Cards of AMD and Intel. A card without "rasterizer ordered views" is refused, and the server then takes the processor.
 - What a joined block looks like beside one that the game itself joined: the rules were written from memory of the
   game's.

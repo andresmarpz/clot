@@ -13,7 +13,7 @@ pub struct Hour {
     /// The colour of what is behind the build where the sky is plain, 0xAABBGGRR.
     pub backdrop: u32
     /// The colours of the sky at the heights `HEIGHTS`, from straight below to straight above, red first.
-    priv heaven: [math.Vec3; 5]
+    pub heaven: [math.Vec3; 5]
     /// The colour of the sky's light, times its strength.
     priv sky: math.Vec3
     /// What even the darkest place has. The game has none; a picture for planning has to show what is there.
@@ -65,7 +65,7 @@ pub fn flat() -> Hour {
 }
 
 /// Heights in the sky, as sines, that have a colour of their own. Pictures mostly look down, so below the horizon there are
-/// colours too.
+/// colours too. The shader of web/live.html has the same heights, and the same way between them.
 const HEIGHTS: [f32; 5] = [-1.0, -0.45, 0.02, 0.3, 1.0]
 
 /// How fast the colour changes at one of the heights. The ends and the horizon are turning points; between them the way
