@@ -6,6 +6,11 @@
   each picture with that of a build drawn from nothing, on the processor and on the card. Planted faults make them fail:
   a mirrored picture, rulers one block off, swapped halves of chests, signs turned the wrong way, a wrong or ignored
   origin.
+- **Edits, undo and redo**: random ones, among them wrong steps, are held against a build that is replayed from
+  nothing: cells, data of blocks, entities, palette, counts, corners, the bytes of the file, the scene and the
+  picture. Planted faults make it fail: a count that is not taken back, states left in the palette, forgotten data of
+  blocks in the scene. On three real builds 18 pictures each, the answers and the saved files (but for their times)
+  were the same as before edits changed the build in place.
 - **Edits of a large build**: a city of 200 x 80 x 200, after each of three edits, by day, flat, by night, with a cut, and
   with dark places marked: the same pictures as from a new process that opens the saved file. A test compares the light
   that follows a change with the light that is worked out anew, level by level.

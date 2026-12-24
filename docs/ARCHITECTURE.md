@@ -47,9 +47,10 @@ without a change in those that use it.
 
 ## From a step to its picture
 
-1. `clot.edit` reads all steps, changes a copy of the build and lets blocks join. If one step is wrong, the copy is
-   thrown away.
-2. `clot.scene` puts the build into a grid of shapes. Shapes, textures and the jar are kept as long as the program runs.
+1. `clot.edit` reads all steps, changes the build where it is and lets blocks join. `clot.build` notes what changed, so
+   that a wrong step is taken back, and `undo` keeps only those cells.
+2. `clot.scene` puts the build into a grid of shapes. After an edit in the same box only the cells that changed go in
+   anew. Shapes, textures and the jar are kept as long as the program runs.
 3. `Field.follow` in `clot.light` works out the light again where the change can reach: 15 blocks each way, and all the
    way down for the sky. It says which rows of the grid are others than before. With a cut, or after a change of most of
    the build, all light is worked out anew and compared by `Field.changes`.

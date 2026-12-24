@@ -150,11 +150,12 @@ priv fn Mix.at(m: Mix, p: [i64; 3]) -> u32 {
 
 /// Puts a block into a cell of the box. Data of another block that was there goes.
 priv fn Work.put(mut w: Work, p: [i64; 3], n: u32) {
-    let cell = w.b.cell(p)
-    let old = w.b.cells[cell]
-    if old == n { return }
-    w.b.cells[cell] = n
-    if w.b.tiles.len() > 0 && clot.state.parse(w.b.palette[old.to_u64()]).id != clot.state.parse(w.b.palette[n.to_u64()]).id { let _ = w.b.tiles.remove(cell) }
+    if w.b.tiles.len() > 0 {
+        let cell = w.b.cell(p)
+        let old = w.b.cells[cell]
+        if old != n && clot.state.parse(w.b.palette[old.to_u64()]).id != clot.state.parse(w.b.palette[n.to_u64()]).id { w.b.drop_tile(cell) }
+    }
+    w.b.put(p, n)
 }
 
 priv fn is_tall(id: str) -> bool { id is "tall_grass" | "large_fern" | "sunflower" | "lilac" | "rose_bush" | "peony" | "tall_seagrass" | "pitcher_plant" }
@@ -294,7 +295,7 @@ priv fn Work.replace(mut w: Work, mut c: clot.catalog.Catalog, l: clot.bake.Libr
                     w.put(p, n)
                     if data is .Some(t) {
                         // The words of a sign stay when its wood changes.
-                        if alike(clot.state.parse(w.b.palette[old]).id, clot.state.parse(w.b.palette[n.to_u64()]).id) { w.b.tiles.insert(t.cell, t.clone()) }
+                        if alike(clot.state.parse(w.b.palette[old]).id, clot.state.parse(w.b.palette[n.to_u64()]).id) { w.b.set_tile(t.cell, t.clone()) }
                     }
                     if is_settled(w.b.palette[n.to_u64()]) { w.fixed.push(p) }
                     hits += 1
@@ -335,7 +336,7 @@ priv fn Work.carry(mut w: Work, a: clot.area.Area, to: [i64; 3], t: clot.turn.Tu
                 if w.b.tiles.len() > 0 { tile = w.b.tiles.lookup(w.b.cell(p)) }
                 held.push(([to[0] + q[0], to[1] + q[1], to[2] + q[2]], now, move tile))
                 if leave {
-                    let _ = w.b.tiles.remove(w.b.cell(p))
+                    w.b.drop_tile(w.b.cell(p))
                     w.put(p, clot.build.AIR)
                 }
             }
@@ -347,11 +348,11 @@ priv fn Work.carry(mut w: Work, a: clot.area.Area, to: [i64; 3], t: clot.turn.Tu
     for h in held {
         w.put(h.0, h.1)
         // It has the data of the original, and none if that has none.
-        if w.b.tiles.len() > 0 { let _ = w.b.tiles.remove(w.b.cell(h.0)) }
+        if w.b.tiles.len() > 0 { w.b.drop_tile(w.b.cell(h.0)) }
         if is_settled(w.b.palette[h.1.to_u64()]) { w.fixed.push(h.0) }
         if h.2 is .Some(tile) {
             let cell = w.b.cell(h.0)
-            w.b.tiles.insert(cell, clot.litematic.Tile { cell, detail: tile.detail.clone(), raw: tile.raw.clone() })
+            w.b.set_tile(cell, clot.litematic.Tile { cell, detail: tile.detail.clone(), raw: tile.raw.clone() })
         }
     }
 }
@@ -478,7 +479,7 @@ priv fn Work.sign(mut w: Work, p: [i64; 3], text: str) fails { clot.Bad } {
     file.append_cloned(raw)
     let detail = clot.shapes.detail(clot.nbt.read(file) catch { _ => fail bad("the text can't be written on a sign") })
     let cell = w.b.cell(p)
-    w.b.tiles.insert(cell, clot.litematic.Tile { cell, detail: move detail, raw: move raw })
+    w.b.set_tile(cell, clot.litematic.Tile { cell, detail: move detail, raw: move raw })
 }
 
 /// The letters of a map with their blocks.
@@ -644,26 +645,36 @@ priv fn Work.step(mut w: Work, mut c: clot.catalog.Catalog, l: clot.bake.Library
 }
 
 /// Joins fences, stairs and the like at all cells that changed and beside them.
-priv fn settle(mut w: Work, mut g: clot.join.Ground, mut l: clot.bake.Library, touched: Vec<u64>) {
+priv fn settle(mut w: Work, mut g: clot.join.Ground, mut l: clot.bake.Library, changed: Vec<clot.build.Was>) -> bool {
     g.learn(mut l, w.b)
     let some = false
     for k in g.looks { some = some || k.kind != .Plain }
-    if !some || touched.len() == 0 { return }
-    let marks: Vec<bool> = Vec.filled(w.b.cells.len(), false)
+    if !some || changed.len() == 0 { return false }
+    // A mark for each cell costs more than a small edit: then they are kept in a map.
+    let few = changed.len() < w.b.cells.len() / 64
+    let marks: Vec<bool> = Vec.filled(if few { 0 } else { w.b.cells.len() }, false)
+    let seen: Map<u64, bool> = Map.new()
     let across = (w.b.size[0] * w.b.size[2]).to_i64()
     let wide = w.b.size[0].to_i64()
     let list: Vec<u64> = []
-    for t in touched {
+    for t in changed {
         for d in [0i64, 1, -1, wide, 0 - wide, across, 0 - across, across + 1, across - 1, across + wide, across - wide, 1 - across, 0 - 1 - across, wide - across, 0 - wide - across] {
-            let i = t.to_i64() + d
-            if i < 0 || i >= w.b.cells.len().to_i64() || marks[i.to_u64()] { continue }
-            marks[i.to_u64()] = true
+            let i = t.cell.to_i64() + d
+            if i < 0 || i >= w.b.cells.len().to_i64() { continue }
+            if few {
+                if seen.contains(i.to_u64()) { continue }
+                seen.insert(i.to_u64(), true)
+            } else {
+                if marks[i.to_u64()] { continue }
+                marks[i.to_u64()] = true
+            }
             if g.looks[w.b.cells[i.to_u64()].to_u64()].kind != .Plain { list.push(i.to_u64()) }
         }
     }
     let still: Vec<u64> = []
     for p in w.fixed { still.push(w.b.cell(p)) }
     still.sort_u64()
+    let joined = false
     // Some take after what their neighbour became, so once more.
     for _ in 0u64..2 {
         for cell in list {
@@ -671,24 +682,37 @@ priv fn settle(mut w: Work, mut g: clot.join.Ground, mut l: clot.bake.Library, t
             let p = w.b.place(cell)
             // The game never changes these for something that comes beside them; only a new chest joins an old one.
             let k = g.looks[w.b.cells[cell].to_u64()]
-            if k.kind is .Door | .Lantern && !has(touched, cell) { continue }
-            if k.kind == .Chest && !has(touched, cell) && k.state.has("type", "single") {
+            if k.kind is .Door | .Lantern && !among(changed, cell) { continue }
+            if k.kind == .Chest && !among(changed, cell) && k.state.has("type", "single") {
                 let near = false
                 for d in [[1i64, 0], [-1, 0], [0, 1], [0, -1]] {
                     let q: [i64; 3] = [p[0] + d[0], p[1], p[2] + d[1]]
-                    near = near || w.b.holds(q) && has(touched, w.b.cell(q)) && !has(still, w.b.cell(q)) && g.looks[w.b.at(q).to_u64()].kind == .Chest
+                    near = near || w.b.holds(q) && among(changed, w.b.cell(q)) && !has(still, w.b.cell(q)) && g.looks[w.b.at(q).to_u64()].kind == .Chest
                 }
                 if !near { continue }
             }
             if g.settled(w.b, p) is .Some(state) {
                 let n = w.b.number(state)
                 if n != w.b.cells[cell] {
-                    w.b.cells[cell] = n
+                    w.b.put(p, n)
+                    joined = true
                     g.learn(mut l, w.b)
                 }
             }
         }
     }
+    joined
+}
+
+/// Whether a cell is among those that changed, which are in their order.
+priv fn among(list: Vec<clot.build.Was>, cell: u64) -> bool {
+    let low: u64 = 0
+    let high = list.len()
+    while low < high {
+        let m = (low + high) / 2
+        if list[m].cell.to_u64() < cell { low = m + 1 } else { high = m }
+    }
+    low < list.len() && list[low].cell.to_u64() == cell
 }
 
 /// Whether a sorted list has a number.
@@ -702,22 +726,60 @@ priv fn has(list: Vec<u64>, v: u64) -> bool {
     low < list.len() && list[low] == v
 }
 
-/// The cells of a build that differ from an older one of the same coordinates.
-priv fn differ(b: clot.build.Build, old: clot.build.Build) -> Vec<u64> {
-    let out: Vec<u64> = []
-    if b.low == old.low && b.size == old.size {
-        for i in 0..b.cells.len() { if b.cells[i] != old.cells[i] { out.push(i) } }
-        return out
+/// Counts the cells that changed, and finds the box around them.
+priv fn tally(mut done: Done, b: clot.build.Build, changed: Vec<clot.build.Was>) {
+    if changed.len() == 0 { return }
+    let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
+    let high: [i64; 3] = [std.i64.MIN, std.i64.MIN, std.i64.MIN]
+    // They are in their order, so most are in the row of the one before.
+    let from: u64 = 0
+    let to: u64 = 0
+    for at in changed {
+        let cell = at.cell.to_u64()
+        if cell >= to {
+            let p = b.place(cell)
+            from = cell - (p[0] - b.low[0]).to_u64()
+            to = from + b.size[0]
+            for i in 1u64..3 {
+                low[i] = std.num.min(low[i], p[i])
+                high[i] = std.num.max(high[i], p[i])
+            }
+        }
+        let x = b.low[0] + (cell - from).to_i64()
+        low[0] = std.num.min(low[0], x)
+        high[0] = std.num.max(high[0], x)
+        if b.solid(b.cells[cell]) { done.placed += 1 } else { done.removed += 1 }
     }
-    for i in 0..b.cells.len() {
-        if b.cells[i] != old.at(b.place(i)) { out.push(i) }
-    }
-    out
+    done.changed = changed.len()
+    done.area = .Some(clot.area.Area { low, high })
 }
 
-/// Does all steps of a text on a copy of the build.
-pub fn apply(old: clot.build.Build, mut g: clot.join.Ground, mut c: clot.catalog.Catalog, mut l: clot.bake.Library, text: str) -> (clot.build.Build, Done) fails { clot.Bad } {
-    let w = Work { b: old.clone(), fixed: [], notes: [] }
+/// Does all steps of a text on the build. Answers what they did, and how to take it back; None if nothing is other than
+/// before. If a step is wrong, the build is as it was.
+pub fn apply(mut b: clot.build.Build, mut g: clot.join.Ground, mut c: clot.catalog.Catalog, mut l: clot.bake.Library, text: str) -> (Done, Option<clot.build.Change>) fails { clot.Bad } {
+    b.begin()
+    let w = Work { b: std.mem.replace(mut b, clot.build.new([1, 1, 1])), fixed: [], notes: [] }
+    let failed: Option<clot.Bad> = .None
+    run(mut w, mut c, l, text) catch { e => { failed = .Some(e) } }
+    let changed = w.b.changed()
+    if failed is .None && settle(mut w, mut g, mut l, changed) { changed = w.b.changed() }
+    let done = Done { changed: 0, placed: 0, removed: 0, area: .None, notes: w.notes.clone() }
+    tally(mut done, w.b, changed)
+    let change = w.b.end(move changed)
+    let _ = std.mem.replace(mut b, std.mem.replace(mut w.b, clot.build.new([1, 1, 1])))
+    if failed is .Some(e) {
+        let _ = b.swap(move change)
+        fail e
+    }
+    if done.area is .None && change.same_data(b) {
+        let _ = b.swap(move change)
+        return (move done, .None)
+    }
+    (move done, .Some(move change))
+}
+
+/// Does the steps of a text.
+priv fn run(mut w: Work, mut c: clot.catalog.Catalog, l: clot.bake.Library, text: str) fails { clot.Bad } {
     let lines: Vec<str> = []
     for s in text.lines() { lines.push(s.clone()) }
     let i: u64 = 0
@@ -748,14 +810,4 @@ pub fn apply(old: clot.build.Build, mut g: clot.join.Ground, mut c: clot.catalog
         steps += 1
     }
     if steps == 0 { fail bad("there is no step in it") }
-    settle(mut w, mut g, mut l, differ(w.b, old))
-    let done = Done { changed: 0, placed: 0, removed: 0, area: .None, notes: move w.notes }
-    for cell in differ(w.b, old) {
-        let p = w.b.place(cell)
-        done.changed += 1
-        if w.b.solid(w.b.cells[cell]) { done.placed += 1 } else { done.removed += 1 }
-        let one = clot.area.Area { low: p, high: p }
-        done.area = if done.area is .Some(a) { .Some(a.with(one)) } else { .Some(one) }
-    }
-    (move w.b, move done)
 }

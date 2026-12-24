@@ -11,6 +11,8 @@ priv fn jar() -> Vec<u8> fails { zip.Error, image.Error } {
     out.put("version.json", std.bytes.of_str("{\"world_version\":4242}"), .Stored)?
     out.put("assets/minecraft/textures/block/white.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [160, 128, 80, 255] })?, .Stored)?
     out.put("assets/minecraft/textures/block/water_still.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [160, 128, 80, 255] })?, .Stored)?
+    // Spaces alone, so that words on signs can be drawn: they stay blank.
+    json(mut out, "font/default", "{'providers':[{'type':'space','advances':{' ':4}}]}")?
     let f = "{'texture':'#all'}"
     let all = "'faces':{'down':$f,'up':$f,'north':$f,'south':$f,'west':$f,'east':$f}"
     json(mut out, "models/block/full", "{'textures':{'all':'block/white'},'elements':[{'from':[0,0,0],'to':[16,16,16],$all}]}")?

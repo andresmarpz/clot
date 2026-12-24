@@ -1,0 +1,229 @@
+/// An edit changes the build where it is, and undo takes back only what changed. Here random edits, undos and redos are
+/// held against a build that is made from nothing by the edits that are left.
+namespace clot.studio
+
+priv struct Dice {
+    priv roll: u64
+}
+
+priv fn Dice.below(mut d: Dice, n: u64) -> u64 {
+    d.roll = (d.roll * 1103515245 + 12345) % 2147483648
+    (d.roll >> 8) % n
+}
+
+priv fn Dice.from(mut d: Dice, low: i64, high: i64) -> i64 { low + d.below((high - low + 1).to_u64()).to_i64() }
+
+/// A step of every kind that changes something: blocks, their data, the palette and the box, to all sides.
+priv fn step_of(mut d: Dice) -> str {
+    let x = d.from(-4, 14)
+    let y = d.from(-2, 6)
+    let z = d.from(-4, 14)
+    let blocks: [str; 10] = ["stone", "air", "oak_planks", "water", "oak_fence", "oak_door[north]", "chest[south]", "oak_stairs[east]", "oak_sign", "70%glowstone,30%spruce_planks"]
+    let block = blocks[d.below(10)]
+    match d.below(12) {
+        0 => "fill $x..${x + d.from(0, 4)},$y..${y + d.from(0, 2)},$z..${z + d.from(0, 4)} $block"
+        1 => "fill $x,$y,$z $block"
+        2 => "clear $x..${x + 6},$y..${y + 3},$z..${z + 6}"
+        3 => "fill $x,$y,$z oak_sign\nsign $x,$y,$z at $x|$z"
+        4 => "replace oak_* spruce_*"
+        5 => "replace $x..${x + 8},$y,$z..${z + 8} * stone"
+        6 => "copy $x..${x + 4},0..3,$z..${z + 4} ${d.from(-6, 16)},$y,${d.from(-6, 16)} rot90 air"
+        7 => "move $x..${x + 5},0..4,$z..${z + 5} ${x + 1},$y,$z"
+        8 => "fill $x,$y,$z $block\nwalls $x..${x + 3},0..2,$z..${z + 3} oak_fence\nfill $x,$y,$z spruce_planks"
+        9 => "box $x..${x + 20},0..8,$z..${z + 20} stone"
+        // Nothing is left of these.
+        10 => "fill ${x - 30},$y,$z air"
+        _ => "fill $x,$y,$z oak_slab\nfill ${x - 9},${y + 9},$z oak_sign\nsign ${x - 9},${y + 9},$z gone\nfill 0,0,0 no_such_block"
+    }
+}
+
+/// The counts and the corners, worked out from the cells alone.
+priv fn counted(b: clot.build.Build) -> str {
+    let n: Vec<u64> = Vec.filled(b.palette.len(), 0)
+    let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
+    let high: [i64; 3] = [std.i64.MIN, std.i64.MIN, std.i64.MIN]
+    for i in 0..b.cells.len() {
+        n[b.cells[i].to_u64()] += 1
+        if !b.solid(b.cells[i]) { continue }
+        let p = b.place(i)
+        for k in 0u64..3 {
+            low[k] = std.num.min(low[k], p[k])
+            high[k] = std.num.max(high[k], p[k])
+        }
+    }
+    let last = b.high()
+    for e in b.entities {
+        for k in 0u64..3 {
+            let v = std.f64.clamp(e.at[k].floor(), b.low[k].to_f64(), last[k].to_f64()).to_i64()
+            low[k] = std.num.min(low[k], v)
+            high[k] = std.num.max(high[k], v)
+        }
+    }
+    let out = ""
+    for v in n { out.push("$v ") }
+    if low[0] <= high[0] { out.push("${clot.area.Area { low, high }.text()}") }
+    out
+}
+
+priv fn kept(b: clot.build.Build) -> str {
+    let out = ""
+    for v in b.counts() { out.push("$v ") }
+    if b.extent() is .Some(e) { out.push("${clot.area.Area { low: e.0, high: e.1 }.text()}") }
+    out
+}
+
+/// Where two studios differ, or nothing.
+priv fn apart(s: Studio, t: Studio) -> str fails { clot.Bad } {
+    let a = s.build.area()
+    let b = t.build.area()
+    if a != b { return "box ${a.text()}, not ${b.text()}" }
+    if s.build.palette != t.build.palette { return "palette ${std.text.join(s.build.palette, " ")}, not ${std.text.join(t.build.palette, " ")}" }
+    if s.build.cells != t.build.cells { return "cells" }
+    if s.build.tiles.len() != t.build.tiles.len() { return "${s.build.tiles.len()} tiles, not ${t.build.tiles.len()}" }
+    let other = t.build.tiles.values_view()
+    let i: u64 = 0
+    for tile in s.build.tiles.values_view() {
+        if tile.cell != other[i].cell || tile.raw != other[i].raw || tile.detail != other[i].detail { return "tile $i" }
+        i += 1
+    }
+    if s.build.entities.len() != t.build.entities.len() { return "entities" }
+    // The box of an empty build may still be the first cell, without any block.
+    if kept(s.build) != counted(s.build) { return "counts ${kept(s.build)}, not ${counted(s.build)}" }
+    if s.build.extent() is .Some(_) && s.bytes(1000)? != t.bytes(1000)? { return "file" }
+    ""
+}
+
+/// What the scene has in each cell, by the words that a shape is known by, and how many it counts of each.
+priv fn grid(mut s: Studio) -> str fails { clot.Bad, clot.assets.Error } {
+    // Asking for doubts puts the whole build into the scene.
+    let _ = s.doubts()?
+    let names: Vec<str> = []
+    for _ in 0..s.scene.shapes.len() { names.push("") }
+    for key in s.scene.known.keys() { names[(s.scene.known.lookup(key) ?? 0).to_u64()] = key.clone() }
+    let out = "${s.scene.size[0]} ${s.scene.size[1]} ${s.scene.size[2]}"
+    for c in s.scene.cells { if c > 1 { out.push("\n${names[c.to_u64()]}") } else { out.push(" $c") } }
+    for i in 2..s.scene.counts.len() { if s.scene.counts[i] > 0 { out.push("\n${s.scene.counts[i]} ${names[i]}") } }
+    out
+}
+
+/// The picture, or why there is none: what there is may be invisible.
+priv fn seen(mut s: Studio, args: Vec<str>, mut steps: clot.steps.Steps) -> (Vec<u32>, str) needs { std.tasks.Tasks, clot.gpu.Screen } fails { clot.assets.Error } {
+    let (c, _) = s.look(args, mut steps) catch {
+        clot.Bad { why } => return (Vec.new(), why.clone())
+        clot.assets.Error.Missing { path } => return (Vec.new(), path.clone())
+        _ => ?
+    }
+    (c.colour.clone(), "")
+}
+
+priv fn stand(mut s: Studio) fails { clot.nbt.Error } {
+    let raw = std.bytes.Bytes.new()
+    clot.write.text(mut raw, "id", "minecraft:marker")
+    clot.write.head(mut raw, 9, "Pos")
+    raw.push_byte(6)
+    raw.push_u32_be(3)
+    for v in [1.5f64, 1.0, 2.5] { raw.push_u64_be(std.f64.to_bits(v)) }
+    raw.push_byte(0)
+    let bytes = raw.into_vec()
+    let file: Vec<u8> = [10, 0, 0]
+    file.append_cloned(bytes)
+    s.build.entities.push(clot.litematic.Entity { at: [1.5, 1.0, 2.5], data: clot.nbt.read(file)?, raw: move bytes })
+}
+
+/// The studio that the edits in `lines` make from nothing.
+priv fn replayed(lines: Vec<str>) -> Studio fails { zip.Error, image.Error, clot.assets.Error, clot.Bad, clot.nbt.Error } {
+    let t = studio()?
+    stand(mut t)?
+    for line in lines { let _ = t.edit(line) catch { clot.Bad { why } => { assert why == line
+"" } } }
+    t
+}
+
+test "after random edits, undos and redos the build is that of the edits which are left" {
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+        let steps = clot.steps.Steps.new()
+        let views: [str; 4] = ["--view south-east", "--view north-west --time night", "--view top", "--only 0..6,0..3,0..6"]
+        for seed in [1u64, 2, 3, 4] {
+            let d = Dice { roll: seed }
+            let s = studio()?
+            stand(mut s)?
+            let done: Vec<str> = []
+            let undone: Vec<str> = []
+            let wrong = ""
+            for turn in 0u64..60 {
+                let pick = d.below(10)
+                let line = ""
+                if pick < 2 {
+                    let n = d.from(1, 4)
+                    line = "undo $n"
+                    for _ in 0..n { let last: Option<str> = try done.pop()
+                        if last is .Some(x) { undone.push(x.clone()) } }
+                    let _ = s.edit(line) catch { clot.Bad => "" }
+                } else if pick == 2 {
+                    let n = d.from(1, 3)
+                    line = "redo $n"
+                    for _ in 0..n { let next: Option<str> = try undone.pop()
+                        if next is .Some(x) { done.push(x.clone()) } }
+                    let _ = s.edit(line) catch { clot.Bad => "" }
+                } else {
+                    line = step_of(mut d)
+                    let before = s.change
+                    let _ = s.edit(line) catch { clot.Bad => "" }
+                    if s.change != before {
+                        done.push(line.clone())
+                        undone.clear()
+                    }
+                }
+                let t = replayed(done)?
+                let how = apart(s, t) catch { clot.Bad { why } => why }
+                if how.len() > 0 { wrong = "seed $seed, turn $turn, after $line: $how" }
+                // Only now and then, so that the scene also takes several changes at once.
+                if turn % 3 != 0 && s.build.extent() is .Some(_) {
+                    let args: Vec<str> = []
+                    for w in views[d.below(4)].split(" ") { args.push(w.clone()) }
+                    args.append_cloned(["--size", "80x60", "--fine", "1"])
+                    if d.below(4) == 0 { args.push("--empty") }
+                    let one = seen(mut s, args, mut steps)?
+                    if one != seen(mut t, args, mut steps)? || one.1.contains("/") { wrong = "seed $seed, turn $turn, after $line: picture ${one.1}" }
+                }
+                // The counts come in the order of the shapes, which is that of their first block: compared as a set.
+                if turn % 3 == 2 && s.build.extent() is .Some(_) {
+                    let one = grid(mut s)?.split("\n")
+                    let two = grid(mut t)?.split("\n")
+                    one.sort()
+                    two.sort()
+                    if one != two { wrong = "seed $seed, turn $turn, after $line: scene" }
+                }
+                if wrong.len() > 0 { break }
+            }
+            assert wrong == ""
+        }
+    }
+}
+
+test "a large change in many places is taken back, and a hundred small ones as well" {
+    let s = studio()?
+    s.edit("fill 0..39,0..19,0..39 stone\nfill 3,3,3 oak_sign\nsign 3,3,3 here")?
+    let t = studio()?
+    t.edit("fill 0..39,0..19,0..39 stone\nfill 3,3,3 oak_sign\nsign 3,3,3 here")?
+    // More than the log holds, less than half; then nearly all; then a box that grows after many writes.
+    for line in ["fill 0..39,0..4,0..39 oak_planks", "fill 0..39,0..19,0..39 glowstone", "fill 0..39,0..19,0..39 air\nfill -5,25,44 stone"] {
+        s.edit(line)?
+        assert kept(s.build) == counted(s.build)
+        s.edit("undo")?
+        assert apart(s, t)? == ""
+        s.edit("redo")?
+        assert kept(s.build) == counted(s.build)
+        t.edit(line)?
+        assert apart(s, t)? == ""
+    }
+    let out = why(mut s, "fill 0..39,0..19,0..39 oak_planks\nfill -9,-9,-9 oak_fence\nfill 0,0,0 nothing_like_this")
+    assert out.starts_with("line 3") && apart(s, t)? == ""
+    // Cut as for a file or a picture of a part, outside of an edit.
+    let part = s.build.clone()
+    part.fit([0, 0, 0], [9, 4, 9])
+    assert kept(part) == counted(part)
+    for i in 0u64..105 { s.edit("fill ${i % 40},1,1 ${if i / 40 % 2 == 0 { "stone" } else { "oak_planks" }}")? }
+    assert s.edit("undo 200")?.starts_with("100 undone")
+    assert s.edit("redo 200")?.starts_with("100 redone")
+}

@@ -176,6 +176,40 @@ pub fn Scene.place(mut s: Scene, mut l: clot.bake.Library, regions: Vec<clot.lit
     s.cells = move cells
 }
 
+/// Takes some cells of a build anew, by their numbers in it. The scene has to hold the whole build as it was before they
+/// changed, in the same box. Entities stay.
+pub fn Scene.patch(mut s: Scene, mut l: clot.bake.Library, b: clot.build.Build, move cells: Vec<u64>) fails { clot.assets.Error } {
+    // In the order of `place`, so that shapes get the same numbers.
+    let numbers: Vec<u32> = []
+    for name in b.palette { numbers.push(s.number(mut l, name, "")?) }
+    cells.sort_u64()
+    for c in cells { s.set(b, c, numbers[b.cells[c].to_u64()]) }
+    for t in b.tiles.values_view() {
+        let state = b.cells[t.cell].to_u64()
+        if t.detail.len() == 0 || numbers[state] == NOTHING || !has(cells, t.cell) { continue }
+        let n = s.number(mut l, b.palette[state], t.detail)?
+        s.set(b, t.cell, n)
+    }
+}
+
+priv fn Scene.set(mut s: Scene, b: clot.build.Build, cell: u64, n: u32) {
+    let across = b.size[0] * b.size[2]
+    let spot = ((cell / across + RIM) * s.grid[2] + cell % across / b.size[0] + RIM) * s.grid[0] + cell % b.size[0] + RIM
+    s.counts[s.cells[spot].to_u64()] -= 1
+    s.counts[n.to_u64()] += 1
+    s.cells[spot] = n
+}
+
+priv fn has(sorted: Vec<u64>, v: u64) -> bool {
+    let low: u64 = 0
+    let high = sorted.len()
+    while low < high {
+        let m = (low + high) / 2
+        if sorted[m] < v { low = m + 1 } else { high = m }
+    }
+    low < sorted.len() && sorted[low] == v
+}
+
 /// The number of a cell in the grid, for a place in the build or up to `RIM` beside it.
 @inline
 pub fn Scene.spot(s: Scene, x: i64, y: i64, z: i64) -> u64 {
