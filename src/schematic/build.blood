@@ -306,13 +306,23 @@ pub fn Build.changed(b: Build) -> Vec<Was> {
             for i in 0..b.cells.len() { if b.cells[i] != w.2[i] { out.push(Was { cell: i.to_u32(), state: w.2[i] }) } }
             return out
         }
-        for i in 0..b.cells.len() {
-            let p = b.place(i)
-            let was = AIR
-            let inside = true
-            for k in 0u64..3 { inside = inside && p[k] >= w.0[k] && p[k] < w.0[k] + w.1[k].to_i64() }
-            if inside { was = w.2[((p[1] - w.0[1]).to_u64() * w.1[2] + (p[2] - w.0[2]).to_u64()) * w.1[0] + (p[0] - w.0[0]).to_u64()] }
-            if b.cells[i] != was { out.push(Was { cell: i.to_u32(), state: was }) }
+        // Row by row: what of a row was in the old box lies there in one piece, from `from` up to `to`.
+        let start = w.0[0] - b.low[0]
+        let from = std.num.clamp(start, 0, b.size[0].to_i64()).to_u64()
+        let to = std.num.clamp(start + w.1[0].to_i64(), 0, b.size[0].to_i64()).to_u64()
+        let at: u64 = 0
+        for y in 0..b.size[1] {
+            let oy = b.low[1] + y.to_i64() - w.0[1]
+            for z in 0..b.size[2] {
+                let oz = b.low[2] + z.to_i64() - w.0[2]
+                let had = oy >= 0 && oy < w.1[1].to_i64() && oz >= 0 && oz < w.1[2].to_i64() && from < to
+                let old: u64 = if had { (oy.to_u64() * w.1[2] + oz.to_u64()) * w.1[0] + (from.to_i64() - start).to_u64() } else { 0 }
+                for x in 0..b.size[0] {
+                    let was = if had && x >= from && x < to { w.2[old + x - from] } else { AIR }
+                    if b.cells[at + x] != was { out.push(Was { cell: (at + x).to_u32(), state: was }) }
+                }
+                at += b.size[0]
+            }
         }
         return out
     }
@@ -340,7 +350,14 @@ pub fn Build.end(mut b: Build, move changed: Vec<Was>) -> Change {
     c.tiled = std.mem.replace(mut n.tiled, [])
     let held = std.mem.replace(mut n.whole, .None)
     if held is .Some(w) {
-        b.tally = recount(b.cells, b.solids, b.size)
+        // All of the old box is still there if the new one is around it. Then what was counted stays, and only what
+        // differs is counted anew, which of a build that grew is little.
+        if b.around(w.0, w.1) && changed.len() < b.cells.len() / PART {
+            b.recall(n.tally, w.0, w.1)
+            for c in changed { b.count(c.cell.to_u64(), c.state, b.cells[c.cell.to_u64()]) }
+        } else {
+            b.tally = recount(b.cells, b.solids, b.size)
+        }
         b.behind = false
         if w.0 != b.low || w.1 != b.size || changed.len() >= b.cells.len() / 2 {
             c.low = w.0
@@ -351,6 +368,25 @@ pub fn Build.end(mut b: Build, move changed: Vec<Was>) -> Change {
     }
     c.cells = .Few(move changed)
     c
+}
+
+/// Whether all of a box lies in that of the build.
+priv fn Build.around(b: Build, low: [i64; 3], size: [u64; 3]) -> bool {
+    for i in 0u64..3 {
+        if low[i] < b.low[i] || low[i] + size[i].to_i64() > b.low[i] + b.size[i].to_i64() { return false }
+    }
+    true
+}
+
+/// Counts for the box of the build what was counted for a smaller one in it, with air around.
+priv fn Build.recall(mut b: Build, old: Tally, low: [i64; 3], size: [u64; 3]) {
+    let t = Tally { states: old.states.clone(), x: Vec.filled(b.size[0], 0), y: Vec.filled(b.size[1], 0), z: Vec.filled(b.size[2], 0) }
+    while t.states.len() < b.solids.len() { t.states.push(0) }
+    t.states[AIR.to_u64()] += b.cells.len() - size[0] * size[1] * size[2]
+    for i in 0..size[0] { t.x[(low[0] - b.low[0]).to_u64() + i] = old.x[i] }
+    for i in 0..size[1] { t.y[(low[1] - b.low[1]).to_u64() + i] = old.y[i] }
+    for i in 0..size[2] { t.z[(low[2] - b.low[2]).to_u64() + i] = old.z[i] }
+    b.tally = move t
 }
 
 priv fn no_tally() -> Tally { Tally { states: [], x: [], y: [], z: [] } }

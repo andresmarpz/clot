@@ -51,8 +51,8 @@ struct Page {
     held: clot.draw.Held
     /// The change that `held` shows.
     shown: str
-    /// The answers that went out: the number of the drawing, its change, how many textures and parts there were, time and cut.
-    sent: Vec<(u64, u64, u64, u64, str)>
+    /// The answers that went out: the number of the drawing, its change, how many textures there were, time and cut.
+    sent: Vec<(u64, u64, u64, str)>
     /// The last changes, as they were asked for.
     log: Vec<(u64, str)>
     /// What the player points at, and whether the agent was told.
@@ -354,7 +354,7 @@ pub fn Studio.bytes(s: Studio, now: i64) -> Vec<u8> fails { clot.Bad } {
 /// Whether a page has all that it asks for.
 pub fn Studio.has_news(s: Studio, a: Ask) -> bool {
     if a.since == 0 && a.change == 0 || a.change != s.change { return true }
-    for e in s.page.sent { if e.0 == a.since && e.1 == a.change { return e.4 != a.look() } }
+    for e in s.page.sent { if e.0 == a.since && e.1 == a.change { return e.3 != a.look() } }
     // The build may be empty: then there is no drawing with a number.
     a.since != 0
 }
@@ -381,9 +381,8 @@ pub fn Studio.news(mut s: Studio, run: str, a: Ask) -> Vec<Vec<u8>> needs { std.
     s.scene.cut = cut
     s.page.shown = s.shown.clone()
     let number = s.page.held.number
-    let parts = s.page.held.drawing.stamps.len()
     for e in s.page.sent {
-        if e.0 == a.since && e.3 == parts {
+        if e.0 == a.since {
             n.since = a.since
             n.textures = e.2
         }
@@ -395,7 +394,7 @@ pub fn Studio.news(mut s: Studio, run: str, a: Ask) -> Vec<Vec<u8>> needs { std.
     n.base = base
     n.size = s.build.size
     for i in 2..s.scene.counts.len() { n.blocks += s.scene.counts[i] }
-    s.page.sent.push((number, s.change, s.lib.textures.len(), parts, a.look()))
+    s.page.sent.push((number, s.change, s.lib.textures.len(), a.look()))
     if s.page.sent.len() > REMEMBERED { let _ = try s.page.sent.remove(0) }
     clot.wire.scene(n, s.page.held.drawing, s.lib.textures, clot.draw.hour_of(o))
 }

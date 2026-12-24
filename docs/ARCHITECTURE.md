@@ -53,13 +53,15 @@ without a change in those that use it.
    anew. Shapes, textures and the jar are kept as long as the program runs.
 3. `Field.follow` in `clot.light` works out the light again where the change can reach: 15 blocks each way, and all the
    way down for the sky. It says which rows of the grid are others than before. With a cut, or after a change of most of
-   the build, all light is worked out anew and compared by `Field.changes`.
+   the build, all light is worked out anew and compared by `Field.changes`. In a box that grew or shrank, the old light
+   is carried over first: what is new around it is empty air, whose light is known.
 4. `Scene.draw_over` makes new faces only for parts of the build, 16 rows of one layer each, that changed or have a
-   change nearby. The others keep theirs.
+   change nearby. The others keep theirs, also in a larger or smaller box. Not after it grew to the west, north or down:
+   faces count from the lowest corner, and so do the block variants that are picked by place, so all are made anew.
 5. The picture from the sun is drawn, then that from the eye. The card gets only the parts that are new. On the
    processor, `clot.repaint` keeps the last large pictures: the faces that came or went, and the space along the sun
    whose shadows changed, mark tiles of 24 pixels, and only these are drawn and shrunk again. Another camera or size,
-   time or cut, a build that grew, or water around the eye that changed draws all of it.
+   time or cut, a build whose lowest corner moved, or water around the eye that changed draws all of it.
 6. `clot.png` packs the picture on all cores.
 
 Another view of the same build needs only the last picture and step 6.

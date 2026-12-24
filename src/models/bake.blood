@@ -475,12 +475,14 @@ priv fn turned_side(side: u64, c: clot.state.Choice) -> u64 {
 }
 
 /// A box in a block, from corner to corner in blocks, with the texture as it lies over the whole block.
+@inline
 pub fn cuboid(a: math.Vec3, b: math.Vec3, side: u64, texture: u64) -> Face {
     let p = corners(side, a.scale(16.0), b.scale(16.0))
     let out: [clot.quad.Corner; 4] = [corner(side, p[0]), corner(side, p[1]), corner(side, p[2]), corner(side, p[3])]
     Face { corners: out, texture, light: SHADE[side], edge: INSIDE, side, soft: true, glow: 0 }
 }
 
+@inline
 priv fn corner(side: u64, p: math.Vec3) -> clot.quad.Corner {
     let at = uv_at(side, p)
     clot.quad.Corner { at: p.scale(0.0625), u: at.0 / 16.0, v: at.1 / 16.0 }

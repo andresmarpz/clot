@@ -318,6 +318,8 @@ pub struct Held {
     /// The light that the drawing was made with, and its cut and time. Empty if there is none to go on from.
     light: clot.light.Field
     made: str
+    /// Whether that light has all blocks, as no cut took any.
+    whole: bool
     sun: clot.raster.Sun
     dark: Vec<[i64; 3]>
     /// The box around the blocks that changed since the drawing before, up to and without its second corner, if that is known.
@@ -327,7 +329,7 @@ pub struct Held {
 }
 
 pub fn nothing_held() -> Held {
-    Held { key: "", number: 0, drawing: clot.scene.nothing_drawn(), light: clot.light.none(), made: "", sun: clot.raster.no_sun(), dark: [], touched: .None, pictures: clot.repaint.none() }
+    Held { key: "", number: 0, drawing: clot.scene.nothing_drawn(), light: clot.light.none(), made: "", whole: false, sun: clot.raster.no_sun(), dark: [], touched: .None, pictures: clot.repaint.none() }
 }
 
 pub fn hour_of(o: clot.options.Options) -> clot.hour.Hour { if o.flat { clot.hour.flat() } else { clot.hour.named(o.time ?? "day") ?? clot.hour.flat() } }
@@ -356,11 +358,14 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
     // From here on what is held is of no use if something fails.
     let same = h.made == made
     h.made = ""
+    // Another box than before, which a change may have grown or shrunk.
+    let boxed = h.drawing.origin != s.origin || h.drawing.size != s.size
+    let whole = cut >= s.size[1].to_i64() - 1
     let changed: Option<Vec<bool>> = .None
     let near: Option<([i64; 3], [i64; 3])> = .None
     if !hour.flat || o.dark {
         // The lamps above a cut shine too, but the light that is held knows nothing of what is there.
-        if same && cut >= s.size[1].to_i64() - 1 {
+        if same && whole && h.whole {
             if old.follow(s) is .Some(change) {
                 near = .Some((change.low, change.high))
                 changed = .Some(change.rows)
@@ -370,11 +375,17 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
             light = move old
         } else {
             light = clot.light.both(s)
-            if same { changed = light.changes(old) }
+            if same {
+                old.take_box(s)
+                changed = light.changes(old)
+            }
         }
     } else {
         light = clot.light.blocks(s)
-        if same { changed = light.changes(old) }
+        if same {
+            old.take_box(s)
+            changed = light.changes(old)
+        }
     }
     steps.done("light")
     h.number += 1
@@ -390,11 +401,13 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
     }
     steps.done("faces")
     let sun = std.mem.replace(mut h.sun, clot.raster.no_sun())
-    let (shone, moved) = shine(h.drawing, l.textures, hour, card, move sun, near, pictures.any())
-    pictures.follow(h.drawing, shone, moved)
+    // In another box much may have changed far from the edit: water at the old edges, and all if the corner moved.
+    let (shone, spreads) = shine(h.drawing, l.textures, hour, card, move sun, if boxed { .None } else { near }, pictures.any())
+    pictures.follow(h.drawing, shone, spreads)
     h.drawing.gone.clear()
     h.sun = move shone
     h.pictures = move pictures
+    h.whole = whole
     h.light = move light
     h.made = move made
     h.dark = move dark

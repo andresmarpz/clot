@@ -543,9 +543,10 @@ pub fn Card.load(mut c: Card, key: str, d: clot.scene.Drawing, textures: Vec<clo
     let parts: Vec<(u64, u64, u64)> = []
     let fresh: Vec<u64> = []
     let end = c.end
-    if had.len() == d.quads.len() {
-        for i in 0..had.len() {
-            let p = had[i]
+    if had.len() > 0 {
+        for i in 0..d.quads.len() {
+            // A part that wasn't there has no room yet.
+            let p: (u64, u64, u64) = if i < had.len() { had[i] } else { (0, 0, 0) }
             if p.0 != d.stamps[i] {
                 fresh.push(i)
                 p.0 = d.stamps[i]

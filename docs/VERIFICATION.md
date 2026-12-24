@@ -14,6 +14,10 @@
 - **Edits of a large build**: a city of 200 x 80 x 200, after each of three edits, by day, flat, by night, with a cut, and
   with dark places marked: the same pictures as from a new process that opens the saved file. A test compares the light
   that follows a change with the light that is worked out anew, level by level.
+- **A box that grows and shrinks**: after random growing edits, undos and redos, light, faces, what a page is sent and
+  pictures (processor and card) are compared with those of a build drawn from nothing, and 816 pictures of a house, a
+  village and a city with those of the version before. Not tried: a barrier or other unseen block that widens the box
+  beside lava, where only a guard keeps the shadows right, and the live view in a browser.
 - **Pictures drawn over the last one** (processor): after random edits, 700 and more pictures of a house, a village
   and a city were compared with those of an unchanged program that draws each anew, among them by day, dusk and night,
   flat, cut, with `--dark`, water and glass, free cameras inside the build and in water, several views, maps with a

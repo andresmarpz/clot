@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- An edit that makes the box of the build larger, and its undo, keep light and faces. Up, east and south cost about as much
+  as an edit inside; west, north and down still make all faces anew.
+
 ## 0.2.0
 
 - Behind the build there is a sky, brightest at the horizon, by day, at dusk and at night. Maps and `--flat` stay plain.

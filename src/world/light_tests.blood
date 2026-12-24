@@ -288,7 +288,7 @@ test "light that follows changes is the light that is worked out anew" {
                 for y in 0..far { for z in 0..far { for x in 0..far { r.cells[((at[1] + y) * size[2] + at[2] + z) * size[0] + at[0] + x] = n } } }
             }
             s.place(mut l, [r.clone()])?
-            let old = Field { bodies: [], size: f.size, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone() }
+            let old = Field { bodies: [], size: f.size, origin: f.origin, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone() }
             let fresh = both(s)
             if f.follow(s) is .Some(change) {
                 followed += 1
@@ -301,5 +301,88 @@ test "light that follows changes is the light that is worked out anew" {
             }
         }
         assert followed > 40
+    }
+}
+
+/// The box around all that is in a world of which 11 is air, as a region of it.
+priv fn around(w: Vec<u32>, size: [u64; 3], palette: Vec<str>) -> clot.litematic.Region {
+    let low: [u64; 3] = [size[0], size[1], size[2]]
+    let high: [u64; 3] = [0, 0, 0]
+    for y in 0..size[1] { for z in 0..size[2] { for x in 0..size[0] {
+        if w[(y * size[2] + z) * size[0] + x] == 11 { continue }
+        let at: [u64; 3] = [x, y, z]
+        for i in 0u64..3 {
+            low[i] = std.num.min(low[i], at[i])
+            high[i] = std.num.max(high[i], at[i] + 1)
+        }
+    } } }
+    let own: [u64; 3] = [high[0] - low[0], high[1] - low[1], high[2] - low[2]]
+    let cells: Vec<u32> = []
+    for y in low[1]..high[1] { for z in low[2]..high[2] { for x in low[0]..high[0] { cells.push(w[(y * size[2] + z) * size[0] + x]) } } }
+    clot.litematic.Region { name: "one", size: own, at: [low[0].to_i64(), low[1].to_i64(), low[2].to_i64()], palette: palette.clone(), cells: move cells, tiles: [], entities: [] }
+}
+
+/// An edit may make the box of the build larger, in any direction, and undo makes it smaller again. The light is carried
+/// into the new box then, which has to give what working it all out gives.
+test "light in a box that grows and shrinks is the light that is worked out anew" {
+    provide { std.tasks.PoolTasks } {
+        let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+        let names = "#tGLgw_-eon.#####"
+        let palette: Vec<str> = []
+        for i in 0..names.len() { palette.push(meaning(names[i..i + 1].clone())) }
+        // A world, of which the build is the box around all that is in it.
+        let size: [u64; 3] = [90, 50, 90]
+        let world: Vec<u32> = Vec.filled(size[0] * size[1] * size[2], 11)
+        let roll: u64 = 11
+        for y in 15u64..27 { for z in 25u64..65 { for x in 25u64..65 {
+            if y == 15 || y == 26 && dice(mut roll, 30) > 0 || dice(mut roll, 6) == 0 { world[(y * size[2] + z) * size[0] + x] = dice(mut roll, names.len()).to_u32() }
+        } } }
+        let s = clot.scene.empty(mut l)?
+        s.place(mut l, [around(world, size, palette)])?
+        let f = both(s)
+        let flat = blocks(s)
+        let past: Vec<Vec<u32>> = []
+        let followed: u64 = 0
+        let sides: [u64; 6] = [0, 0, 0, 0, 0, 0]
+        for turn in 0u64..90 {
+            if turn % 3 == 2 && past.len() > 0 {
+                world = past.pop() ?? []
+            } else {
+                past.push(world.clone())
+                // Up to a few blocks outside of the box, on one side.
+                let r = around(world, size, palette)
+                let axis = dice(mut roll, 3)
+                let up = dice(mut roll, 2) == 0
+                let at: [u64; 3] = [0, 0, 0]
+                for i in 0u64..3 { at[i] = r.at[i].to_u64() + dice(mut roll, r.size[i]) }
+                let out = dice(mut roll, 4) + 1
+                at[axis] = if up { std.num.min(r.at[axis].to_u64() + r.size[axis] - 1 + out, size[axis] - 1) } else { r.at[axis].to_u64() - std.num.min(out, r.at[axis].to_u64()) }
+                sides[axis * 2 + if up { 1u64 } else { 0u64 }] += 1
+                world[(at[1] * size[2] + at[2]) * size[0] + at[0]] = dice(mut roll, names.len()).to_u32()
+            }
+            s.place(mut l, [around(world, size, palette)])?
+            let fresh = both(s)
+            let old = Field { bodies: f.bodies.clone(), size: f.size, origin: f.origin, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone() }
+            if f.follow(s) is .Some(change) {
+                followed += 1
+                assert f.lamp == fresh.lamp
+                assert f.sky == fresh.sky
+                assert f.cells == fresh.cells
+                assert f.size == fresh.size && f.origin == fresh.origin
+                // Every row that is another one is said to be. Of a box that shrank, rows whose blocks went too.
+                old.take_box(s)
+                let others = fresh.changes(old) ?? []
+                assert others.len() == change.rows.len()
+                for i in 0..others.len() { assert change.rows[i] || !others[i] }
+            } else {
+                f = move fresh
+            }
+            flat.take_box(s)
+            // Without light only the blocks are compared, for flat pictures.
+            assert blocks(s).changes(flat) is .Some
+            flat = blocks(s)
+        }
+        assert followed > 60
+        for n in sides { assert n > 3 }
     }
 }

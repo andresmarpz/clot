@@ -11,6 +11,8 @@ pub struct Field {
     priv bodies: Vec<clot.glow.Body>
     /// The sizes with the rim, along x, y and z.
     priv size: [u64; 3]
+    /// Where the lowest corner of the build was, as the scene says it.
+    priv origin: [i64; 3]
     /// The number of a shape in each cell, as in the scene.
     priv cells: Vec<u32>
     priv lamp: Vec<u8>
@@ -26,7 +28,7 @@ pub struct Sample {
 }
 
 /// No light at all, for flat pictures.
-pub fn none() -> Field { Field { bodies: [], size: [0, 0, 0], cells: [], lamp: [], sky: [] } }
+pub fn none() -> Field { Field { bodies: [], size: [0, 0, 0], origin: [0, 0, 0], cells: [], lamp: [], sky: [] } }
 
 /// Takes the grid of a scene, also what is above its cut, and lets its lamps shine. The sky comes with `open`.
 pub fn lamps(s: clot.scene.Scene) -> Field {
@@ -39,6 +41,7 @@ priv fn grid(s: clot.scene.Scene) -> Field {
     let f = none()
     for shape in s.shapes { f.bodies.push(shape.body) }
     f.size = s.grid
+    f.origin = s.origin
     f.cells = s.cells.clone()
     f
 }
@@ -130,11 +133,175 @@ struct Job {
     rows: Vec<bool>
 }
 
+/// A box of cells of the grid: where its lowest corner is, counted as the file counts, and its size with the rim.
+@derive(Copy, Eq)
+struct Around {
+    origin: [i64; 3]
+    size: [u64; 3]
+}
+
+priv fn Around.cells(a: Around) -> u64 { a.size[0] * a.size[1] * a.size[2] }
+
+/// The box around two.
+priv fn Around.join(a: Around, b: Around) -> Around {
+    let out = a
+    for i in 0u64..3 {
+        let end = std.num.max(a.origin[i] + a.size[i].to_i64(), b.origin[i] + b.size[i].to_i64())
+        out.origin[i] = std.num.min(a.origin[i], b.origin[i])
+        out.size[i] = (end - out.origin[i]).to_u64()
+    }
+    out
+}
+
+/// Where the lowest corner of one box lies in the grid of another.
+priv fn Around.from(a: Around, b: Around) -> [i64; 3] { [a.origin[0] - b.origin[0], a.origin[1] - b.origin[1], a.origin[2] - b.origin[2]] }
+
+/// The cells inside the wall of a box of `size` at `at` in another, along one axis: from where up to where.
+priv fn shared(at: i64, size: u64, wide: u64) -> (u64, u64) {
+    let low = std.num.max(at + 1, 1)
+    let high = std.num.max(std.num.min(at + size.to_i64() - 1, wide.to_i64() - 1), low)
+    (low.to_u64(), high.to_u64())
+}
+
+/// How far outside of the cells 1 to `n - 2` a place is, and the nearest of them.
+@inline
+priv fn nearest(v: i64, n: u64) -> (u64, u64) {
+    if v < 1 { return (1, (1 - v).to_u64()) }
+    let last = n.to_i64() - 2
+    if v > last { (last.to_u64(), (v - last).to_u64()) } else { (v.to_u64(), 0) }
+}
+
+/// The cells of a box carried into another one. What was in both stays, the rest of the old one is lost. The wall of the
+/// new one is `wall`; a cell of its inside that was not inside before gets what `out` says for the value of the nearest
+/// one that was, and for the steps from there.
+priv fn carry<T: std.Copy + std.Portable + std.Shareable>(old: Vec<T>, had: Around, to: Around, move wall: T, out: |T, u64| -> T) -> Vec<T> needs { std.tasks.Tasks } {
+    // Where the old box lies in the new one.
+    let at = had.from(to)
+    let wide = to.size[0]
+    let deep = to.size[2]
+    let new: Vec<T> = Vec.filled(to.cells(), move wall)
+    let (x0, x1) = shared(at[0], had.size[0], wide)
+    // What was in both is rows of the old box, copied in one piece each, and a layer by a core.
+    std.tasks.par_for_chunks_mut(mut new, wide * deep) { y, mut some =>
+        if y > 0 && y < to.size[1] - 1 && x0 < x1 {
+            let (oy, dy) = nearest(y.to_i64() - at[1], had.size[1])
+            for z in 1..deep - 1 {
+                let (oz, dz) = nearest(z.to_i64() - at[2], had.size[2])
+                if dy == 0 && dz == 0 {
+                    let start = (oy * had.size[2] + oz) * had.size[0] + (x0.to_i64() - at[0]).to_u64()
+                    let _ = std.slice.copy_from(mut some[z * wide + x0..z * wide + x1], old.view_of()[start..start + (x1 - x0)])
+                }
+            }
+        }
+    }
+    // What sticks out, which is little.
+    for y in 1..to.size[1] - 1 {
+        let (oy, dy) = nearest(y.to_i64() - at[1], had.size[1])
+        for z in 1..deep - 1 {
+            let (oz, dz) = nearest(z.to_i64() - at[2], had.size[2])
+            let kept = dy == 0 && dz == 0 && x0 < x1
+            let from = (oy * had.size[2] + oz) * had.size[0]
+            let row = (y * deep + z) * wide
+            for x in 1..wide - 1 {
+                if kept && x == x0 { break }
+                let (ox, dx) = nearest(x.to_i64() - at[0], had.size[0])
+                new[row + x] = out(old[from + ox], dx + dy + dz)
+            }
+            if !kept { continue }
+            for x in x1..wide - 1 {
+                let (ox, dx) = nearest(x.to_i64() - at[0], had.size[0])
+                new[row + x] = out(old[from + ox], dx + dy + dz)
+            }
+        }
+    }
+    move new
+}
+
+/// Puts the light into another box, which may be larger or smaller. What was in both stays. The rest is air with the light
+/// that it had all along, though nobody had asked for it: whatever the way of light outside of a box, one along its rim
+/// is as short, and in empty air each step takes 1. The sky is at its full strength everywhere outside but below the box,
+/// which is worked out. Blocks outside of the new box are lost, so they have to be air already, or all light worked out anew.
+priv fn Field.fit(mut f: Field, to: Around) needs { std.tasks.Tasks } {
+    let had = Around { origin: f.origin, size: f.size }
+    if had == to { return }
+    let lit = f.lamp.len() > 0
+    f.cells = carry(f.cells, had, to, WALL) { _, _ => 0 }
+    if lit {
+        f.lamp = carry(f.lamp, had, to, 0u8) { there, far =>
+            let lost = std.num.min(far, 15).to_u8()
+            if there > lost { there - lost } else { 0 }
+        }
+        f.sky = carry(f.sky, had, to, 0u8) { there, far => if far == 0 { there } else { 15 } }
+    }
+    f.size = to.size
+    f.origin = to.origin
+    // The new layers below the old box.
+    let under = had.from(to)[1]
+    if lit && under > 0 {
+        let j = Job { lamp: false, range: Range { low: [1, 1, 1], high: [to.size[0] - 2, std.num.min(under.to_u64(), to.size[1] - 2), to.size[2] - 2] }, level: std.mem.replace(mut f.sky, []), rows: [] }
+        f.again(mut j)
+        f.sky = std.mem.replace(mut j.level, [])
+    }
+}
+
+/// The cells of a scene in a larger box.
+priv fn within(s: clot.scene.Scene, to: Around) -> Vec<u32> {
+    let at = Around { origin: s.origin, size: s.grid }.from(to)
+    let cells: Vec<u32> = Vec.filled(to.cells(), WALL)
+    let layer = to.size[0] * to.size[2]
+    for y in 1..to.size[1] - 1 {
+        for z in 1..to.size[2] - 1 {
+            let row = y * layer + z * to.size[0]
+            for i in row + 1..row + to.size[0] - 1 { cells[i] = 0 }
+        }
+    }
+    for y in 1..s.grid[1] - 1 {
+        for z in 1..s.grid[2] - 1 {
+            let from = (y * s.grid[2] + z) * s.grid[0]
+            let into = (((y.to_i64() + at[1]).to_u64() * to.size[2]) + (z.to_i64() + at[2]).to_u64()) * to.size[0] + (1 + at[0]).to_u64()
+            for i in 0..s.grid[0] - 2 { cells[into + i] = s.cells[from + 1 + i] }
+        }
+    }
+    cells
+}
+
 /// Brings the light of a scene without a cut up to date after a change of blocks, and says what
-/// changed. None, and nothing done, if all has to be worked out anew.
+/// changed. None if all has to be worked out anew. The box of the build may be another one: then the old light is in the
+/// new box afterwards, also with None, to compare with.
 pub fn Field.follow(mut f: Field, s: clot.scene.Scene) -> Option<Change> needs { std.tasks.Tasks } {
     let n = f.cells.len()
-    if n == 0 || f.size != s.grid || n != s.cells.len() || f.lamp.len() != n || f.sky.len() != n { return .None }
+    let had = Around { origin: f.origin, size: f.size }
+    let now = Around { origin: s.origin, size: s.grid }
+    if n == 0 || f.lamp.len() != n || f.sky.len() != n { return .None }
+    if had == now { return f.update(s.cells, s.shapes) }
+    let all = had.join(now)
+    // Two boxes far apart have nothing to do with each other.
+    if all.cells() > 2 * std.num.max(had.cells(), now.cells()) { return .None }
+    f.fit(all)
+    let found = if all == now { f.update(s.cells, s.shapes) } else { f.update(within(s, all), s.shapes) }
+    f.fit(now)
+    let .Some(c) = found else { return .None }
+    if all == now { return .Some(move c) }
+    let at = now.from(all)
+    let rows: Vec<bool> = Vec.with_capacity(now.size[1] * now.size[2])
+    for y in 0..now.size[1] {
+        for z in 0..now.size[2] { rows.push(c.rows[(y + at[1].to_u64()) * all.size[2] + z + at[2].to_u64()]) }
+    }
+    let low: [i64; 3] = [c.low[0] - at[0], c.low[1] - at[1], c.low[2] - at[2]]
+    let high: [i64; 3] = [c.high[0] - at[0], c.high[1] - at[1], c.high[2] - at[2]]
+    .Some(Change { rows: move rows, low, high })
+}
+
+/// Takes the grid of a scene into the box of it, without light, to compare what changed in flat pictures.
+pub fn Field.take_box(mut f: Field, s: clot.scene.Scene) needs { std.tasks.Tasks } {
+    let had = Around { origin: f.origin, size: f.size }
+    let now = Around { origin: s.origin, size: s.grid }
+    if f.cells.len() > 0 && had.join(now).cells() <= 2 * std.num.max(had.cells(), now.cells()) { f.fit(now) }
+}
+
+/// The same for cells of the box that the light is in.
+priv fn Field.update(mut f: Field, cells: Vec<u32>, shapes: Vec<clot.bake.Shape>) -> Option<Change> needs { std.tasks.Tasks } {
+    if f.cells.len() != cells.len() { return .None }
     let wide = f.size[0]
     let deep = f.size[2]
     let rows: Vec<u64> = []
@@ -144,11 +311,11 @@ pub fn Field.follow(mut f: Field, s: clot.scene.Scene) -> Option<Change> needs {
         let out: Vec<(u64, u64, u64)> = []
         for z in 0..deep {
             let a = (y * deep + z) * wide
-            if f.cells.view_of()[a..a + wide] == s.cells.view_of()[a..a + wide] { continue }
+            if f.cells.view_of()[a..a + wide] == cells.view_of()[a..a + wide] { continue }
             let from = a
-            while f.cells[from] == s.cells[from] { from += 1 }
+            while f.cells[from] == cells[from] { from += 1 }
             let to = a + wide - 1
-            while f.cells[to] == s.cells[to] { to -= 1 }
+            while f.cells[to] == cells[to] { to -= 1 }
             out.push((z, from - a, to - a))
         }
         out
@@ -179,11 +346,11 @@ pub fn Field.follow(mut f: Field, s: clot.scene.Scene) -> Option<Change> needs {
     // Of the whole build it is faster anew, with nothing to compare.
     if (r.high[0] - r.low[0]) * (r.high[2] - r.low[2]) * 2 > wide * deep { return .None }
     f.bodies.clear()
-    for shape in s.shapes { f.bodies.push(shape.body) }
+    for shape in shapes { f.bodies.push(shape.body) }
     for y in 0..found.len() {
         for c in found[y] {
             let a = (y * deep + c.0) * wide
-            for i in a + c.1..a + c.2 + 1 { f.cells[i] = s.cells[i] }
+            for i in a + c.1..a + c.2 + 1 { f.cells[i] = cells[i] }
         }
     }
     let jobs: Vec<Job> = [
@@ -446,6 +613,7 @@ pub fn Field.around(f: Field, p: math.Vec3) -> Sample {
 
 /// The light at the four corners of a face of the block at a place, as the game has it with smooth lighting. A face at the
 /// side of its block has the light of the cell before it, one inside that of its own.
+@inline(always)
 pub fn Field.on(f: Field, x: i64, y: i64, z: i64, face: clot.bake.Face) -> [Sample; 4] {
     let me = f.place(x, y, z)
     let body = f.bodies[f.cells[me].to_u64()]

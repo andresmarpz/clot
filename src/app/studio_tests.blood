@@ -404,9 +404,9 @@ test "what lies between two changes is drawn again with them" {
     }
 }
 
-/// A higher build has more parts, and then the drawing starts over: without light and with a fixed eye nothing else says
-/// that the picture before it is of no use.
-test "a build that grows under a fixed eye is drawn from nothing" {
+/// A higher build has more parts, and the old ones keep their faces: without light and with a fixed eye the last picture
+/// is drawn over.
+test "a build that grows under a fixed eye is that of a build drawn from nothing" {
     provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
         let steps = clot.steps.Steps.new()
         let args: Vec<str> = ["--size", "200x150", "--flat", "--from", "60,3,10", "--to", "10,6,10"]
@@ -418,6 +418,42 @@ test "a build that grows under a fixed eye is drawn from nothing" {
         t.build = s.build.clone()
         t.change = 2
         assert s.look(args, mut steps)?.0.colour == t.look(args, mut steps)?.0.colour
+    }
+}
+
+/// With a fixed eye the picture before is drawn over across edits that change the box, at night and flat, where no
+/// picture of the sun lets go of it: what goes with a part that the smaller box doesn't have has to be drawn away.
+test "under a fixed eye a picture is drawn over while the box grows and shrinks" {
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+        let steps = clot.steps.Steps.new()
+        let ways: [str; 3] = [
+            "--size 200x150 --time night --from 60,30,70 --to 20,3,20"
+            "--size 200x150 --flat --from 60,30,70 --to 20,3,20"
+            "--size 200x150 --from 60,30,70 --to 20,3,20"
+        ]
+        let list: Vec<Studio> = []
+        let options: Vec<Vec<str>> = []
+        for way in ways {
+            let s = studio()?
+            s.edit("fill 0..39,0,0..39 stone\nwalls 6..16,1..6,6..16 oak_planks\nfill 20..39,1,4..14 water\nfill 8,1,8 glowstone")?
+            let args: Vec<str> = []
+            for w in way.split(" ") { args.push(w.clone()) }
+            let _ = s.look(args, mut steps)?
+            list.push(move s)
+            options.push(move args)
+        }
+        let wrong: Vec<str> = []
+        // Up, east over the water and south into another row of parts, and back again; a lamp far above; then less high.
+        for line in ["fill 12,9,12 stone", "undo", "fill 40..42,1..3,8 oak_planks", "undo", "redo", "fill 8..12,1,40..50 stone", "fill 10,30,10 glowstone", "fill 30,22,30 oak_planks", "undo", "undo", "undo", "undo", "redo", "redo", "fill 43,8,52 stone", "fill 58,1,8 stone", "undo", "fill 8,1,70 stone", "undo"] {
+            for i in 0..list.len() {
+                let _ = list[i].edit(line)?
+                let t = studio()?
+                t.build = list[i].build.clone()
+                t.change = 2
+                if list[i].look(options[i], mut steps)?.0.colour != t.look(options[i], mut steps)?.0.colour { wrong.push("${ways[i]}: $line") }
+            }
+        }
+        assert std.text.join(wrong, "\n") == ""
     }
 }
 
@@ -635,4 +671,126 @@ test "names with emoji are written as Java does, and read again" {
     s.edit("fill 0,0,0 stone")?
     s.build.name = "Haus \u{1f3e0}!"
     assert clot.litematic.open(s.bytes(1)?)?.regions[0].name == "Haus \u{1f3e0}!"
+}
+
+/// The whole number after a word in the head of an answer.
+priv fn after(head: str, word: str) -> u64 {
+    let at = (head.find(word) ?? 0) + word.len()
+    let end = at
+    while end < head.len() && head[end..end + 1].clone() != "," { end += 1 }
+    std.num.parse_u64(head[at..end].clone()) ?? 0
+}
+
+/// The parts of a page as the page keeps them: what each says of itself, and its bytes. `keep` takes an answer.
+priv fn keep(mut parts: Vec<(str, Vec<u8>)>, news: Vec<Vec<u8>>) {
+    let head = head_of(news)
+    let count = after(head, "\"count\":")
+    if head.contains("\"all\":true") { parts.clear() }
+    while parts.len() > count { let _ = try parts.pop() }
+    while parts.len() < count { parts.push(("", [])) }
+    let from = (head.find("\"parts\":[") ?? 0) + 9
+    let next: u64 = 2
+    for listed in head[from..].clone().replace("[", "").split("]") {
+        let numbers: Vec<str> = []
+        for w in listed.split(",") { if (std.num.parse_i64(w) ?? std.i64.MIN) != std.i64.MIN { numbers.push(w.clone()) } }
+        if numbers.len() != 9 { continue }
+        let bytes: Vec<u8> = []
+        if numbers[1] != "0" || numbers[2] != "0" {
+            bytes = news[next].clone()
+            next += 1
+        }
+        let said: Vec<str> = []
+        for k in 1u64..9 { said.push(numbers[k].clone()) }
+        parts[std.num.parse_u64(numbers[0]) ?? 0] = (std.text.join(said, " "), move bytes)
+    }
+}
+
+/// What differs between a drawing that was brought up to date and one from nothing.
+priv fn unlike(a: clot.scene.Drawing, b: clot.scene.Drawing) -> str {
+    if a.quads.len() != b.quads.len() { return "${a.quads.len()} parts, not ${b.quads.len()}" }
+    if a.low != b.low || a.high != b.high { return "the box around it" }
+    for i in 0..a.quads.len() {
+        if a.quads[i].len() != b.quads[i].len() || a.panes[i].len() != b.panes[i].len() { return "the faces of part $i" }
+        for q in 0..a.quads[i].len() {
+            let x = a.quads[i][q]
+            let y = b.quads[i][q]
+            if x.texture != y.texture || x.light != y.light || x.sun != y.sun { return "a face of part $i" }
+            for k in 0u64..4 {
+                if x.corners[k].at != y.corners[k].at || x.corners[k].u != y.corners[k].u || x.corners[k].v != y.corners[k].v || x.tones[k] != y.tones[k] { return "a corner in part $i" }
+            }
+        }
+    }
+    ""
+}
+
+/// An edit may make the box larger to any side, and undo makes it smaller. What is kept is carried over, and whatever is
+/// forgotten of that shows here: in the pictures, in the faces and in what a page is sent.
+test "after edits that grow the box, all is that of a build drawn from nothing" {
+    provide { std.Unsafe } {
+        provide { std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
+            let steps = clot.steps.Steps.new()
+            let s = studio()?
+            // Water at the east and south edges, which slopes down to them; a lamp; a roof.
+            s.edit("fill 0..59,0,0..59 stone\nfill 40..59,1,20..59 water\nfill 48,1,59 water[level=3]\nfill 59,1,28 water[level=5]\nfill 2..12,6,2..12 oak_planks\nfill 3,1,3 glowstone\nfill 57,1,3 glowstone")?
+            s.hurry()
+            let card = s.fast
+            let parts: Vec<(str, Vec<u8>)> = []
+            let have = Ask { since: 0, change: 0, time: "day", cut: .None }
+            let wrong: Vec<str> = []
+            let roll: u64 = 3
+            for turn in 0u64..36 {
+                let dice: Vec<u64> = []
+                for _ in 0u64..4 {
+                    roll = (roll * 1103515245 + 12345) % 2147483648
+                    dice.push(roll >> 8)
+                }
+                let low = s.build.low
+                let high = s.build.high()
+                let at: [i64; 3] = [0, 0, 0]
+                for i in 0u64..3 { at[i] = low[i] + (dice[i] % s.build.size[i]).to_i64() }
+                // Mostly to the sides that keep the coordinates, so that many edits in a row can carry over.
+                let side = [0u64, 1, 2, 0, 1, 2, 3, 4, 5][dice[3] % 9]
+                let out = 1 + (dice[3] / 9 % if turn % 5 == 4 { 20u64 } else { 3u64 }).to_i64()
+                if side < 3 { at[side] = high[side] + out } else { at[side - 3] = low[side - 3] - out }
+                let block = ["glowstone", "stone", "oak_planks", "oak_fence", "water"][dice[3] / 180 % 5]
+                let line = match turn % 6 {
+                    3 => "undo"
+                    4 => if turn % 12 == 4 { "redo" } else { "undo" }
+                    5 => "fill ${low[0] + (dice[0] % s.build.size[0]).to_i64()},1..${high[1]},${low[2] + (dice[2] % s.build.size[2]).to_i64()} air"
+                    _ => "fill ${at[0]},${at[1]},${at[2]} $block"
+                }
+                let _ = s.edit(line) catch { clot.Bad => "" }
+                let t = studio()?
+                t.build = s.build.clone()
+                t.change = 2
+                let time = if turn % 9 == 8 { "flat" } else if turn % 4 < 2 { "night" } else { "day" }
+                let args: Vec<str> = ["--size", "96x72", "--fine", "1", "--view", "south-east,north-west"]
+                args.append_cloned(if time == "flat" { ["--flat"] } else { ["--time", time] })
+                if turn % 11 == 10 { args.append_cloned(["--cut", "${low[1] + 3}"]) }
+                for fast in [false, true] {
+                    if fast && (!card || turn % 3 != 2) { continue }
+                    s.fast = fast
+                    t.fast = false
+                    if fast { t.hurry() }
+                    if s.look(args, mut steps)?.0.colour != t.look(args, mut steps)?.0.colour { wrong.push("turn $turn, on the card $fast: $line") }
+                    let faces = unlike(s.held.drawing, t.held.drawing)
+                    if faces.len() > 0 { wrong.push("turn $turn: $line: $faces") }
+                }
+                keep(mut parts, s.news("r", have)?)
+                have = Ask { since: s.page.held.number, change: s.change, time: "day", cut: .None }
+                let fresh: Vec<(str, Vec<u8>)> = []
+                keep(mut fresh, t.news("r", Ask { since: 0, change: 0, time: "day", cut: .None })?)
+                if parts.len() != fresh.len() {
+                    wrong.push("turn $turn: $line: the page has ${parts.len()} parts, not ${fresh.len()}")
+                } else {
+                    for i in 0..parts.len() { if parts[i].0 != fresh[i].0 || parts[i].1 != fresh[i].1 {
+                        wrong.push("turn $turn: $line: part $i of the page")
+                        break
+                    } }
+                }
+                if wrong.len() > 0 { break }
+            }
+            assert std.text.join(wrong, "\n") == ""
+        }
+    }
 }
