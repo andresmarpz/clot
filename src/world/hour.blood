@@ -68,6 +68,13 @@ pub fn flat() -> Hour {
 /// colours too.
 const HEIGHTS: [f32; 5] = [-1.0, -0.45, 0.02, 0.3, 1.0]
 
+/// How fast the colour changes at one of the heights. The ends and the horizon are turning points; between them the way
+/// goes on at the same pace on both sides, or a band would show.
+priv fn Hour.pace(t: Hour, i: u64) -> math.Vec3 {
+    if i != 1 && i != 3 { return math.Vec3.ZERO }
+    t.heaven[i + 1].sub(t.heaven[i - 1]).scale(1.0 / (HEIGHTS[i + 1] - HEIGHTS[i - 1]))
+}
+
 /// What is behind the build in each row of a picture that is `h` high. Without light and on maps it is one colour. All of a
 /// row has the same, so both renderers have it exactly, and the file stays small.
 pub fn Hour.behind(t: Hour, c: clot.camera.Camera, h: u64) -> Vec<u32> {
@@ -79,8 +86,11 @@ pub fn Hour.behind(t: Hour, c: clot.camera.Camera, h: u64) -> Vec<u32> {
         let way = c.ahead.add(c.up.scale((1.0 - (y.to_f32() + 0.5) * 2.0 / h.to_f32()) * tall)).normalize_or_zero()
         let i: u64 = 0
         while i < 3 && way.y > HEIGHTS[i + 1] { i += 1 }
-        let part = std.f32.clamp((way.y - HEIGHTS[i]) / (HEIGHTS[i + 1] - HEIGHTS[i]), 0.0, 1.0)
+        let step = HEIGHTS[i + 1] - HEIGHTS[i]
+        let part = std.f32.clamp((way.y - HEIGHTS[i]) / step, 0.0, 1.0)
+        let rest = 1.0 - part
         let k = t.heaven[i].lerp(t.heaven[i + 1], part * part * (3.0 - 2.0 * part))
+            .add(t.pace(i).scale(part * rest * rest * step)).sub(t.pace(i + 1).scale(part * part * rest * step))
         out.push(0xff000000 | k.x.round().to_u32() | k.y.round().to_u32() << 8 | k.z.round().to_u32() << 16)
     }
     out
