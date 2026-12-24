@@ -56,14 +56,23 @@ pub struct Model {
     pub soft: Option<bool>
 }
 
-pub fn open(jar: [u8]) -> zip.Archive fails { Error } {
-    // A Minecraft jar has more files than the package allows by itself.
-    zip.Archive.from_bytes_with(jar, zip.Options { max_entries: 262_144, max_inflated_bytes: 1_073_741_824 }) catch { _ => fail Error.Zip }
+pub fn open(jar: [u8]) -> clot.jar.Jar fails { Error } {
+    clot.jar.from_bytes(jar) catch { _ => fail Error.Zip }
 }
 
-pub fn bytes(jar: zip.Archive, path: str) -> Vec<u8> fails { Error } {
-    if jar.find(path) is .None { fail Error.Missing { path: path.clone() } }
-    jar.bytes(path, zip.Options {}) catch { _ => fail Error.Damaged { path: path.clone() } }
+/// The jar at a path, of which only the needed parts are read.
+pub fn load(path: str) -> clot.jar.Jar needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    clot.jar.open(path) catch {
+        clot.jar.Error.Zip | clot.jar.Error.Missing | clot.jar.Error.Damaged => fail Error.Zip
+        _ => ?
+    }
+}
+
+pub fn bytes(jar: clot.jar.Jar, path: str) -> Vec<u8> fails { Error } {
+    jar.bytes(path) catch {
+        clot.jar.Error.Missing => fail Error.Missing { path: path.clone() }
+        _ => fail Error.Damaged { path: path.clone() }
+    }
 }
 
 /// The path of a named file: `block/stone` and `minecraft:block/stone` are one, `mod:block/x` is in the folder of `mod`.
@@ -160,14 +169,14 @@ priv fn parse_model(json: [u8]) -> Model fails { std.json.Bad } {
 }
 
 /// The model of that name, such as `block/furnace`, without what it takes from its parent.
-pub fn model(jar: zip.Archive, name: str) -> Model fails { Error } {
+pub fn model(jar: clot.jar.Jar, name: str) -> Model fails { Error } {
     let path = path_of("models", name, "json")
     let json = bytes(jar, path)?
     parse_model(json) catch { _ => fail Error.Damaged { path: path.clone() } }
 }
 
 /// The model with all that it takes from its parents. What is nearer to it counts.
-pub fn whole(jar: zip.Archive, name: str) -> Model fails { Error } {
+pub fn whole(jar: clot.jar.Jar, name: str) -> Model fails { Error } {
     let out = model(jar, name)?
     let next = out.parent.clone()
     for _ in 0..MAX_PARENTS {
@@ -241,7 +250,7 @@ priv fn item_model(c: std.json.Cursor) -> Option<(str, Vec<u32>)> fails { std.js
     .None
 }
 
-pub fn item(jar: zip.Archive, id: str) -> Option<(str, Vec<u32>)> fails { Error } {
+pub fn item(jar: clot.jar.Jar, id: str) -> Option<(str, Vec<u32>)> fails { Error } {
     let path = path_of("items", id, "json")
     let json = bytes(jar, path)?
     let root = std.json.Cursor.new(json)
@@ -255,9 +264,9 @@ priv fn hat_in(json: [u8]) -> Option<str> fails { std.json.Bad } {
 }
 
 /// How much of the head the clothes of a villager cover: none, partial or full, as a file beside their texture says.
-pub fn hat(jar: zip.Archive, texture: str) -> str fails { Error } {
+pub fn hat(jar: clot.jar.Jar, texture: str) -> str fails { Error } {
     let path = "${path_of("textures", texture, "png")}.mcmeta"
-    if jar.find(path) is .None { return "none" }
+    if !jar.has(path) { return "none" }
     let json = bytes(jar, path)?
     let found = hat_in(json) catch { _ => fail Error.Damaged { path: path.clone() } }
     found ?? "none"
@@ -270,13 +279,13 @@ priv fn frame(json: [u8], w: u64) -> Option<u64> fails { std.json.Bad } {
 }
 
 /// The texture of that name, such as `block/furnace_front`. Of an animated one the first picture.
-pub fn texture(jar: zip.Archive, name: str) -> clot.raster.Texture fails { Error } {
+pub fn texture(jar: clot.jar.Jar, name: str) -> clot.raster.Texture fails { Error } {
     let path = path_of("textures", name, "png")
     let png = bytes(jar, path)?
     let picture = image.decode(png, image.Caps {}) catch { _ => fail Error.Damaged { path: path.clone() } }
     let out = texture_of(picture)
     let meta = "$path.mcmeta"
-    if jar.find(meta) is .Some(_) {
+    if jar.has(meta) {
         let json = bytes(jar, meta)?
         let height = frame(json, out.w) catch { _ => fail Error.Damaged { path: meta.clone() } }
         if height is .Some(h) {

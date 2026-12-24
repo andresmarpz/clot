@@ -6,18 +6,24 @@ const NOTHING: u32 = 0
 /// How far a mark lies above its block.
 const ABOVE: f32 = 0.02
 
-/// A region at its place, with the number of a shape in each cell.
-struct Part {
-    at: [i64; 3]
-    size: [u64; 3]
-    cells: Vec<u32>
-}
+/// The shape of the rim around the build: it ends light every way.
+pub const WALL: u32 = 1
+/// Cells of air around the build, and the outermost of them are wall. So whoever asks for a neighbour needs no check.
+pub const RIM: u64 = 3
+/// Above so many cells a build is refused: with its light each takes 6 bytes, and the picture needs more.
+const MOST: u64 = 134_217_728
 
 pub struct Scene {
+    /// The first two are nothing, and the wall. Shapes stay when the blocks change: another block of that kind may come.
     pub shapes: Vec<clot.bake.Shape>
     /// How many blocks there are of each shape.
     pub counts: Vec<u64>
-    priv parts: Vec<Part>
+    /// Shapes by their block states, and by the data of the block, if it shows.
+    priv known: Map<str, u32>
+    /// The number of a shape in each cell, with the rim.
+    pub cells: Vec<u32>
+    /// The size of that grid.
+    pub grid: [u64; 3]
     /// How far the regions reach together.
     pub size: [u64; 3]
     /// Where the file itself says that the lowest corner is.
@@ -44,112 +50,118 @@ pub struct Drawing {
     pub high: [i64; 3]
 }
 
-/// Puts the regions at their places and reads how each of their blocks looks.
-pub fn build(mut l: clot.bake.Library, move regions: Vec<clot.litematic.Region>, cut: i64) -> Scene fails { clot.assets.Error } {
+/// Whether there is room for a build of this size.
+pub fn fits(size: [u64; 3]) -> bool {
+    let left = MOST
+    for n in size { left = left / (n + 2 * RIM) }
+    left > 0
+}
+
+/// The box around all regions: its lowest corner and its size.
+pub fn around(regions: Vec<clot.litematic.Region>) -> ([i64; 3], [u64; 3]) {
     let low = clot.litematic.lowest(regions)
     let high = low
     for r in regions {
         for i in 0u64..3 { high[i] = std.num.max(high[i], r.at[i] + r.size[i].to_i64()) }
     }
+    (low, [(high[0] - low[0]).to_u64(), (high[1] - low[1]).to_u64(), (high[2] - low[2]).to_u64()])
+}
+
+/// A scene without blocks. `place` puts some in.
+pub fn empty(mut l: clot.bake.Library) -> Scene fails { clot.assets.Error } {
+    let air = clot.bake.shape(mut l, "air")?
+    let wall = air.clone()
+    wall.body.stops = 15
     let shapes: Vec<clot.bake.Shape> = []
-    let counts: Vec<u64> = []
-    shapes.push(clot.bake.shape(mut l, "air")?)
-    counts.push(0)
-    let known: Map<str, u32> = Map.new()
-    let parts: Vec<Part> = []
-    let beings: Vec<clot.beings.Being> = []
+    shapes.push(move air)
+    shapes.push(move wall)
+    Scene { shapes: move shapes, counts: [0, 0], known: Map.new(), cells: [], grid: [0, 0, 0], size: [0, 0, 0], origin: [0, 0, 0], cut: std.i64.MAX, beings: [] }
+}
+
+/// Puts the regions at their places and reads how each of their blocks looks. They have to fit.
+pub fn build(mut l: clot.bake.Library, move regions: Vec<clot.litematic.Region>, cut: i64) -> Scene fails { clot.assets.Error } {
+    let s = empty(mut l)?
+    s.place(mut l, regions)?
+    s.cut = cut
+    s
+}
+
+/// The number of the shape of a block, read the first time it is asked for.
+priv fn Scene.number(mut s: Scene, mut l: clot.bake.Library, name: str, detail: str) -> u32 fails { clot.assets.Error } {
+    let key = if detail.len() == 0 { name.clone() } else { "$name\n$detail" }
+    if s.known.lookup(key) is .Some(have) { return have }
+    let shape = clot.bake.shape_with(mut l, name, detail)?
+    let next = NOTHING
+    if shape.known != .Air {
+        next = s.shapes.len().to_u32()
+        s.shapes.push(move shape)
+        s.counts.push(0)
+    }
+    s.known.insert(move key, next)
+    next
+}
+
+/// Replaces all blocks and entities of the scene by those of the regions. Where regions overlap, the last that has something
+/// there counts.
+pub fn Scene.place(mut s: Scene, mut l: clot.bake.Library, regions: Vec<clot.litematic.Region>) fails { clot.assets.Error } {
+    let (low, size) = around(regions)
+    s.origin = low
+    s.size = size
+    s.grid = [size[0] + 2 * RIM, size[1] + 2 * RIM, size[2] + 2 * RIM]
+    let layer = s.grid[0] * s.grid[2]
+    let cells: Vec<u32> = Vec.filled(layer * s.grid[1], WALL)
+    for y in 1..s.grid[1] - 1 {
+        for z in 1..s.grid[2] - 1 {
+            let row = y * layer + z * s.grid[0]
+            for i in row + 1..row + s.grid[0] - 1 { cells[i] = NOTHING }
+        }
+    }
+    for i in 0..s.counts.len() { s.counts[i] = 0 }
+    s.beings.clear()
     for r in regions {
         for e in r.entities {
             let at = math.Vec3.new((e.at[0] - low[0].to_f64()).to_f32(), (e.at[1] - low[1].to_f64()).to_f32(), (e.at[2] - low[2].to_f64()).to_f32())
-            beings.push(clot.beings.look(mut l, e.data, at)?)
+            s.beings.push(clot.beings.look(mut l, e.data, at)?)
         }
         let numbers: Vec<u32> = []
-        for name in r.palette {
-            let n = match known.lookup(name) {
-                .Some(have) => have
-                .None => {
-                    let s = clot.bake.shape(mut l, name)?
-                    let next = NOTHING
-                    if s.known != .Air {
-                        next = shapes.len().to_u32()
-                        shapes.push(move s)
-                        counts.push(0)
-                    }
-                    known.insert(name.clone(), next)
-                    next
+        for name in r.palette { numbers.push(s.number(mut l, name, "")?) }
+        let from = (((r.at[1] - low[1]).to_u64() + RIM) * s.grid[2] + (r.at[2] - low[2]).to_u64() + RIM) * s.grid[0] + (r.at[0] - low[0]).to_u64() + RIM
+        for j in 0..r.size[1] {
+            for k in 0..r.size[2] {
+                let row = from + j * layer + k * s.grid[0]
+                let own = (j * r.size[2] + k) * r.size[0]
+                for i in 0..r.size[0] {
+                    let n = numbers[r.cells[own + i].to_u64()]
+                    s.counts[n.to_u64()] += 1
+                    if n != NOTHING { cells[row + i] = n }
                 }
             }
-            numbers.push(n)
-        }
-        let cells: Vec<u32> = Vec.with_capacity(r.cells.len())
-        for c in r.cells {
-            let n = numbers[c.to_u64()]
-            counts[n.to_u64()] += 1
-            cells.push(n)
         }
         // A block with data that shows has a shape of its own.
         for t in r.tiles {
-            let name = r.palette[r.cells[t.cell].to_u64()].clone()
-            let key = "$name\n${t.detail}"
-            let n = match known.lookup(key) {
-                .Some(have) => have
-                .None => {
-                    let next = shapes.len().to_u32()
-                    shapes.push(clot.bake.shape_with(mut l, name, t.detail)?)
-                    counts.push(0)
-                    known.insert(move key, next)
-                    next
-                }
-            }
-            if cells[t.cell] == NOTHING { continue }
-            counts[cells[t.cell].to_u64()] -= 1
-            counts[n.to_u64()] += 1
-            cells[t.cell] = n
+            let state = r.cells[t.cell].to_u64()
+            if t.detail.len() == 0 || numbers[state] == NOTHING { continue }
+            let n = s.number(mut l, r.palette[state], t.detail)?
+            s.counts[numbers[state].to_u64()] -= 1
+            s.counts[n.to_u64()] += 1
+            let across = r.size[0] * r.size[2]
+            cells[from + t.cell / across * layer + t.cell % across / r.size[0] * s.grid[0] + t.cell % r.size[0]] = n
         }
-        parts.push(Part { at: [r.at[0] - low[0], r.at[1] - low[1], r.at[2] - low[2]], size: r.size, cells: move cells })
     }
-    let size: [u64; 3] = [(high[0] - low[0]).to_u64(), (high[1] - low[1]).to_u64(), (high[2] - low[2]).to_u64()]
-    Scene { shapes: move shapes, counts: move counts, parts: move parts, size, origin: low, cut, beings: move beings }
+    s.cells = move cells
 }
 
+/// The number of a cell in the grid, for a place in the build or up to `RIM` beside it.
 @inline
-priv fn cell(p: Part, x: i64, y: i64, z: i64) -> u32 {
-    let i = x - p.at[0]
-    let j = y - p.at[1]
-    let k = z - p.at[2]
-    if i < 0 || j < 0 || k < 0 { return NOTHING }
-    let a = i.to_u64()
-    let b = j.to_u64()
-    let c = k.to_u64()
-    if a >= p.size[0] || b >= p.size[1] || c >= p.size[2] { return NOTHING }
-    p.cells[(b * p.size[2] + c) * p.size[0] + a]
+pub fn Scene.spot(s: Scene, x: i64, y: i64, z: i64) -> u64 {
+    let r = RIM.to_i64()
+    ((y + r).to_u64() * s.grid[2] + (z + r).to_u64()) * s.grid[0] + (x + r).to_u64()
 }
 
-/// The number of the shape at a place. Where regions overlap, the last that has something there counts.
+/// The number of the shape at a place.
 pub fn Scene.at(s: Scene, x: i64, y: i64, z: i64) -> u32 {
-    if y > s.cut { return NOTHING }
-    let i = s.parts.len()
-    while i > 0 {
-        i -= 1
-        let n = cell(s.parts[i], x, y, z)
-        if n != NOTHING { return n }
-    }
-    NOTHING
-}
-
-/// Puts all blocks, with or without a cut, into a grid of its own that has `rim` more cells on every side.
-pub fn Scene.pour_into(s: Scene, mut cells: Vec<u32>, size: [u64; 3], rim: u64) {
-    for p in s.parts {
-        for j in 0..p.size[1] {
-            for k in 0..p.size[2] {
-                let row = (((p.at[1].to_u64() + j + rim) * size[2]) + p.at[2].to_u64() + k + rim) * size[0] + p.at[0].to_u64() + rim
-                let own = (j * p.size[2] + k) * p.size[0]
-                for i in 0..p.size[0] {
-                    if p.cells[own + i] != NOTHING { cells[row + i] = p.cells[own + i] }
-                }
-            }
-        }
-    }
+    if y > s.cut || x < 0 || y < 0 || z < 0 || x >= s.size[0].to_i64() || y >= s.size[1].to_i64() || z >= s.size[2].to_i64() { return NOTHING }
+    s.cells[s.spot(x, y, z)]
 }
 
 /// Whether a point is under water.
@@ -318,70 +330,100 @@ priv fn sunlit(mut q: clot.raster.Quad, hour: clot.hour.Hour) {
 }
 
 /// Every face that can be seen from somewhere, without light.
-pub fn Scene.draw(s: Scene, mut l: clot.bake.Library) -> Drawing fails { clot.assets.Error } {
+pub fn Scene.draw(s: Scene, mut l: clot.bake.Library) -> Drawing needs { std.tasks.Tasks } fails { clot.assets.Error } {
     s.draw_at(mut l, clot.light.none(), clot.hour.flat())?
 }
 
-/// The same with the light of that time.
-pub fn Scene.draw_at(s: Scene, mut l: clot.bake.Library, light: clot.light.Field, hour: clot.hour.Hour) -> Drawing fails { clot.assets.Error } {
+/// The faces of some layers.
+struct Slab {
+    quads: Vec<clot.raster.Quad>
+    panes: Vec<Pane>
+    low: [i64; 3]
+    high: [i64; 3]
+}
+
+/// The faces of the blocks from layer `first` up to `last`.
+priv fn Scene.slab(s: Scene, clear: Vec<bool>, water: u64, lava: u64, first: i64, last: i64, light: clot.light.Field, hour: clot.hour.Hour) -> Slab {
     let out: Vec<clot.raster.Quad> = []
     let panes: Vec<Pane> = []
     let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
     let high: [i64; 3] = [0, 0, 0]
-    let water: Option<u64> = .None
-    let lava: Option<u64> = .None
-    for p in 0..s.parts.len() {
-        let size = s.parts[p].size
-        let from = s.parts[p].at
-        for j in 0..size[1] {
-            let y = from[1] + j.to_i64()
-            if y > s.cut { break }
-            for k in 0..size[2] {
-                let z = from[2] + k.to_i64()
-                for i in 0..size[0] {
-                    let n = s.parts[p].cells[(j * size[2] + k) * size[0] + i]
-                    if n == NOTHING { continue }
-                    let x = from[0] + i.to_i64()
-                    // Another region may lie over this one.
-                    if p + 1 < s.parts.len() && s.at(x, y, z) != n { continue }
-                    let me = s.shapes[n.to_u64()]
-                    if me.known == .Invisible { continue }
-                    low = [std.num.min(low[0], x), std.num.min(low[1], y), std.num.min(low[2], z)]
-                    high = [std.num.max(high[0], x + 1), std.num.max(high[1], y + 1), std.num.max(high[2], z + 1)]
-                    if me.fluid is .Water {
-                        if water is .None { water = .Some(clot.bake.fluid_texture(mut l, false)?) }
-                        pour(s, me, x, y, z, water ?? 0, mut out, mut panes, light, hour)
+    let layer = s.grid[0] * s.grid[2]
+    for y in first..last {
+        for z in 0i64..s.size[2].to_i64() {
+            let row = s.spot(0, y, z)
+            for i in 0..s.size[0] {
+                let here = row + i
+                let n = s.cells[here]
+                if n == NOTHING { continue }
+                let me = s.shapes[n.to_u64()]
+                if me.known == .Invisible { continue }
+                let x = i.to_i64()
+                low = [std.num.min(low[0], x), std.num.min(low[1], y), std.num.min(low[2], z)]
+                high = [std.num.max(high[0], x + 1), std.num.max(high[1], y + 1), std.num.max(high[2], z + 1)]
+                if me.fluid is .Water { pour(s, me, x, y, z, water, mut out, mut panes, light, hour) }
+                if me.fluid is .Lava { pour(s, me, x, y, z, lava, mut out, mut panes, light, hour) }
+                if me.parts.len() == 0 { continue }
+                // The faces that a neighbour hides: one that covers them, or more of the same glass.
+                let hidden: [bool; 7] = [false, false, false, false, false, false, false]
+                let all = true
+                let beside: [u64; 6] = [here - layer, here + layer, here - s.grid[0], here + s.grid[0], here - 1, here + 1]
+                for side in 0u64..6 {
+                    let other = if side == 1 && y + 1 > s.cut { NOTHING } else { s.cells[beside[side]] }
+                    if other != NOTHING {
+                        let next = s.shapes[other.to_u64()]
+                        hidden[side] = next.covers[side ^ 1] || next.fills[side ^ 1] && next.id == me.id && !me.id.ends_with("leaves")
                     }
-                    if me.fluid is .Lava {
-                        if lava is .None { lava = .Some(clot.bake.fluid_texture(mut l, true)?) }
-                        pour(s, me, x, y, z, lava ?? 0, mut out, mut panes, light, hour)
-                    }
-                    if me.parts.len() == 0 { continue }
-                    // The faces that a neighbour hides: one that covers them, or more of the same glass.
-                    let hidden: [bool; 7] = [false, false, false, false, false, false, false]
-                    let all = true
-                    let leaves = me.id.ends_with("leaves")
-                    for side in 0u64..6 {
-                        let d = step(side)
-                        let next = s.shapes[s.at(x + d.0, y + d.1, z + d.2).to_u64()]
-                        hidden[side] = next.covers[side ^ 1] || next.fills[side ^ 1] && !leaves && next.id == me.id
-                        all = all && hidden[side] && me.covers[side]
-                    }
-                    if all { continue }
-                    let at = math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32())
-                    for ways in me.parts {
-                        let w = if ways.len() == 1 { 0 } else { pick(ways, scatter(x, y, z)) }
-                        for f in ways[w].faces {
-                            if hidden[f.edge] { continue }
-                            let q = placed(f, at, if l.clear[f.texture] { .Clear } else { .Solid })
-                            if !hour.flat { lighten(s, mut q, f, x, y, z, light, hour) }
-                            if l.clear[f.texture] { panes.push(Pane { quad: q, cell: [x, y, z] }) } else { out.push(q) }
-                        }
+                    all = all && hidden[side] && me.covers[side]
+                }
+                if all { continue }
+                let at = math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32())
+                for ways in me.parts {
+                    let w = if ways.len() == 1 { 0 } else { pick(ways, scatter(x, y, z)) }
+                    for f in ways[w].faces {
+                        if hidden[f.edge] { continue }
+                        let q = placed(f, at, if clear[f.texture] { .Clear } else { .Solid })
+                        if !hour.flat { lighten(s, mut q, f, x, y, z, light, hour) }
+                        if clear[f.texture] { panes.push(Pane { quad: q, cell: [x, y, z] }) } else { out.push(q) }
                     }
                 }
             }
         }
     }
-    settle(s, l.clear, mut out, mut panes, light, hour)
+    Slab { quads: move out, panes: move panes, low, high }
+}
+
+/// Layers that one core turns into faces at a time.
+const THICK: i64 = 2
+
+/// The same with the light of that time.
+pub fn Scene.draw_at(s: Scene, mut l: clot.bake.Library, light: clot.light.Field, hour: clot.hour.Hour) -> Drawing needs { std.tasks.Tasks } fails { clot.assets.Error } {
+    let water: Option<u64> = .None
+    let lava: Option<u64> = .None
+    for i in 0..s.shapes.len() {
+        if s.counts[i] == 0 { continue }
+        if s.shapes[i].fluid is .Water && water is .None { water = .Some(clot.bake.fluid_texture(mut l, false)?) }
+        if s.shapes[i].fluid is .Lava && lava is .None { lava = .Some(clot.bake.fluid_texture(mut l, true)?) }
+    }
+    let top = if s.cut < s.size[1].to_i64() { s.cut + 1 } else { s.size[1].to_i64() }
+    let starts: Vec<i64> = []
+    for i in 0i64..(top + THICK - 1) / THICK { starts.push(i * THICK) }
+    let clear = l.clear.clone()
+    let slabs = std.tasks.par_map_dynamic(starts, 1) { y => s.slab(clear, water ?? 0, lava ?? 0, y, std.num.min(y + THICK, top), light, hour) }
+    let n: u64 = 0
+    for p in slabs { n += p.quads.len() }
+    let out: Vec<clot.raster.Quad> = Vec.with_capacity(n)
+    let panes: Vec<Pane> = []
+    let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
+    let high: [i64; 3] = [0, 0, 0]
+    for p in slabs {
+        out.append_cloned(p.quads)
+        panes.append_cloned(p.panes)
+        for i in 0u64..3 {
+            low[i] = std.num.min(low[i], p.low[i])
+            high[i] = std.num.max(high[i], p.high[i])
+        }
+    }
+    settle(s, clear, mut out, mut panes, light, hour)
     Drawing { quads: move out, panes: move panes, water, low, high }
 }

@@ -389,6 +389,12 @@ priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.raster.Texture>, hour: c
 
 /// Everything from the bytes of the files to the picture, with what there is to say about it.
 pub fn picture(given: Options, jar: [u8], file: [u8]) -> (clot.raster.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+    let steps = clot.steps.Steps.new()
+    show(given, clot.assets.open(jar)?, file, mut steps)?
+}
+
+/// The same from the opened jar, with a note of how long each step took.
+pub fn show(given: Options, move files: clot.jar.Jar, file: [u8], mut steps: clot.steps.Steps) -> (clot.raster.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let o = given.clone()
     let read = clot.litematic.open(file) catch { e => fail bad("${o.file}: ${clot.litematic_error(e)}") }
     if o.origin is .None && read.origin is .Some(p) {
@@ -396,6 +402,9 @@ pub fn picture(given: Options, jar: [u8], file: [u8]) -> (clot.raster.Canvas, st
         o.origin = .Some([p[0] + low[0], p[1] + low[1], p[2] + low[2]])
     }
     let regions = move read.regions
+    let size = clot.scene.around(regions).1
+    if !clot.scene.fits(size) { fail bad("a build of ${size[0]} x ${size[1]} x ${size[2]} is too large to draw") }
+    steps.done("read")
     // Only now it is known what the layers are called.
     if o.cut is .Some(y) {
         let least = base(o)[1]
@@ -407,22 +416,23 @@ pub fn picture(given: Options, jar: [u8], file: [u8]) -> (clot.raster.Canvas, st
     if o.empty {
         for r in mut regions { r.entities.clear() }
     }
-    let files = clot.assets.open(jar)?
     let font: Option<clot.font.Font> = .None
     if o.grid || o.labels.len() > 0 { font = .Some(clot.font.open(files)?) }
     let l = clot.bake.Library.new(move files)
     let b = base(o)
     let s = clot.scene.build(mut l, move regions, if o.cut is .Some(y) { y - b[1] } else { std.i64.MAX })?
+    steps.done("models")
     let hour = if o.flat { clot.hour.flat() } else { clot.hour.named(o.time ?? "day") ?? clot.hour.flat() }
     let light = clot.light.none()
     let dark: Vec<[i64; 3]> = []
     if !hour.flat || o.dark {
-        if !clot.light.fits(s.size) { fail bad("a build of ${s.size[0]} x ${s.size[1]} x ${s.size[2]} is too large to work out its light; --flat without --dark draws it without") }
-        light = clot.light.lamps(s)
-        if o.dark { dark = light.dark() }
-        light.open(s.cut)
+        // Monsters stand between the blocks above the cut too, which the light of the picture doesn't have any more.
+        if o.dark { dark = clot.light.lamps(s).dark() }
+        light = clot.light.both(s)
     }
+    steps.done("light")
     let d = s.draw_at(mut l, light, hour)?
+    steps.done("faces")
     if o.dark {
         let drawn: Vec<[i64; 3]> = []
         for at in dark { if at[1] <= s.cut { drawn.push(at) } }
@@ -443,6 +453,7 @@ pub fn picture(given: Options, jar: [u8], file: [u8]) -> (clot.raster.Canvas, st
     let (c, line) = camera(o, d, rim)?
     let big = clot.raster.Sheet.new(o.w * FINE, o.h * FINE, hour.backdrop)
     let sun = shine(d, l.textures, hour)
+    steps.done("sun")
     if hour.flat { clot.raster.draw(mut big, d.quads, l.textures, c.matrix) } else { clot.raster.draw_lit(mut big, d.quads, l.textures, c.matrix, sun) }
     let spots: Vec<clot.label.Spot> = []
     let outside: Vec<str> = []
@@ -492,7 +503,9 @@ pub fn picture(given: Options, jar: [u8], file: [u8]) -> (clot.raster.Canvas, st
     }
     if o.dark { out.push(gloom(o, dark, s.cut)) }
     if big.written() == 0 { out.push("careful: nothing of the build is in this picture; its blocks are from ${spot(o, vec(d.low))} to ${spot(o, vec(d.high))}\n") }
+    steps.done("draw")
     let small = clot.raster.shrink(big, FINE)
+    steps.done("shrink")
     if font is .Some(letters) {
         let taken: Vec<clot.font.Box> = []
         if ruled {
@@ -508,5 +521,6 @@ pub fn picture(given: Options, jar: [u8], file: [u8]) -> (clot.raster.Canvas, st
     if strange.len() > 0 { out.push("careful: labels outside of the build: ${std.text.join(strange, "; ")}\n") }
     if outside.len() > 0 { out.push("not in this picture: ${std.text.join(outside, "; ")}\n") }
     out.push(doubts(s, l, !hour.flat || o.dark))
+    steps.done("names")
     (move small, move out)
 }

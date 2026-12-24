@@ -32,13 +32,13 @@ pub struct Box {
 }
 
 /// The font that the game writes with by default. Its letters are not all equally wide.
-pub fn open(jar: zip.Archive) -> Font fails { clot.assets.Error } {
+pub fn open(jar: clot.jar.Jar) -> Font fails { clot.assets.Error } {
     let f = Font { glyphs: Map.new() }
     load(mut f, jar, "minecraft:default", 0)?
     f
 }
 
-priv fn load(mut f: Font, jar: zip.Archive, name: str, depth: u64) fails { clot.assets.Error } {
+priv fn load(mut f: Font, jar: clot.jar.Jar, name: str, depth: u64) fails { clot.assets.Error } {
     let path = clot.assets.path_of("font", name, "json")
     if depth > MAX_DEPTH { fail clot.assets.Error.Damaged { path: path.clone() } }
     let json = clot.assets.bytes(jar, path)?

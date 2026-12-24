@@ -209,17 +209,19 @@ test "all entities are named, those without a shape apart, and --no-entities lea
 }
 
 test "an entity is as bright as its place, and far outside of the build it does no harm" {
-    let cells: Vec<str> = Vec.filled(14 * 2, "air")
-    for i in 0u64..14 { cells[i] = "stone" }
-    cells[14] = "glowstone"
-    let b = clot.sample.begin()
-    clot.sample.put_region_with(mut b, "one", [0, 0, 0], [14, 2, 1], cells, clot.sample.Extras { entities: ["{'id':'cow','Pos':[1.5,1.0,0.5]}", "{'id':'cow','Pos':[13.5,1.0,0.5]}", "{'id':'cow','Pos':[9000.5,-700.0,0.5]}"] })
-    let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
-    let s = clot.scene.build(mut l, clot.litematic.read(clot.sample.close(mut b))?, 99)?
-    let light = clot.light.lamps(s)
-    light.open(99)
-    let hour = clot.hour.named("night") ?? clot.hour.flat()
-    let q = s.draw_at(mut l, light, hour)?.quads
-    let first = q.len() - 18
-    assert q[first].tones[0].x > q[first + 6].tones[0].x * 2.0
+    provide { std.tasks.PoolTasks } {
+        let cells: Vec<str> = Vec.filled(14 * 2, "air")
+        for i in 0u64..14 { cells[i] = "stone" }
+        cells[14] = "glowstone"
+        let b = clot.sample.begin()
+        clot.sample.put_region_with(mut b, "one", [0, 0, 0], [14, 2, 1], cells, clot.sample.Extras { entities: ["{'id':'cow','Pos':[1.5,1.0,0.5]}", "{'id':'cow','Pos':[13.5,1.0,0.5]}", "{'id':'cow','Pos':[9000.5,-700.0,0.5]}"] })
+        let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+        let s = clot.scene.build(mut l, clot.litematic.read(clot.sample.close(mut b))?, 99)?
+        let light = clot.light.lamps(s)
+        light.open(99)
+        let hour = clot.hour.named("night") ?? clot.hour.flat()
+        let q = s.draw_at(mut l, light, hour)?.quads
+        let first = q.len() - 18
+        assert q[first].tones[0].x > q[first + 6].tones[0].x * 2.0
+    }
 }

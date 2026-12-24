@@ -1,0 +1,196 @@
+/// Reads the few files that a picture needs out of the game's jar, a zip of some 40 MB of which most is code and sounds.
+/// Models and textures lie close together in it, so only its directory and a few stretches are read.
+namespace clot.jar
+
+/// Folders below `assets/NAME/` that are of use here.
+const WANTED: [str; 5] = ["blockstates", "models", "textures", "items", "font"]
+/// Two stretches with less than this between them are read as one.
+const GAP: u64 = 65_536
+/// The end of a zip: a record of 22 bytes, and a comment of up to 65,535.
+const TAIL: u64 = 22 + 65_535
+/// The most that a single file may unpack to.
+const MOST: u64 = 67_108_864
+/// The two extra fields before the bytes of a file may differ in length; this is room for it.
+const SLACK: u64 = 256
+
+pub enum Error {
+    /// Not a zip, or a damaged one.
+    Zip
+    Missing
+    Damaged
+}
+
+/// A stretch of the zip, from the byte `at` on.
+struct Stretch {
+    at: u64
+    bytes: Vec<u8>
+}
+
+pub struct Jar {
+    /// The directory of the zip as it is: names, places and lengths.
+    priv directory: Vec<u8>
+    /// Places of entries in the directory plus one, by the hash of their names; 0 is a free slot.
+    priv slots: Vec<u32>
+    priv stretches: Vec<Stretch>
+    pub files: u64
+}
+
+/// Where the directory lies, from the last bytes of a zip.
+priv fn end(tail: [u8]) -> (u64, u64) fails { Error } {
+    if tail.len() < 22 { fail .Zip }
+    let i = tail.len() - 21
+    while i > 0 {
+        i -= 1
+        if std.bytes.load_u32_le(tail, i) == 0x06054b50 {
+            return (std.bytes.load_u32_le(tail, i + 16).to_u64(), std.bytes.load_u32_le(tail, i + 12).to_u64())
+        }
+    }
+    fail .Zip
+}
+
+priv fn wanted(name: [u8]) -> bool {
+    if name.len() < 7 || !std.bytes.starts_with(name, b"assets/") { return false }
+    let from = std.bytes.find_byte(name, 7, name.len(), '/') + 1
+    if from >= name.len() { return false }
+    let to = std.bytes.find_byte(name, from, name.len(), '/')
+    for w in WANTED {
+        if to - from == w.len() && std.bytes.starts_with(name[from..to], std.bytes.of_str(w)) { return true }
+    }
+    false
+}
+
+/// Reads the directory: the slots, and which stretches of the zip are needed.
+priv fn index(move directory: Vec<u8>) -> (Jar, Vec<(u64, u64)>) fails { Error } {
+    let d = directory.view_of()
+    let slots: Vec<u32> = Vec.filled(131_072, 0)
+    let spans: Vec<(u64, u64)> = []
+    let at: u64 = 0
+    let files: u64 = 0
+    while at + 46 <= d.len() {
+        if std.bytes.load_u32_le(d, at) != 0x02014b50 { fail .Zip }
+        let packed = std.bytes.load_u32_le(d, at + 20).to_u64()
+        let long = std.bytes.load_u16_le(d, at + 28).to_u64()
+        let extra = std.bytes.load_u16_le(d, at + 30).to_u64()
+        let note = std.bytes.load_u16_le(d, at + 32).to_u64()
+        let place = std.bytes.load_u32_le(d, at + 42).to_u64()
+        let next = at + 46 + long + extra + note
+        if next > d.len() { fail .Zip }
+        let name = d[at + 46..at + 46 + long]
+        files += 1
+        if wanted(name) {
+            if files * 2 > slots.len() { fail .Zip }
+            let i = std.hash.wyhash(name, 0) & (slots.len() - 1)
+            while slots[i] != 0 { i = (i + 1) & (slots.len() - 1) }
+            slots[i] = at.to_u32() + 1
+            spans.push((place, place + 30 + long + extra + packed + SLACK))
+        }
+        at = next
+    }
+    spans.sort_by() { a, b => a.0.cmp(b.0) }
+    let joined: Vec<(u64, u64)> = []
+    for s in spans {
+        let n = joined.len()
+        if n > 0 && s.0 <= joined[n - 1].1 + GAP {
+            joined[n - 1].1 = std.num.max(joined[n - 1].1, s.1)
+        } else {
+            joined.push(s)
+        }
+    }
+    (Jar { directory: move directory, slots: move slots, stretches: [], files }, move joined)
+}
+
+/// From all bytes of a jar.
+pub fn from_bytes(all: [u8]) -> Jar fails { Error } {
+    let (at, long) = end(all[all.len() - std.num.min(all.len(), TAIL)..])?
+    if at + long > all.len() { fail .Zip }
+    let (j, spans) = index(all[at..at + long].to_vec())?
+    for s in spans {
+        let to = std.num.min(s.1, all.len())
+        if s.0 > to { fail .Zip }
+        j.stretches.push(Stretch { at: s.0, bytes: all[s.0..to].to_vec() })
+    }
+    j
+}
+
+/// From a file, of which only the needed parts are read.
+pub fn open(path: str) -> Jar needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    let file: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    defer std.sys.Fs.close_quiet(move file)
+    let size = std.sys.Fs.size(file)?
+    let from = size - std.num.min(size, TAIL)
+    let tail = std.bytes.Bytes.new()
+    let _ = std.sys.Fs.read_at(file, from, size - from, mut tail)?
+    let (at, long) = end(tail)?
+    if at + long > size { fail .Zip }
+    let directory = std.bytes.Bytes.with_capacity(long)
+    let _ = std.sys.Fs.read_at(file, at, long, mut directory)?
+    let (j, spans) = index(directory.into_vec())?
+    for s in spans {
+        let to = std.num.min(s.1, size)
+        if s.0 > to { fail Error.Zip }
+        let bytes = std.bytes.Bytes.with_capacity(to - s.0)
+        let _ = std.sys.Fs.read_at(file, s.0, to - s.0, mut bytes)?
+        j.stretches.push(Stretch { at: s.0, bytes: bytes.into_vec() })
+    }
+    j
+}
+
+priv fn Jar.name(j: Jar, at: u64) -> [u8] {
+    let long = std.bytes.load_u16_le(j.directory, at + 28).to_u64()
+    j.directory[at + 46..at + 46 + long]
+}
+
+/// The place of an entry in the directory.
+priv fn Jar.entry(j: Jar, path: str) -> Option<u64> {
+    let name: [u8] = path
+    let i = std.hash.wyhash(name, 0) & (j.slots.len() - 1)
+    while j.slots[i] != 0 {
+        let at = j.slots[i].to_u64() - 1
+        if j.name(at) == name { return .Some(at) }
+        i = (i + 1) & (j.slots.len() - 1)
+    }
+    .None
+}
+
+pub fn Jar.has(j: Jar, path: str) -> bool { j.entry(path).is_some() }
+
+/// The bytes of a file in the jar.
+pub fn Jar.bytes(j: Jar, path: str) -> Vec<u8> fails { Error } {
+    let .Some(at) = j.entry(path) else { fail .Missing }
+    let d = j.directory.view_of()
+    let method = std.bytes.load_u16_le(d, at + 10)
+    let sum = std.bytes.load_u32_le(d, at + 16)
+    let packed = std.bytes.load_u32_le(d, at + 20).to_u64()
+    let size = std.bytes.load_u32_le(d, at + 24).to_u64()
+    let place = std.bytes.load_u32_le(d, at + 42).to_u64()
+    if size > MOST { fail .Damaged }
+    for s in j.stretches {
+        if place < s.at || place + 30 > s.at + s.bytes.len() { continue }
+        let b = s.bytes.view_of()
+        let head = place - s.at
+        if std.bytes.load_u32_le(b, head) != 0x04034b50 { fail .Damaged }
+        let from = head + 30 + std.bytes.load_u16_le(b, head + 26).to_u64() + std.bytes.load_u16_le(b, head + 28).to_u64()
+        if from + packed > b.len() { fail .Damaged }
+        let out = match method {
+            0 => b[from..from + packed].to_vec()
+            8 => std.compress.deflate.inflate_raw(b[from..from + packed], size) catch { _ => fail Error.Damaged }
+            _ => fail Error.Damaged
+        }
+        if out.len() != size || std.hash.crc32(out) != sum { fail .Damaged }
+        return out
+    }
+    fail .Damaged
+}
+
+/// The names of all files in a folder, such as `assets/minecraft/blockstates/`, without the folder and the ending.
+pub fn Jar.list(j: Jar, folder: str, ending: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in j.slots {
+        if s == 0 { continue }
+        let name = j.name(s.to_u64() - 1)
+        if name.len() <= folder.len() + ending.len() || !std.bytes.starts_with(name, std.bytes.of_str(folder)) || !std.bytes.ends_with(name, std.bytes.of_str(ending)) { continue }
+        out.push(std.text.from_utf8_lossy(name[folder.len()..name.len() - ending.len()]))
+    }
+    out.sort()
+    out
+}

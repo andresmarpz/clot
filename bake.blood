@@ -78,7 +78,7 @@ pub struct Shape {
 
 /// The jar, and all that was read from it so far.
 pub struct Library {
-    priv jar: zip.Archive
+    priv jar: clot.jar.Jar
     pub textures: Vec<clot.raster.Texture>
     priv solid: Vec<bool>
     /// Those with half-transparent pixels.
@@ -91,7 +91,7 @@ pub struct Library {
     priv font: Option<clot.font.Font>
 }
 
-pub fn Library.new(move jar: zip.Archive) -> Library {
+pub fn Library.new(move jar: clot.jar.Jar) -> Library {
     Library { jar: move jar, textures: [], solid: [], clear: [], by_name: Map.new(), models: Map.new(), missing: [], font: .None }
 }
 

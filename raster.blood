@@ -104,7 +104,7 @@ pub struct Sun {
 }
 
 /// No sun, for the night and for flat pictures.
-pub fn no_sun() -> Sun { Sun { seen: Sheet.new(0, 0, 0), matrix: math.Mat4.IDENTITY, beam: math.Vec3.ZERO, span: 1.0, grain: 0.0 } }
+pub fn no_sun() -> Sun { Sun { seen: Sheet { w: 0, h: 0, bands: [] }, matrix: math.Mat4.IDENTITY, beam: math.Vec3.ZERO, span: 1.0, grain: 0.0 } }
 
 /// Whether the sun reaches a point, given as pixels of its picture and what the depth buffer holds there.
 @inline
@@ -164,13 +164,13 @@ struct Plane {
 
 pub fn Canvas.new(w: u64, h: u64, sky: u32) -> Canvas { Canvas { w, h, colour: Vec.filled(w * h, sky) } }
 
-pub fn Sheet.new(w: u64, h: u64, sky: u32) -> Sheet {
-    let bands: Vec<Band> = []
-    let y: u64 = 0
-    while y < h {
+pub fn Sheet.new(w: u64, h: u64, sky: u32) -> Sheet needs { std.tasks.Tasks } {
+    let tops: Vec<u64> = []
+    for i in 0..(h + ROWS - 1) / ROWS { tops.push(i * ROWS) }
+    // On all cores, as the system hands out the memory only when somebody writes to it.
+    let bands = std.tasks.par_map(tops) { y =>
         let n = std.num.min(ROWS, h - y) * w
-        bands.push(Band { top: y.to_i64(), colour: Vec.filled(n, sky), depth: Vec.filled(n, 0.0), written: 0 })
-        y += ROWS
+        Band { top: y.to_i64(), colour: Vec.filled(n, sky), depth: Vec.filled(n, 0.0), written: 0 }
     }
     Sheet { w, h, bands: move bands }
 }
@@ -203,20 +203,6 @@ pub fn Sheet.flat(s: Sheet) -> Canvas {
     for b in s.bands { out.append_cloned(b.colour) }
     Canvas { w: s.w, h: s.h, colour: move out }
 }
-/// The picture as RGBA bytes.
-pub fn Canvas.image(c: Canvas) -> image.Image {
-    let out: Vec<u8> = Vec.filled(c.w * c.h * 4, 0)
-    let to = out.view_of_mut()
-    for i in 0..c.colour.len() {
-        let p = c.colour[i]
-        to[i * 4] = p.to_u8()
-        to[i * 4 + 1] = (p >> 8).to_u8()
-        to[i * 4 + 2] = (p >> 16).to_u8()
-        to[i * 4 + 3] = (p >> 24).to_u8()
-    }
-    image.Image { w: c.w.to_u32(), h: c.h.to_u32(), pixels: move out }
-}
-
 /// How far a corner is inside one of the five planes; below 0 is outside.
 @inline
 priv fn inside(p: Clip, plane: u64) -> f32 {

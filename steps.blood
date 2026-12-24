@@ -1,0 +1,38 @@
+/// How long each step of a picture took, so that nobody has to guess what to make faster.
+namespace clot.steps
+
+pub struct Steps {
+    priv began: u64
+    priv last: u64
+    priv list: Vec<(str, u64)>
+}
+
+pub fn Steps.new() -> Steps {
+    let now = std.perf.now_ns()
+    Steps { began: now, last: now, list: [] }
+}
+
+/// Ends a step that began when the one before it ended. Steps of one name are added up.
+pub fn Steps.done(mut s: Steps, name: str) {
+    let now = std.perf.now_ns()
+    let took = now - s.last
+    s.last = now
+    for step in mut s.list {
+        if step.0 == name {
+            step.1 += took
+            return
+        }
+    }
+    s.list.push((name.clone(), took))
+}
+
+pub fn Steps.total(s: Steps) -> u64 { s.last - s.began }
+
+pub fn ms(ns: u64) -> str { "${ns / 1_000_000}.${ns / 100_000 % 10}" }
+
+/// All steps in milliseconds, in one line.
+pub fn Steps.line(s: Steps) -> str {
+    let words: Vec<str> = []
+    for step in s.list { words.push("${step.0} ${ms(step.1)}") }
+    "ms: ${ms(s.total())} (${std.text.join(words, ", ")})"
+}

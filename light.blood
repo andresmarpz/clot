@@ -2,10 +2,8 @@
 /// where it is dark enough for monsters. Nothing is known of what lies outside of the file, so there is open air.
 namespace clot.light
 
-/// Cells of air around the build, and around those a wall that ends every way.
-const RIM: u64 = 3
-/// Above so many cells there is no light: each takes 6 bytes.
-const MOST: u64 = 134_217_728
+const RIM: u64 = clot.scene.RIM
+const WALL: u32 = clot.scene.WALL
 /// How bright the game leaves the corner of a face beside a full block.
 const CORNER: f32 = 0.2
 
@@ -13,7 +11,7 @@ pub struct Field {
     priv bodies: Vec<clot.glow.Body>
     /// The sizes with the rim, along x, y and z.
     priv size: [u64; 3]
-    /// The number of a shape in each cell, as in the scene. The one after the last is the wall.
+    /// The number of a shape in each cell, as in the scene.
     priv cells: Vec<u32>
     priv lamp: Vec<u8>
     priv sky: Vec<u8>
@@ -27,77 +25,93 @@ pub struct Sample {
     pub sky: f32
 }
 
-/// Whether there is room to work out the light of a build of this size.
-pub fn fits(size: [u64; 3]) -> bool {
-    let left = MOST
-    for n in size { left = left / (n + 2 * RIM) }
-    left > 0
-}
-
 /// No light at all, for flat pictures.
 pub fn none() -> Field { Field { bodies: [], size: [0, 0, 0], cells: [], lamp: [], sky: [] } }
 
-/// Puts all blocks of a scene in one grid, also those above its cut, and lets its lamps shine. The sky comes with `open`.
+/// Takes the grid of a scene, also what is above its cut, and lets its lamps shine. The sky comes with `open`.
 pub fn lamps(s: clot.scene.Scene) -> Field {
+    let f = grid(s)
+    f.lamp = f.shine()
+    f
+}
+
+priv fn grid(s: clot.scene.Scene) -> Field {
     let f = none()
     for shape in s.shapes { f.bodies.push(shape.body) }
-    let wall = clot.glow.nothing()
-    wall.stops = 15
-    f.bodies.push(wall)
-    f.size = [s.size[0] + 2 * RIM, s.size[1] + 2 * RIM, s.size[2] + 2 * RIM]
-    let n = f.size[0] * f.size[1] * f.size[2]
-    f.cells = Vec.filled(n, 0)
-    s.pour_into(mut f.cells, f.size, RIM)
-    let last = s.shapes.len().to_u32()
-    for y in 0..f.size[1] {
-        for z in 0..f.size[2] {
-            let row = (y * f.size[2] + z) * f.size[0]
-            if y == 0 || z == 0 || y + 1 == f.size[1] || z + 1 == f.size[2] {
-                for x in 0..f.size[0] { f.cells[row + x] = last }
-            } else {
-                f.cells[row] = last
-                f.cells[row + f.size[0] - 1] = last
-            }
-        }
-    }
-    let level: Vec<u8> = Vec.filled(n, 0)
+    f.size = s.grid
+    f.cells = s.cells.clone()
+    f
+}
+
+/// The levels of the light of lamps.
+priv fn Field.shine(f: Field) -> Vec<u8> {
+    let level: Vec<u8> = Vec.filled(f.cells.len(), 0)
     let queue: Vec<u32> = []
-    for i in 0..n {
-        let gives = f.bodies[f.cells[i].to_u64()].gives
-        if gives > 0 {
-            level[i] = gives.to_u8()
+    let gives: Vec<u8> = []
+    for b in f.bodies { gives.push(b.gives.to_u8()) }
+    for i in 0..f.cells.len() {
+        let g = gives[f.cells[i].to_u64()]
+        if g > 0 {
+            level[i] = g
             queue.push(i.to_u32())
         }
     }
     f.spread(mut level, mut queue)
-    f.lamp = move level
-    f
+    level
 }
 
-/// Takes away all above a height, as the cut of a picture does, and lets the sky shine in: at full strength down to the
-/// first block that weakens it, and from there on like a lamp.
-pub fn Field.open(mut f: Field, cut: i64) {
-    let layer = f.size[0] * f.size[2]
-    let wall = (f.bodies.len() - 1).to_u32()
-    if cut < f.size[1].to_i64() - 2 * RIM.to_i64() - 1 {
-        for i in ((cut + 1).to_u64() + RIM) * layer..f.cells.len() {
-            if f.cells[i] != wall { f.cells[i] = 0 }
-        }
+/// Both lights of a scene, each worked out by a core of its own. The lamps above the cut shine as well.
+pub fn both(s: clot.scene.Scene) -> Field needs { std.tasks.Tasks } {
+    let whole = grid(s)
+    let open = grid(s)
+    open.lift(s.cut)
+    let levels = std.tasks.par_map([true, false]) { lamp => if lamp { whole.shine() } else { open.fall() } }
+    open.sky = levels.pop() ?? []
+    open.lamp = levels.pop() ?? []
+    open
+}
+
+/// Takes away all above a height, as the cut of a picture does.
+priv fn Field.lift(mut f: Field, cut: i64) {
+    if cut >= f.size[1].to_i64() - 2 * RIM.to_i64() - 1 { return }
+    for i in ((cut + 1).to_u64() + RIM) * f.size[0] * f.size[2]..f.cells.len() {
+        if f.cells[i] != WALL { f.cells[i] = 0 }
     }
+}
+
+/// The same, and lets the sky shine in.
+pub fn Field.open(mut f: Field, cut: i64) {
+    f.lift(cut)
+    f.sky = f.fall()
+}
+
+/// The levels of the light of the sky: at full strength down to the first block that weakens it, and from there on like a
+/// lamp.
+priv fn Field.fall(f: Field) -> Vec<u8> {
+    let layer = f.size[0] * f.size[2]
     let level: Vec<u8> = Vec.filled(f.cells.len(), 0)
     // The lowest cell of each column that has the whole light of the sky.
     let foot: Vec<u64> = Vec.filled(layer, f.size[1])
-    for c in 0..layer {
-        let y = f.size[1] - 2
-        while y > 0 {
+    let open: Vec<bool> = Vec.filled(layer, true)
+    let y = f.size[1] - 1
+    // Layer by layer, as the grid lies in memory.
+    while y > 1 {
+        y -= 1
+        let any = false
+        for c in 0..layer {
+            if !open[c] { continue }
             let i = y * layer + c
             let me = f.cells[i]
-            if me == wall || f.bodies[me.to_u64()].stops > 0 { break }
-            if y + 2 < f.size[1] && clot.glow.between(f.bodies[f.cells[i + layer].to_u64()], f.bodies[me.to_u64()], 0) { break }
+            let over = f.cells[i + layer]
+            if me != 0 && (me == WALL || f.bodies[me.to_u64()].stops > 0) || y + 2 < f.size[1] && (me != 0 || over != 0) && clot.glow.between(f.bodies[over.to_u64()], f.bodies[me.to_u64()], 0) {
+                open[c] = false
+                continue
+            }
             level[i] = 15
             foot[c] = y
-            y -= 1
+            any = true
         }
+        if !any { break }
     }
     let queue: Vec<u32> = []
     for z in 1..f.size[2] - 1 {
@@ -113,7 +127,7 @@ pub fn Field.open(mut f: Field, cut: i64) {
         }
     }
     f.spread(mut level, mut queue)
-    f.sky = move level
+    level
 }
 
 /// The cell beside another, on its side `side`.
@@ -132,21 +146,31 @@ priv fn Field.beside(f: Field, i: u64, side: u64) -> u64 {
 /// Carries light on from the cells of the queue. A step takes 1 from it, or more if the next block stops more, and none is
 /// left if the shapes of both blocks close the side between them.
 priv fn Field.spread(f: Field, mut level: Vec<u8>, mut queue: Vec<u32>) {
+    let layer = f.size[0] * f.size[2]
+    let wide = f.size[0]
+    // What is lost on the way into each shape, close together in memory, and whether its sides matter.
+    let losses: Vec<u8> = []
+    let shaped: Vec<bool> = []
+    for b in f.bodies {
+        losses.push(std.num.max(b.stops, 1).to_u8())
+        shaped.push(b.shaped)
+    }
     let at: u64 = 0
     while at < queue.len() {
         let i = queue[at].to_u64()
         at += 1
-        let have = level[i].to_u64()
+        let have = level[i]
         if have < 2 { continue }
+        let mine = f.cells[i].to_u64()
+        let beside: [u64; 6] = [i - layer, i + layer, i - wide, i + wide, i - 1, i + 1]
         for side in 0u64..6 {
-            let j = f.beside(i, side)
-            let there = level[j].to_u64()
-            if there + 1 >= have { continue }
+            let j = beside[side]
+            if level[j] + 1 >= have { continue }
             let next = f.cells[j].to_u64()
-            let loss = std.num.max(f.bodies[next].stops, 1)
-            if there + loss >= have { continue }
-            if clot.glow.between(f.bodies[f.cells[i].to_u64()], f.bodies[next], side) { continue }
-            level[j] = (have - loss).to_u8()
+            let loss = losses[next]
+            if level[j] + loss >= have { continue }
+            if (shaped[mine] || shaped[next]) && clot.glow.between(f.bodies[mine], f.bodies[next], side) { continue }
+            level[j] = have - loss
             queue.push(j.to_u32())
         }
     }
