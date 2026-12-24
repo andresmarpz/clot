@@ -11,3 +11,5 @@
 *.png
 *.litematic
 *.jar
+bench/out/
+__pycache__/
