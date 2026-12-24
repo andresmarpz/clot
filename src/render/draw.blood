@@ -243,11 +243,13 @@ priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, hour: 
 }
 
 /// Whether two lists have the same quads in the same places.
-priv fn same_places(a: Vec<clot.quad.Quad>, b: Vec<clot.quad.Quad>) -> bool {
+priv fn same_places(a: clot.mesh.Mesh, b: clot.mesh.Mesh) -> bool {
     if a.len() != b.len() { return false }
     for i in 0..a.len() {
-        if a[i].texture != b[i].texture { return false }
-        for k in 0u64..4 { if a[i].corners[k].at != b[i].corners[k].at { return false } }
+        let p = a.quad(i)
+        let q = b.quad(i)
+        if p.texture != q.texture { return false }
+        for k in 0u64..4 { if p.corners[k].at != q.corners[k].at { return false } }
     }
     true
 }
@@ -391,7 +393,7 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
     h.number += 1
     h.touched = near
     // The entities are the last part. If another one came, or went, the sun looks at all again.
-    let beings: Vec<clot.quad.Quad> = if h.drawing.quads.len() > 0 { h.drawing.quads[h.drawing.quads.len() - 1].clone() } else { [] }
+    let beings = if h.drawing.quads.len() > 0 { h.drawing.quads[h.drawing.quads.len() - 1].clone() } else { clot.mesh.Mesh.new() }
     s.draw_over(mut l, light, hour, mut h.drawing, changed, h.number)?
     if !same_places(beings, h.drawing.quads[h.drawing.quads.len() - 1]) { near = .None }
     if o.dark {
@@ -526,7 +528,8 @@ priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library
     }
     clot.raster.draw_in(mut big, d.quads, l.textures, camera, !hour.flat, sun, true, within, near)
     let n = names(o, s, d, a, big)
-    clot.raster.draw_in(mut big, [move panes], l.textures, camera, !hour.flat, sun, false, within, clot.raster.all_near())
+    let glass: Vec<Vec<clot.quad.Quad>> = [move panes]
+    clot.raster.draw_in(mut big, glass, l.textures, camera, !hour.flat, sun, false, within, clot.raster.all_near())
     if dive is .Some(water) { clot.raster.dive(mut big, clot.raster.Lens.of(camera, !hour.flat), water, within) }
     let blank = big.empty()
     steps.done("draw")

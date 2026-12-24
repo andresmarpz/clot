@@ -44,7 +44,7 @@ pub struct Pane {
 /// each some rows of one layer, so that after an edit only few are made anew; the last part are the entities. All parts in
 /// their order are the drawing.
 pub struct Drawing {
-    pub quads: Vec<Vec<clot.quad.Quad>>
+    pub quads: Vec<clot.mesh.Mesh>
     pub panes: Vec<Vec<Pane>>
     /// The number of the drawing in which a part was made, and the box around it.
     pub stamps: Vec<u64>
@@ -67,7 +67,7 @@ pub struct Drawing {
 /// The faces that a part had.
 pub struct Part {
     pub part: u64
-    pub quads: Vec<clot.quad.Quad>
+    pub quads: clot.mesh.Mesh
     pub panes: Vec<Pane>
 }
 
@@ -89,7 +89,7 @@ pub fn Drawing.count(d: Drawing) -> u64 {
 /// All solid faces in one list.
 pub fn Drawing.flat(d: Drawing) -> Vec<clot.quad.Quad> {
     let out: Vec<clot.quad.Quad> = []
-    for p in d.quads { out.append_cloned(p) }
+    for p in d.quads { out.append_cloned(p.unpack()) }
     out
 }
 
@@ -403,7 +403,7 @@ priv fn slopes(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64) -> [f32; 4
 
 /// Water and lava, with a slope where they flow.
 @inline(always)
-priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, texture: u64, mut quads: Vec<clot.quad.Quad>, mut panes: Vec<Pane>, light: clot.light.Field, hour: clot.hour.Hour) {
+priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, texture: u64, mut quads: clot.mesh.Packer, mut panes: Vec<Pane>, light: clot.light.Field, hour: clot.hour.Hour) {
     let glow = clot.light.Sample { shade: 1.0, lamp: 15.0, sky: 15.0 }
     if !hour.flat { glow = light.on_fluid(x, y, z) }
     let at = math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32())
@@ -435,7 +435,7 @@ priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, texture: u64
         let inwards = math.Vec3.new((0 - d.0).to_f32(), (0 - d.1).to_f32(), (0 - d.2).to_f32()).scale(0.001)
         let q = placed(f, at.add(inwards), if me.fluid is .Water { .Water } else { .Solid })
         if !hour.flat { q.tones = [hour.tone(glow, q.light, true), hour.tone(glow, q.light, true), hour.tone(glow, q.light, true), hour.tone(glow, q.light, true)] }
-        if me.fluid is .Water { panes.push(Pane { quad: q, cell: [x, y, z] }) } else { quads.push(q) }
+        if me.fluid is .Water { panes.push(Pane { quad: q, cell: [x, y, z] }) } else { quads.push(q, f.corners, at.add(inwards)) }
     }
 }
 
@@ -480,7 +480,7 @@ priv fn lighten(s: Scene, mut q: clot.quad.Quad, f: clot.bake.Face, x: i64, y: i
 pub fn Scene.shows(s: Scene, b: clot.beings.Being) -> bool { b.at.y.floor().to_i64() <= s.cut }
 
 /// The faces of the entities, each lit as a whole from where its eyes are, as in the game.
-priv fn settle(s: Scene, clear: Vec<bool>, mut quads: Vec<clot.quad.Quad>, mut panes: Vec<Pane>, light: clot.light.Field, hour: clot.hour.Hour) {
+priv fn settle(s: Scene, clear: Vec<bool>, mut quads: clot.mesh.Packer, mut panes: Vec<Pane>, light: clot.light.Field, hour: clot.hour.Hour) {
     for b in s.beings {
         if !s.shows(b) { continue }
         let eye = math.Vec3.new(b.at.x, b.at.y + b.eye, b.at.z)
@@ -495,7 +495,7 @@ priv fn settle(s: Scene, clear: Vec<bool>, mut quads: Vec<clot.quad.Quad>, mut p
                 q.tones = [tone, tone, tone, tone]
                 if !wet { sunlit(mut q, hour) }
             }
-            if clear[f.texture] { panes.push(Pane { quad: q, cell }) } else { quads.push(q) }
+            if clear[f.texture] { panes.push(Pane { quad: q, cell }) } else { quads.push(q, f.corners, math.Vec3.ZERO) }
         }
     }
 }
@@ -515,15 +515,15 @@ pub fn Scene.draw(s: Scene, mut l: clot.bake.Library) -> Drawing needs { std.tas
 /// The faces of some rows of a layer.
 struct Slab {
     part: u64
-    quads: Vec<clot.quad.Quad>
+    quads: clot.mesh.Mesh
     panes: Vec<Pane>
     low: [i64; 3]
     high: [i64; 3]
 }
 
 /// The faces of a part: the rows from `first` up to `last` of layer `y`.
-priv fn Scene.slab(s: Scene, clear: Vec<bool>, water: u64, lava: u64, part: u64, y: i64, first: i64, last: i64, light: clot.light.Field, hour: clot.hour.Hour) -> Slab {
-    let out: Vec<clot.quad.Quad> = []
+priv fn Scene.slab(s: Scene, clear: Vec<bool>, numbers: Vec<u64>, water: u64, lava: u64, part: u64, y: i64, first: i64, last: i64, light: clot.light.Field, hour: clot.hour.Hour) -> Slab {
+    let out = clot.mesh.Packer.new()
     let panes: Vec<Pane> = []
     let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
     let high: [i64; 3] = [0, 0, 0]
@@ -558,19 +558,27 @@ priv fn Scene.slab(s: Scene, clear: Vec<bool>, water: u64, lava: u64, part: u64,
                 }
                 if all { continue }
                 let at = math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32())
+                let number = numbers[n.to_u64()]
                 for ways in me.parts {
                     let w = if ways.len() == 1 { 0 } else { pick(ways, scatter(x, y, z)) }
+                    let own = number
+                    for i in 0..ways.len() {
+                        if i < w { own += ways[i].faces.len() }
+                        number += ways[i].faces.len()
+                    }
                     for f in ways[w].faces {
+                        let face = own
+                        own += 1
                         if hidden[f.edge] { continue }
                         let q = placed(f, at, if clear[f.texture] { .Clear } else { .Solid })
                         if !hour.flat { lighten(s, mut q, f, x, y, z, light, hour, mut tints) }
-                        if clear[f.texture] { panes.push(Pane { quad: q, cell: [x, y, z] }) } else { out.push(q) }
+                        if clear[f.texture] { panes.push(Pane { quad: q, cell: [x, y, z] }) } else { out.push_face(q, f.corners, at, face) }
                     }
                 }
             }
         }
     }
-    Slab { part, quads: move out, panes: move panes, low, high }
+    Slab { part, quads: out.done(), panes: move panes, low, high }
 }
 
 /// The same with the light of that time.
@@ -616,13 +624,13 @@ priv fn Scene.lay_out(s: Scene, mut d: Drawing, top: u64, number: u64) {
         let k = i % across
         if y < std.num.min(high, top) && k < wide {
             let j = y * wide + k
-            d.quads.push(std.mem.replace(mut had.quads[j], []))
+            d.quads.push(std.mem.replace(mut had.quads[j], clot.mesh.Mesh.new()))
             d.panes.push(std.mem.replace(mut had.panes[j], []))
             // In another place it is news to whoever keeps parts by their number.
             d.stamps.push(if i == j { had.stamps[j] } else { number })
             d.boxes.push(had.boxes[j])
         } else {
-            d.quads.push([])
+            d.quads.push(clot.mesh.Mesh.new())
             d.panes.push([])
             d.stamps.push(0)
             d.boxes.push(NO_BOX)
@@ -631,11 +639,11 @@ priv fn Scene.lay_out(s: Scene, mut d: Drawing, top: u64, number: u64) {
     // The entities are made anew in any case; with the old ones in their place, what of them stays is seen to stay.
     let last = had.quads.len() - 1
     let n = top * across
-    d.quads[n] = std.mem.replace(mut had.quads[last], [])
+    d.quads[n] = std.mem.replace(mut had.quads[last], clot.mesh.Mesh.new())
     d.panes[n] = std.mem.replace(mut had.panes[last], [])
     for j in 0..last {
         if had.quads[j].len() == 0 && had.panes[j].len() == 0 { continue }
-        d.gone.push(Part { part: n, quads: std.mem.replace(mut had.quads[j], []), panes: std.mem.replace(mut had.panes[j], []) })
+        d.gone.push(Part { part: n, quads: std.mem.replace(mut had.quads[j], clot.mesh.Mesh.new()), panes: std.mem.replace(mut had.panes[j], []) })
     }
 }
 
@@ -669,7 +677,7 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
     if old.len() == 0 {
         d = nothing_drawn()
         for _ in 0..n + 1 {
-            d.quads.push([])
+            d.quads.push(clot.mesh.Mesh.new())
             d.panes.push([])
             d.stamps.push(0)
             d.boxes.push(NO_BOX)
@@ -688,11 +696,18 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
         if hit { stale.push(i) }
     }
     let clear = l.clear.clone()
-    let made = std.tasks.par_map_dynamic(stale, 1) { i => s.slab(clear, water ?? 0, lava ?? 0, i, (i / across).to_i64(), (i % across * DEEP).to_i64(), std.num.min((i % across + 1) * DEEP, s.size[2]).to_i64(), light, hour) }
-    let more: Vec<clot.quad.Quad> = []
+    // The faces of all shapes are numbered, one after the other.
+    let numbers: Vec<u64> = []
+    let faces: u64 = 0
+    for shape in s.shapes {
+        numbers.push(faces)
+        for ways in shape.parts { for w in ways { faces += w.faces.len() } }
+    }
+    let made = std.tasks.par_map_dynamic(stale, 1) { i => s.slab(clear, numbers, water ?? 0, lava ?? 0, i, (i / across).to_i64(), (i % across * DEEP).to_i64(), std.num.min((i % across + 1) * DEEP, s.size[2]).to_i64(), light, hour) }
+    let more = clot.mesh.Packer.new()
     let clearer: Vec<Pane> = []
     settle(s, clear, mut more, mut clearer, light, hour)
-    made.push(Slab { part: n, quads: move more, panes: move clearer, low: NO_BOX.0, high: NO_BOX.1 })
+    made.push(Slab { part: n, quads: more.done(), panes: move clearer, low: NO_BOX.0, high: NO_BOX.1 })
     loop {
         let next: Option<Slab> = try made.pop()
         let .Some(p) = next else { break }

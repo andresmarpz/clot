@@ -593,12 +593,14 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
 
 /// Draws every quad that faces the camera, in the order given: solid ones first, then the others from far to near.
 pub fn draw(mut s: Sheet, quads: [clot.quad.Quad], textures: [clot.picture.Texture], camera: math.Mat4) needs { std.tasks.Tasks } {
-    draw_lists(mut s, [quads.to_vec()], textures, camera, false, no_sun(), false)
+    let one: Vec<Vec<clot.quad.Quad>> = [quads.to_vec()]
+    draw_lists(mut s, one, textures, camera, false, no_sun(), false)
 }
 
 /// The same with the light of their corners, and of the sun if there is one.
 pub fn draw_lit(mut s: Sheet, quads: [clot.quad.Quad], textures: [clot.picture.Texture], camera: math.Mat4, sun: Sun) needs { std.tasks.Tasks } {
-    draw_lists(mut s, [quads.to_vec()], textures, camera, true, sun, false)
+    let one: Vec<Vec<clot.quad.Quad>> = [quads.to_vec()]
+    draw_lists(mut s, one, textures, camera, true, sun, false)
 }
 /// The place of a quad's corner in the picture of the sun. It is taken a little before the face, so that this one doesn't
 /// lie in its own shadow.
@@ -750,25 +752,24 @@ priv fn Screen.spot(s: Screen, p: Clip) -> (i64, i64, f32, f32) {
 
 /// Whether a quad clearly looks away. Those that are seen almost from the side are left to the exact test on the screen.
 @inline
-priv fn Screen.behind(v: Screen, q: clot.quad.Quad) -> bool {
-    let a = q.corners[0].at
-    let out = q.corners[1].at.sub(a).cross(q.corners[2].at.sub(a))
+priv fn Screen.behind(v: Screen, corners: [math.Vec3; 4]) -> bool {
+    let a = corners[0]
+    let out = corners[1].sub(a).cross(corners[2].sub(a))
     let way = if v.flat { v.eye } else { v.eye.sub(a) }
     let d = out.dot(way)
     d < 0.0 && d * d > 0.000_1 * out.dot(out) * way.dot(way)
 }
 
 /// Finds which quads of a list, from `first` up to `last`, lie in an area of the picture and look at the eye.
-priv fn prepare(lists: Vec<Vec<clot.quad.Quad>>, list: u64, first: u64, h: u64, screen: Screen, area: [i64; 4], near_by: Near) -> Batch {
-    let quads = lists[list].view_of()
-    let last = std.num.min(first + BATCH, quads.len())
+priv fn prepare<L: clot.mesh.Faces>(lists: Vec<L>, list: u64, first: u64, h: u64, screen: Screen, area: [i64; 4], near_by: Near) -> Batch {
+    let last = std.num.min(first + BATCH, lists[list].count())
     let bands = (h + ROWS - 1) / ROWS
     let out = Batch { list, shards: Vec.with_capacity(last - first), order: [], begins: Vec.filled(bands + 1, 0) }
     let near_of = if near_by.lists.len() > 0 { near_by.lists[list] } else { std.u64.MAX }
     for number in first..last {
-        let q = quads[number]
-        if near_of != std.u64.MAX && ((near_of >> std.f32.clamp(q.corners[0].at.x * near_by.scale, 0.0, 63.0).to_u32()) & 1) == 0 { continue }
-        if q.kind != .Water && screen.behind(q) { continue }
+        let (corners, kind) = lists[list].places(number)
+        if near_of != std.u64.MAX && ((near_of >> std.f32.clamp(corners[0].x * near_by.scale, 0.0, 63.0).to_u32()) & 1) == 0 { continue }
+        if kind != .Water && screen.behind(corners) { continue }
         let left = std.i64.MAX
         let right = std.i64.MIN
         let top = std.i64.MAX
@@ -778,7 +779,7 @@ priv fn prepare(lists: Vec<Vec<clot.quad.Quad>>, list: u64, first: u64, h: u64, 
         let across = false
         let beside: [u64; 5] = [0, 0, 0, 0, 0]
         for i in 0u64..4 {
-            let p = screen.clip(q.corners[i].at)
+            let p = screen.clip(corners[i])
             let cut = false
             for plane in 0u64..5 {
                 if inside(p, plane) < 0.0 {
@@ -838,9 +839,9 @@ pub struct Near {
 pub fn all_near() -> Near { Near { lists: [], scale: 0.0 } }
 
 /// The batches of some of the lists, in their order.
-priv fn batches(lists: Vec<Vec<clot.quad.Quad>>, some: Vec<u64>, h: u64, screen: Screen, area: [i64; 4], near_by: Near) -> Vec<Batch> needs { std.tasks.Tasks } {
+priv fn batches<L: clot.mesh.Faces>(lists: Vec<L>, some: Vec<u64>, h: u64, screen: Screen, area: [i64; 4], near_by: Near) -> Vec<Batch> needs { std.tasks.Tasks } {
     let starts: Vec<(u64, u64)> = []
-    for n in some { for i in 0..(lists[n].len() + BATCH - 1) / BATCH { starts.push((n, i * BATCH)) } }
+    for n in some { for i in 0..(lists[n].count() + BATCH - 1) / BATCH { starts.push((n, i * BATCH)) } }
     std.tasks.par_map_dynamic(starts, 1) { p => prepare(lists, p.0, p.1, h, screen, area, near_by) }
 }
 
@@ -893,7 +894,7 @@ priv fn Desk.lay(mut b: Desk, q: clot.quad.Quad, screen: Screen, lit: bool, sun:
 
 /// Draws the depths of the solid quads of some of the lists, in an area of a dark sheet: from x and y up to and without x and
 /// y. What was there before is wiped away.
-pub fn shade(mut s: Sheet, lists: Vec<Vec<clot.quad.Quad>>, some: Vec<u64>, textures: [clot.picture.Texture], camera: math.Mat4, area: [i64; 4]) needs { std.tasks.Tasks } {
+pub fn shade<L: clot.mesh.Faces>(mut s: Sheet, lists: Vec<L>, some: Vec<u64>, textures: [clot.picture.Texture], camera: math.Mat4, area: [i64; 4]) needs { std.tasks.Tasks } {
     let w = s.w
     if area[0] >= area[2] || area[1] >= area[3] { return }
     let none = no_sun()
@@ -922,7 +923,7 @@ pub fn shade(mut s: Sheet, lists: Vec<Vec<clot.quad.Quad>>, some: Vec<u64>, text
                     n -= 1
                     let shard = b.shards[b.order[n].to_u64()]
                     if veil.hides(band, w, shard) { continue }
-                    let q = lists[b.list][shard.quad.to_u64()]
+                    let q = lists[b.list].quad(shard.quad.to_u64())
                     desk.lay(q, screen, false, none)
                     let before = band.written
                     for i in 2..desk.spots.len() { cover(mut band, w, desk.spots[0], desk.spots[i - 1], desk.spots[i], textures[q.texture], whole[q.texture], area) }
@@ -1003,13 +1004,13 @@ priv fn cover(mut c: Band, w: u64, a: Spot, b: Spot, d: Spot, t: clot.picture.Te
 ///
 /// If all are solid, each band goes from the last to the first and keeps the first of two that are equally near, which
 /// gives the same picture. Those that were made last tend to lie high, and so in front, and hide the others.
-pub fn draw_lists(mut s: Sheet, lists: Vec<Vec<clot.quad.Quad>>, textures: [clot.picture.Texture], camera: math.Mat4, lit: bool, sun: Sun, solid: bool) needs { std.tasks.Tasks } {
+pub fn draw_lists<L: clot.mesh.Faces>(mut s: Sheet, lists: Vec<L>, textures: [clot.picture.Texture], camera: math.Mat4, lit: bool, sun: Sun, solid: bool) needs { std.tasks.Tasks } {
     let within = clot.dirty.everything(s.w, s.h, ROWS)
     draw_in(mut s, lists, textures, camera, lit, sun, solid, within, all_near())
 }
 
 /// Draws only in a region, and there the same as `draw_lists` draws.
-pub fn draw_in(mut s: Sheet, lists: Vec<Vec<clot.quad.Quad>>, textures: [clot.picture.Texture], camera: math.Mat4, lit: bool, sun: Sun, solid: bool, within: clot.dirty.Region, near_by: Near) needs { std.tasks.Tasks } {
+pub fn draw_in<L: clot.mesh.Faces>(mut s: Sheet, lists: Vec<L>, textures: [clot.picture.Texture], camera: math.Mat4, lit: bool, sun: Sun, solid: bool, within: clot.dirty.Region, near_by: Near) needs { std.tasks.Tasks } {
     let w = s.w
     let h = s.h
     let any = false
@@ -1039,7 +1040,7 @@ pub fn draw_in(mut s: Sheet, lists: Vec<Vec<clot.quad.Quad>>, textures: [clot.pi
                         shard.top = std.num.max(shard.top, clip[1].to_i32())
                         shard.end = std.num.min(shard.end, clip[3].to_i32() - 1)
                         if solid && veil.hides(band, w, shard) { continue }
-                        let q = lists[b.list][shard.quad.to_u64()]
+                        let q = lists[b.list].quad(shard.quad.to_u64())
                         desk.lay(q, screen, lit, sun)
                         if desk.spots.len() < 3 { continue }
                         let t = textures[q.texture]

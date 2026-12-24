@@ -93,8 +93,8 @@ priv fn quads(d: clot.scene.Drawing) -> Option<Vec<[math.Vec3; 4]>> {
     if d.anew { return .None }
     let out: Vec<[math.Vec3; 4]> = []
     for old in d.gone {
-        let before = clot.dirty.List { quads: old.quads.clone(), cells: [] }
-        let after = clot.dirty.List { quads: d.quads[old.part].clone(), cells: [] }
+        let before = clot.dirty.List { quads: old.quads.unpack(), cells: [] }
+        let after = clot.dirty.List { quads: d.quads[old.part].unpack(), cells: [] }
         clot.dirty.changed(before, after, mut out)
         clot.dirty.changed(cells(old.panes), cells(d.panes[old.part]), mut out)
         if out.len() > QUADS { return .None }

@@ -25,7 +25,8 @@ priv fn put(mut to: Vec<u8>, at: u64, v: u32) {
 priv fn whole(v: f32, most: f32) -> u32 { (std.f32.clamp(v, 0.0, 1.0) * most + 0.5).to_u32() }
 
 priv fn part(d: clot.scene.Drawing, number: u64) -> Part {
-    let quads = d.quads[number].view_of()
+    let solid = d.quads[number].unpack()
+    let quads = solid.view_of()
     let panes = d.panes[number].view_of()
     let low = math.Vec3.splat(1.0e9)
     let high = math.Vec3.splat(-1.0e9)

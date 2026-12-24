@@ -412,7 +412,7 @@ priv fn Card.widen(c: Card, mut s: Store, words: u64) needs { std.Unsafe, clot.w
 }
 
 /// Quads as the shaders read them.
-priv fn packed(quads: [clot.quad.Quad]) -> Vec<u32> needs { std.tasks.Tasks } {
+priv fn packed(quads: Vec<clot.quad.Quad>) -> Vec<u32> needs { std.tasks.Tasks } {
     let out: Vec<u32> = Vec.filled(quads.len() * WORDS, 0)
     let batch: u64 = 2048
     std.tasks.par_for_chunks_mut(mut out, batch * WORDS) { n, mut to => pack(mut to, quads, n * batch) }
@@ -420,9 +420,9 @@ priv fn packed(quads: [clot.quad.Quad]) -> Vec<u32> needs { std.tasks.Tasks } {
 }
 
 /// As many quads as fit, from a first one on.
-priv fn pack(mut to: [u32], quads: [clot.quad.Quad], first: u64) {
+priv fn pack<L: clot.mesh.Faces>(mut to: [u32], quads: L, first: u64) {
     for i in 0..to.len() / WORDS {
-        let q = quads[first + i]
+        let q = quads.quad(first + i)
         let at = i * WORDS
         for k in 0u64..4 {
             let p = q.corners[k]

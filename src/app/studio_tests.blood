@@ -712,8 +712,8 @@ priv fn unlike(a: clot.scene.Drawing, b: clot.scene.Drawing) -> str {
     for i in 0..a.quads.len() {
         if a.quads[i].len() != b.quads[i].len() || a.panes[i].len() != b.panes[i].len() { return "the faces of part $i" }
         for q in 0..a.quads[i].len() {
-            let x = a.quads[i][q]
-            let y = b.quads[i][q]
+            let x = a.quads[i].quad(q)
+            let y = b.quads[i].quad(q)
             if x.texture != y.texture || x.light != y.light || x.sun != y.sun { return "a face of part $i" }
             for k in 0u64..4 {
                 if x.corners[k].at != y.corners[k].at || x.corners[k].u != y.corners[k].u || x.corners[k].v != y.corners[k].v || x.tones[k] != y.tones[k] { return "a corner in part $i" }

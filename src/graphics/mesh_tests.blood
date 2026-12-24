@@ -1,0 +1,42 @@
+namespace clot.mesh
+
+/// The same quad at `at`, lit its own way.
+priv fn quad(at: math.Vec3, lit: f32) -> (clot.quad.Quad, [clot.quad.Corner; 4]) {
+    let own: [clot.quad.Corner; 4] = [
+        clot.quad.Corner { at: math.Vec3.new(0.0, 0.3, 0.0), u: 0.0, v: 1.0 }
+        clot.quad.Corner { at: math.Vec3.new(1.0, 0.3, 0.0), u: 1.0, v: 1.0 }
+        clot.quad.Corner { at: math.Vec3.new(1.0, 1.001, 0.0), u: 1.0, v: 0.0 }
+        clot.quad.Corner { at: math.Vec3.new(0.0, 1.001, 0.0), u: 0.0, v: 0.0 }
+    ]
+    let corners = own
+    for i in 0u64..4 { corners[i].at = corners[i].at.add(at) }
+    let tones: [math.Vec3; 4] = [math.Vec3.splat(lit), math.Vec3.splat(lit), math.Vec3.new(lit, 0.5, -0.0), math.Vec3.new(lit, 0.5, 0.0)]
+    (clot.quad.Quad { corners, texture: 7, light: 200, kind: .Water, tones, sun: 0.25 }, own)
+}
+
+priv fn bits(q: clot.quad.Quad) -> Vec<u32> {
+    let out: Vec<u32> = [q.texture.to_u32(), q.light, std.f32.to_bits(q.sun), if q.kind == .Water { 1 } else { 0 }]
+    for i in 0u64..4 {
+        let c = q.corners[i]
+        for v in [c.at.x, c.at.y, c.at.z, c.u, c.v, q.tones[i].x, q.tones[i].y, q.tones[i].z] { out.push(std.f32.to_bits(v)) }
+    }
+    out
+}
+
+test "what goes into a mesh comes out to the last bit, also past the room it began with" {
+    let p = Packer.new()
+    let given: Vec<clot.quad.Quad> = []
+    for n in 0u64..3000 {
+        let at = math.Vec3.new((n % 7).to_f32(), (n / 7).to_f32() + 0.1, 3.0)
+        let (q, own) = quad(at, (n % 1300).to_f32() / 1300.0)
+        if n % 2 == 0 { p.push(q, own, at) } else { p.push_face(q, own, at, n % 5) }
+        given.push(q)
+    }
+    let m = p.done()
+    assert m.len() == given.len()
+    for i in 0..given.len() {
+        assert bits(m.quad(i)) == bits(given[i])
+        let (corners, _) = m.places(i)
+        for k in 0u64..4 { assert corners[k] == given[i].corners[k].at }
+    }
+}

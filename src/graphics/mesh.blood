@@ -1,0 +1,213 @@
+/// Quads in a fifth of the room. A large build has hundreds of thousands of them, but few shapes and few tones: a tree
+/// is one face many times over. So a mesh holds each of those once, and for a quad only where it lies and which they
+/// are. What comes out is what went in, to the last bit.
+namespace clot.mesh
+
+/// Quads that the renderers can ask one by one.
+pub trait Faces {
+    fn count(m: Self) -> u64
+    fn quad(m: Self, i: u64) -> clot.quad.Quad
+    /// Only the places of the corners and the kind, which is all that is needed to see whether a quad is in view.
+    fn places(m: Self, i: u64) -> ([math.Vec3; 4], clot.quad.Kind)
+}
+
+impl Faces for Vec<clot.quad.Quad> {
+    fn count(list: Vec<clot.quad.Quad>) -> u64 { list.len() }
+    @inline
+    fn quad(list: Vec<clot.quad.Quad>, i: u64) -> clot.quad.Quad { list[i] }
+    @inline
+    fn places(list: Vec<clot.quad.Quad>, i: u64) -> ([math.Vec3; 4], clot.quad.Kind) {
+        let q = list[i]
+        ([q.corners[0].at, q.corners[1].at, q.corners[2].at, q.corners[3].at], q.kind)
+    }
+}
+/// All of a quad but its place and its tones.
+@derive(Copy)
+struct Form {
+    corners: [clot.quad.Corner; 4]
+    texture: u64
+    light: u32
+    kind: clot.quad.Kind
+    sun: f32
+}
+
+/// A quad: what is added to the corners of its form, and the numbers of that and of its tones.
+@derive(Copy)
+struct Item {
+    at: math.Vec3
+    form: u32
+    tones: [u32; 4]
+}
+
+pub struct Mesh {
+    priv forms: Vec<Form>
+    priv tones: Vec<math.Vec3>
+    priv items: Vec<Item>
+}
+
+pub fn Mesh.new() -> Mesh { Mesh { forms: [], tones: [], items: [] } }
+
+pub fn Mesh.len(m: Mesh) -> u64 { m.items.len() }
+
+/// All quads as they are drawn.
+pub fn Mesh.unpack(m: Mesh) -> Vec<clot.quad.Quad> {
+    let out: Vec<clot.quad.Quad> = Vec.with_capacity(m.items.len())
+    for i in 0..m.items.len() { out.push(m.quad(i)) }
+    out
+}
+
+impl Faces for Mesh {
+    fn count(m: Mesh) -> u64 { m.items.len() }
+
+    @inline
+    fn quad(m: Mesh, i: u64) -> clot.quad.Quad {
+        let it = m.items[i]
+        let f = m.forms[it.form.to_u64()]
+        let k = f.corners
+        for c in 0u64..4 { k[c].at = k[c].at.add(it.at) }
+        let tones: [math.Vec3; 4] = [m.tones[it.tones[0].to_u64()], m.tones[it.tones[1].to_u64()], m.tones[it.tones[2].to_u64()], m.tones[it.tones[3].to_u64()]]
+        clot.quad.Quad { corners: k, texture: f.texture, light: f.light, kind: f.kind, tones, sun: f.sun }
+    }
+
+    @inline
+    fn places(m: Mesh, i: u64) -> ([math.Vec3; 4], clot.quad.Kind) {
+        let it = m.items[i]
+        let f = m.forms[it.form.to_u64()]
+        ([f.corners[0].at.add(it.at), f.corners[1].at.add(it.at), f.corners[2].at.add(it.at), f.corners[3].at.add(it.at)], f.kind)
+    }
+}
+
+/// Numbers of things by what they hold, to find one that is there already. A slot has a number plus 1, or 0.
+struct Index {
+    slots: Vec<u32>
+    used: u64
+}
+
+priv fn Index.new(slots: u64) -> Index { Index { slots: Vec.filled(slots, 0), used: 0 } }
+
+/// Makes a mesh, a quad at a time.
+pub struct Packer {
+    priv mesh: Mesh
+    priv forms: Index
+    priv tones: Index
+    /// The form of each face that was pushed by its number, plus 1, or 0.
+    priv known: Vec<u32>
+}
+
+pub fn Packer.new() -> Packer { Packer { mesh: Mesh.new(), forms: Index.new(64), tones: Index.new(1024), known: [] } }
+
+@overflow(wrap)
+priv fn stir(h: u64, v: u32) -> u64 { (h ^ v.to_u64()) * 0x9e3779b97f4a7c15 }
+
+/// One multiplication only, as this is asked four times for every quad. Its upper bits are the mixed ones.
+@inline
+@overflow(wrap)
+priv fn hash_tone(t: math.Vec3) -> u64 {
+    let a = std.f32.to_bits(t.x).to_u64() | std.f32.to_bits(t.y).to_u64() << 32
+    (a ^ (std.f32.to_bits(t.z).to_u64() << 17)) * 0x9e3779b97f4a7c15 >> 40
+}
+
+@inline
+priv fn same_tone(a: math.Vec3, b: math.Vec3) -> bool {
+    std.f32.to_bits(a.x) == std.f32.to_bits(b.x) && std.f32.to_bits(a.y) == std.f32.to_bits(b.y) && std.f32.to_bits(a.z) == std.f32.to_bits(b.z)
+}
+priv fn hash_form(f: Form) -> u64 {
+    let h = stir(stir(stir(0, f.texture.to_u32()), f.light), std.f32.to_bits(f.sun))
+    for k in 0u64..4 {
+        let c = f.corners[k]
+        h = stir(stir(stir(stir(stir(h, std.f32.to_bits(c.at.x)), std.f32.to_bits(c.at.y)), std.f32.to_bits(c.at.z)), std.f32.to_bits(c.u)), std.f32.to_bits(c.v))
+    }
+    h >> 32
+}
+
+priv fn same_form(a: Form, b: Form) -> bool {
+    if a.texture != b.texture || a.light != b.light || a.kind != b.kind || std.f32.to_bits(a.sun) != std.f32.to_bits(b.sun) { return false }
+    for k in 0u64..4 {
+        let c = a.corners[k]
+        let d = b.corners[k]
+        if !same_tone(c.at, d.at) || std.f32.to_bits(c.u) != std.f32.to_bits(d.u) || std.f32.to_bits(c.v) != std.f32.to_bits(d.v) { return false }
+    }
+    true
+}
+
+@inline
+priv fn Packer.tone(mut p: Packer, t: math.Vec3) -> u32 {
+    let mask = p.tones.slots.len() - 1
+    let at = hash_tone(t) & mask
+    while p.tones.slots[at] != 0 {
+        let n = p.tones.slots[at] - 1
+        if same_tone(p.mesh.tones[n.to_u64()], t) { return n }
+        at = (at + 1) & mask
+    }
+    let n = p.mesh.tones.len().to_u32()
+    p.mesh.tones.push(t)
+    p.tones.slots[at] = n + 1
+    p.tones.used += 1
+    if p.tones.used * 2 > p.tones.slots.len() {
+        p.tones.slots = Vec.filled(p.tones.slots.len() * 4, 0)
+        let wide = p.tones.slots.len() - 1
+        for i in 0..p.mesh.tones.len() {
+            let to = hash_tone(p.mesh.tones[i]) & wide
+            while p.tones.slots[to] != 0 { to = (to + 1) & wide }
+            p.tones.slots[to] = i.to_u32() + 1
+        }
+    }
+    n
+}
+
+priv fn Packer.form(mut p: Packer, f: Form) -> u32 {
+    let mask = p.forms.slots.len() - 1
+    let at = hash_form(f) & mask
+    while p.forms.slots[at] != 0 {
+        let n = p.forms.slots[at] - 1
+        if same_form(p.mesh.forms[n.to_u64()], f) { return n }
+        at = (at + 1) & mask
+    }
+    let n = p.mesh.forms.len().to_u32()
+    p.mesh.forms.push(f)
+    p.forms.slots[at] = n + 1
+    p.forms.used += 1
+    if p.forms.used * 2 > p.forms.slots.len() {
+        p.forms.slots = Vec.filled(p.forms.slots.len() * 4, 0)
+        let wide = p.forms.slots.len() - 1
+        for i in 0..p.mesh.forms.len() {
+            let to = hash_form(p.mesh.forms[i]) & wide
+            while p.forms.slots[to] != 0 { to = (to + 1) & wide }
+            p.forms.slots[to] = i.to_u32() + 1
+        }
+    }
+    n
+}
+
+/// The same for a face that has a number: the same number always comes with the same corners of its own, texture,
+/// light and kind. Only how the sun stands on it may differ, by rounding or under water.
+pub fn Packer.push_face(mut p: Packer, q: clot.quad.Quad, own: [clot.quad.Corner; 4], at: math.Vec3, face: u64) {
+    while p.known.len() <= face { p.known.push(0) }
+    let have = p.known[face]
+    if have != 0 && std.f32.to_bits(p.mesh.forms[(have - 1).to_u64()].sun) == std.f32.to_bits(q.sun) {
+        p.add(q, have - 1, at)
+    } else {
+        let form = p.form(Form { corners: own, texture: q.texture, light: q.light, kind: q.kind, sun: q.sun })
+        p.known[face] = form + 1
+        p.add(q, form, at)
+    }
+}
+
+/// Adds the quad `q`, whose corners are those of `own` moved by `at`. It is `own` that is kept, so that the same face at
+/// another place is the same form.
+pub fn Packer.push(mut p: Packer, q: clot.quad.Quad, own: [clot.quad.Corner; 4], at: math.Vec3) {
+    let form = p.form(Form { corners: own, texture: q.texture, light: q.light, kind: q.kind, sun: q.sun })
+    p.add(q, form, at)
+}
+
+priv fn Packer.add(mut p: Packer, q: clot.quad.Quad, form: u32, at: math.Vec3) {
+    let tones: [u32; 4] = [p.tone(q.tones[0]), 0, 0, 0]
+    // Flat faces have one tone, as do most others.
+    for i in 1u64..4 { tones[i] = if same_tone(q.tones[i], q.tones[i - 1]) { tones[i - 1] } else { p.tone(q.tones[i]) } }
+    p.mesh.items.push(Item { at, form, tones })
+}
+
+/// The mesh, without room for more.
+pub fn Packer.done(move p: Packer) -> Mesh {
+    Mesh { forms: p.mesh.forms.slice(0, p.mesh.forms.len()), tones: p.mesh.tones.slice(0, p.mesh.tones.len()), items: p.mesh.items.slice(0, p.mesh.items.len()) }
+}
