@@ -93,7 +93,7 @@ From an edit in the server until the new picture is there, 768 x 512, with light
 | City, 200 x 80 x 200, 270,000 blocks | 67 to 70 ms |
 
 Another view of the same build takes 4 to 20 ms. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) compares Clot with three other
-renderers on a MacBook Pro, and says where they are faster.
+renderers on a MacBook Pro, and says what they do better.
 
 ## What it can't do yet
 
