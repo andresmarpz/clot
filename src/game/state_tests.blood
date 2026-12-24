@@ -45,3 +45,9 @@ test "all parts whose condition holds are drawn" {
     assert names(choose(json, parse("f[north=false,east=tall,west=false,up=false]"))?) == "post side"
     assert names(choose(json, parse("f[north=false,east=none,west=true,up=true]"))?) == "post side cap"
 }
+
+test "a wall may have nothing on a side, which its file doesn't tell" {
+    let wall: [u8] = "{\"multipart\":[{\"when\":{\"east\":\"low\"},\"apply\":{\"model\":\"a\"}},{\"when\":{\"east\":\"tall\"},\"apply\":{\"model\":\"b\"}}]}"
+    let all = known(wall)?
+    assert all.len() == 1 && all[0].0 == "east" && all[0].1 == ["low", "tall", "none"]
+}

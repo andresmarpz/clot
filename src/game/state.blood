@@ -210,6 +210,8 @@ pub fn known(json: [u8]) -> Vec<(str, Vec<str>)> fails { std.json.Bad } {
         // What is told only of one of the two holds for the other as well.
         if values.contains("true") && !values.contains("false") { values.push("false") }
         if values.contains("false") && !values.contains("true") { values.push("true") }
+        // The side of a wall without a neighbour draws nothing, so no condition names it.
+        if values.contains("low") && values.contains("tall") && !values.contains("none") { values.push("none") }
         out.push((key.clone(), move values))
     }
     out

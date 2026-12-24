@@ -7,6 +7,7 @@
   point at blocks, and the agent is told.
 - The graphics card cuts lit faces along the same diagonal as the processor. Before, light ran over some of them in
   another way.
+- `none` is taken for the sides of walls, as in the game.
 
 ## 0.1.0
 
