@@ -42,6 +42,20 @@ Nobody has decided on the details yet.
    light. Light reaches 15 blocks, which sets how far "around" is; the sky's can fall further.
 5. **The way in for agents**: many edits in one call, and a picture back. Blood has a package `mcp`. An agent should also
    be able to ask what stands where without a picture.
-6. **A live window** to fly around in while the agent builds. Blood's `ui` draws with Direct3D 12 on Windows, which its
-   README calls experimental. Not tried: whether it can show a picture that changes with each frame fast enough. The
-   processor may do for drafts; a GPU is the other way, and a decision to take after 3 is measured.
+6. **A live window on the GPU** to fly around in while the agent builds.
+
+## Two renderers, one scene
+
+Decided by the user on 24 December 2026: the GPU as well as the processor.
+
+- **GPU**: the live window. Faces stay in its memory, so moving the camera sends almost nothing, and an edit sends only
+  its chunks.
+- **Processor**: pictures for agents, tests and computers without a usable GPU. It needs no window or driver, and gives
+  the same bytes each time, which tests rely on.
+- **Shared**: reading files, models, faces, light and edits. Both draw the same quads, so steps 2 and 4 serve both, and
+  chunks are to be made with a GPU buffer in mind. The two pictures will be close, not equal byte for byte.
+
+Try early, in a small program of its own, as it decides how the window is made: Blood's package `gpu` has no driver for
+real hardware, only the parts around one and a simulation. `ui` does draw with Direct3D 12 on Windows, experimentally.
+Not known: whether `ui` can show a 3D scene with a depth buffer of ours, or whether we have to call Direct3D 12 (or
+Vulkan) ourselves.
