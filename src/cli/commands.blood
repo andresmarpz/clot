@@ -81,8 +81,82 @@ priv fn change(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
     std.sys.Stdio.write_out(out)?
 }
 
+/// Follows a file for the live view until the program is stopped. It asks for the file's time, as that works everywhere.
+priv fn follow(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Option<std.sys.Waker>, file: str) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let stamp = std.sys.Fs.stat(file)?
+    while true {
+        std.sys.Clock.sleep(std.time.millis(WAIT))
+        let now: Option<std.sys.Stat> = try std.sys.Fs.stat(file)
+        let .Some(n) = now else { continue }
+        if n.modified == stamp.modified && n.len == stamp.len { continue }
+        // A file that is just being written is tried again the next time.
+        let bytes: Vec<u8> = std.sys.Fs.read(file) catch { _ => Vec.new() }
+        let read = desk.with_mutex { mut d =>
+            let ok = true
+            let _ = d.studio.open(file, bytes, .None) catch { _ => {
+                ok = false
+                ""
+            } }
+            ok
+        }
+        if !read { continue }
+        stamp = n
+        if waker is .Some(w) { w.wake() }
+    }
+}
+
+/// Serves an agent, or follows a file, with the live view beside it. Without a free port an agent works all the same.
+priv fn hosted(move s: clot.studio.Studio, file: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, clot.Bad } {
+    let off = file.len() == 0 && (std.os.env("CLOT_LIVE") ?? "") == "off"
+    let door: Option<(clot.live.Door, std.sys.Waker)> = if off { .None } else { try clot.live.open() }
+    let (open, waker): (Option<clot.live.Door>, Option<std.sys.Waker>) = if move door is .Some((d, w)) {
+        s.link = "http://127.0.0.1:${d.port}/"
+        (.Some(move d), .Some(move w))
+    } else {
+        (.None, .None)
+    }
+    defer { if move waker is .Some(w) { std.sys.Waker.release(move w) } }
+    if file.len() > 0 {
+        if s.link.len() == 0 { fail clot.Bad { why: "this computer has no free port for the live view" } }
+        std.sys.Stdio.write_out("${s.link} shows $file, and follows it until this program is stopped\n")?
+    }
+    let desk = std.sync.Shared.new_mutex(clot.live.Desk { studio: move s, guests: 0, over: false })
+    defer std.sync.Shared.release_mutex(move desk)
+    let way = std.sync.Channel.new<clot.live.Door>(1)
+    defer std.sync.Channel.release(move way)
+    let why = ""
+    scope {
+        if move open is .Some(d) {
+            // The way to hand something to another task.
+            let _ = way.try_send(move d)
+            let page = fork { if way.try_recv() is .Ok(mine) { clot.live.run(move mine, desk) catch { std.sys.IoError => () } } }
+            why = work(desk, waker, file)
+            desk.with_mutex { mut k => { k.over = true } }
+            if waker is .Some(w) { w.wake() }
+            std.tasks.Task.join_ok(move page)
+        } else {
+            why = work(desk, waker, file)
+        }
+    }
+    if why.len() > 0 { fail clot.Bad { why: move why } }
+}
+
+/// What the program does beside the live view, until it ends. Says why, if that is an error.
+priv fn work(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Option<std.sys.Waker>, file: str) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } {
+    try {
+        if file.len() > 0 { follow(desk, waker, file)? } else { clot.mcp.serve(desk, waker)? }
+        ""
+    } catch {
+        std.sys.IoError { path, kind } => "$path: $kind"
+        std.io.TooLong => "a message is too long"
+    }
+}
+
+/// How often it looks whether a file changed, in milliseconds.
+const WAIT: i64 = 50
+
 /// The commands that need a studio.
-pub fn studio(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen, std.Unsafe, clot.win.Kernel, clot.win.Call } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
+pub fn studio(args: Vec<str>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen, std.Unsafe, clot.win.Kernel, clot.win.Call } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
     let n = args.len()
     if args[0] == "edit" {
         change(args)?
@@ -94,17 +168,17 @@ pub fn studio(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, st
         return
     }
     if args[0] == "mcp" {
-        let s = opened(if n > 1 { args[1] } else { "" })?
-        clot.mcp.serve(mut s) catch {
-            std.io.TooLong => fail clot.Bad { why: "a message is too long" }
-            _ => ?
-        }
+        hosted(opened(if n > 1 { args[1] } else { "" })?, "")?
         return
     }
     if !std.sys.Fs.exists(args[1])? { fail clot.Bad { why: "there is no ${args[1]}" } }
     let s = opened(args[1])?
     if args[0] == "ask" {
         std.sys.Stdio.write_out(s.answer(std.text.join(args.slice(2, n), " "))?)?
+        return
+    }
+    if args[0] == "live" {
+        hosted(move s, args[1])?
         return
     }
     if args[0] == "view" {

@@ -58,6 +58,9 @@ pub const USAGE: str = """
     clot look FILE.litematic OUT.png [options]
         As draw, but says only what is needed, takes up to four views for one picture, such as --view south-east,top, and
         --only AREA to draw just that part.
+    clot live FILE.litematic          shows the build in your browser, at a link that it prints, and follows the file when
+                                      somebody changes it. The server for agents does so by itself, unless the
+                                      variable CLOT_LIVE is off
     clot view FILE.litematic          a window that shows the build and follows the file when somebody changes it. Windows
                                       only, as is --gpu
     clot blocks WORDS                 finds blocks: dark oak, *_stairs, an exact name for its properties, or #a08050 for full

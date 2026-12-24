@@ -1,0 +1,5 @@
+/// The page of the live view, made from web/live.html by `tools/dev.py page`. Change it there.
+namespace clot.page
+
+pub const PAGE: str = r#"<!doctype html><title>clot</title>
+"#

@@ -8,7 +8,9 @@ light, shadows and water in a few milliseconds. The result opens in
 [Litematica](https://github.com/maruohon/litematica).
 
 - **Fast.** After an edit a house is drawn again in about 12 ms, a city of 270,000 blocks in about 70 ms.
-- **One program.** No browser, no Node, no running game. It reads models and textures from your own Minecraft.
+- **Live.** The build stays open in your browser, beside the chat. You turn it while it grows, and point at blocks to tell
+  the agent where you mean.
+- **One program.** No Node, no running game, nothing online. It reads models and textures from your own Minecraft.
 - **Made for agents.** Few tokens in, few tokens out: most questions are answered as text, without a picture.
 - **Two renderers, one picture**: all cores of the processor on every system, or the graphics card on Windows.
 
@@ -36,15 +38,17 @@ You need Minecraft Java, started once with the release that you like. Clot finds
        claude mcp add clot -- /path/to/clot mcp
 
    Any other MCP client works too: the command is `clot`, its argument `mcp`.
-3. Ask for a building. On Windows, ask to see it in a window as well.
+3. Ask for a building. The agent gives you a link such as `http://127.0.0.1:2568/`: open it once, in any browser or in the
+   browser pane of your agent, and leave it open. Every change shows there by itself.
 
-If your game is somewhere else, name its jar in the variable `CLOT_JAR`.
+If your game is somewhere else, name its jar in the variable `CLOT_JAR`. `CLOT_LIVE=off` leaves the live view out. It is
+only there for your own computer; [docs/LIVE.md](docs/LIVE.md) says how it works.
 
 ## What an agent can do
 
 | Tool | What it does |
 |---|---|
-| `open` | Opens a file or begins an empty build; `window: true` also shows it to you, live (Windows) |
+| `open` | Opens a file or begins an empty build, and gives you the link of the live view |
 | `edit` | Changes the build by steps, all or nothing. With `view` the answer brings a picture along |
 | `look` | A picture: corners, sides, top, up to four views in one; cut open, close up, from a player's eyes, by night |
 | `ask` | Exact answers as text: counts, a map of a layer or a side as letters, where a block is, dark places |
@@ -69,7 +73,8 @@ beds and tall plants get their other half. A wrong name is refused with the near
     clot edit house.litematic "fill 0..9,0,0..9 stone" --png house.png    changes a file or begins one, and draws it
     clot ask house.litematic layer 1                                      a map of a layer as text
     clot look house.litematic out.png --view south-east,top --cut 4       a picture for an agent
-    clot view house.litematic                                             a window that follows the file (Windows)
+    clot live house.litematic                                             the live view of a file that something else changes
+    clot view house.litematic                                             the same as a window of its own (Windows)
     clot draw house.litematic out.png --view top --cut 3 --grid           a picture, with all there is to say about it
     clot draw house.litematic out.png --from 2.5,2.6,9.5 --to 8,2,3 --time night
     clot blocks "#a08050"                                                 full blocks of such a colour
@@ -93,8 +98,8 @@ renderers on a MacBook Pro, and says where they are faster.
 ## What it can't do yet
 
 It draws the blocks and most entities of 26.4.1. Other versions, resource packs and blocks of mods were not tried;
-unknown blocks turn magenta. The window and the graphics card need Windows. Every place has the colours of
-plains. [docs/DRAWING.md](docs/DRAWING.md) has the whole list, and
+unknown blocks turn magenta. The window and the graphics card need Windows; the live view doesn't. Every place has the
+colours of plains. [docs/DRAWING.md](docs/DRAWING.md) has the whole list, and
 [docs/VERIFICATION.md](docs/VERIFICATION.md) says what was tested and what wasn't.
 
 ## More
@@ -104,6 +109,7 @@ plains. [docs/DRAWING.md](docs/DRAWING.md) has the whole list, and
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Building, testing, and what makes a good change |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the source is laid out, and the way from a step to a picture |
 | [docs/DRAWING.md](docs/DRAWING.md) | What is drawn, and how it differs from the game |
+| [docs/LIVE.md](docs/LIVE.md) | The live view: what goes to the browser, and who may ask |
 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Times, beside other programs |
 | [docs/VERIFICATION.md](docs/VERIFICATION.md) | What was tested, and what wasn't |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | The goal, decisions, and what comes next |

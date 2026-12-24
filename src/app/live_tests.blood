@@ -1,0 +1,50 @@
+/// What the live view reads from the net, and what it sends. That it does so over real sockets is tried by hand; see
+/// docs/VERIFICATION.md.
+namespace clot.live
+
+priv fn request(text: str) -> Option<Request> fails { clot.Bad } { read(std.bytes.of_str(text.replace("\n", "\r\n")))? }
+
+test "a request is read once all of it is there" {
+    let half = "POST /point HTTP/1.1\nHost: 127.0.0.1:2568\nContent-Type: application/json\nContent-Length: 2\n\n"
+    assert request("GET / HTTP/1.1\nHost: a")? is .None && request(half)? is .None
+    let .Some(r) = request("${half}{}GET / HTTP/1.1")? else { fail clot.Bad { why: "no request" } }
+    assert r.method == "POST" && r.path == "/point" && r.body == "{}" && r.kind == "application/json"
+    // What comes behind it belongs to the next one.
+    assert r.len == half.replace("\n", "\r\n").len() + 2
+    for wrong in ["nonsense\n\n", "GET / HTTP/1.1\nContent-Length: 99999999999\n\n", "GET / HTTP/1.1\nTransfer-Encoding: chunked\n\n"] {
+        let refused = false
+        let _ = request(wrong) catch { clot.Bad => {
+            refused = true
+            .None
+        } }
+        assert refused
+    }
+}
+
+test "only the own page may ask" {
+    for (host, origin, ok) in [("127.0.0.1:2568", "", true), ("localhost:2568", "http://localhost:2568", true), ("evil.example", "", false), ("127.0.0.1:2568", "http://evil.example", false), ("127.0.0.1:2569", "", false), ("", "", false)] {
+        let .Some(r) = request("GET / HTTP/1.1\nHost: $host\n${if origin.len() > 0 { "Origin: $origin\n" } else { "" }}\n")? else { fail clot.Bad { why: "no request" } }
+        assert own(r, 2568) == ok
+    }
+}
+
+test "numbers of another server count for nothing" {
+    let a = asked("/scene?run=x&since=7&change=5&time=night&cut=-3", "x")
+    assert a.since == 7 && a.change == 5 && a.time == "night" && a.cut == .Some(-3)
+    let b = asked("/scene?run=y&since=7&change=5", "x")
+    assert b.since == 0 && b.change == 0 && b.time == "day" && b.cut is .None
+}
+
+test "a place to point at has three numbers at each end" {
+    assert pointed("{}")? is .None
+    let .Some(a) = pointed("{\"low\":[-3,1,3],\"high\":[4,3,3]}")? else { fail clot.Bad { why: "no area" } }
+    assert a.text() == "-3..4,1..3,3"
+    for wrong in ["{\"low\":[1,2],\"high\":[1,2]}", "{\"low\":[5,0,0],\"high\":[1,0,0]}", "{\"low\":[1,2,3]}", "no"] {
+        let refused = false
+        let _ = pointed(wrong) catch { _ => {
+            refused = true
+            .None
+        } }
+        assert refused
+    }
+}

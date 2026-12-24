@@ -38,7 +38,39 @@ pub struct Studio {
     pub fast: bool
     /// The options of the last picture, for the next one.
     pub last: Vec<str>
+    page: Page
+    /// Where the live view is, and whether a page is open there.
+    pub link: str
+    pub seen: bool
 }
+
+/// What the live view has of the build.
+struct Page {
+    held: clot.draw.Held
+    /// The change that `held` shows.
+    shown: str
+    /// The answers that went out: the number of the drawing, its change, how many textures and parts there were, time and cut.
+    sent: Vec<(u64, u64, u64, u64, str)>
+    /// The last changes, as they were asked for.
+    log: Vec<(u64, str)>
+    /// What the player points at, and whether the agent was told.
+    point: Option<clot.area.Area>
+    told: bool
+}
+
+/// How many answers and changes a live view remembers.
+const REMEMBERED: u64 = 200
+
+/// What a page asks: the last answer that it has, if any, and what it wants to see.
+@derive(Eq)
+pub struct Ask {
+    pub since: u64
+    pub change: u64
+    pub time: str
+    pub cut: Option<i64>
+}
+
+priv fn Ask.look(a: Ask) -> str { "${a.time} ${if a.cut is .Some(y) { "$y" } else { "" }}" }
 
 priv fn bad(why: str) -> clot.Bad { clot.Bad { why: why.clone() } }
 
@@ -51,7 +83,7 @@ pub fn new(move jar: clot.jar.Jar) -> Studio fails { clot.assets.Error } {
     let l = clot.bake.Library.new(move jar)
     let c = clot.catalog.new(l)
     let s = clot.scene.empty(mut l)?
-    Studio { lib: move l, catalog: move c, ground: clot.join.ground(), font: move font, scene: move s, held: clot.draw.nothing_held(), build: clot.build.new([1, 1, 1]), file: "", past: [], future: [], change: 1, at: 1, shown: "", saved: 1, live: "", waiting: false, version, card: clot.gpu.none(), fast: false, last: [] }
+    Studio { lib: move l, catalog: move c, ground: clot.join.ground(), font: move font, scene: move s, held: clot.draw.nothing_held(), build: clot.build.new([1, 1, 1]), file: "", past: [], future: [], change: 1, at: 1, shown: "", saved: 1, live: "", waiting: false, version, card: clot.gpu.none(), fast: false, last: [], page: Page { held: clot.draw.nothing_held(), shown: "", sent: [], log: [], point: .None, told: true }, link: "", seen: false }
 }
 
 /// Takes another build in place of the one that is open.
@@ -64,6 +96,13 @@ priv fn Studio.take(mut s: Studio, move b: clot.build.Build, file: str) {
     s.at = s.change
     s.saved = s.at
     s.last.clear()
+    s.note(if file.len() > 0 { "opened $file" } else { "new" })
+}
+
+/// Remembers for the live view what changed the build.
+priv fn Studio.note(mut s: Studio, text: str) {
+    s.page.log.push((s.change, text.clone()))
+    if s.page.log.len() > REMEMBERED { let _ = try s.page.log.remove(0) }
 }
 
 /// Begins an empty build.
@@ -130,9 +169,12 @@ priv fn same_data(a: clot.build.Build, b: clot.build.Build) -> bool {
 pub fn Studio.edit(mut s: Studio, text: str) -> str fails { clot.Bad } {
     let line = text.trim().clone()
     for word in ["undo", "redo"] {
-        if line == word { return s.step(1, word == "undo")? }
-        if line.starts_with("$word ") { return s.step(std.num.parse_u64(line[5..].trim()) ?? 1, word == "undo")? }
+        if line != word && !line.starts_with("$word ") { continue }
+        let said = s.step(if line == word { 1 } else { std.num.parse_u64(line[5..].trim()) ?? 1 }, word == "undo")?
+        s.note(line)
+        return said
     }
+    let before = s.change
     let (b, done) = clot.edit.apply(s.build, mut s.ground, mut s.catalog, mut s.lib, text)?
     let out = ""
     if done.area is .Some(a) {
@@ -150,6 +192,7 @@ pub fn Studio.edit(mut s: Studio, text: str) -> str fails { clot.Bad } {
         out.push(if done.notes.len() > 0 { "nothing changed\n" } else { "nothing changed: all was so already\n" })
     }
     for n in done.notes { out.push("$n\n") }
+    if s.change != before { s.note(line) }
     out
 }
 
@@ -295,6 +338,68 @@ pub fn Studio.bytes(s: Studio, now: i64) -> Vec<u8> fails { clot.Bad } {
     if b.about.version == 0 { b.fit(e.0, e.1) }
     if b.name == "build" && s.file.len() > 0 { b.name = clot.build.stem(s.file) }
     clot.write.file(b, s.version, now)
+}
+
+/// Whether a page has all that it asks for.
+pub fn Studio.has_news(s: Studio, a: Ask) -> bool {
+    if a.since == 0 && a.change == 0 || a.change != s.change { return true }
+    for e in s.page.sent { if e.0 == a.since && e.1 == a.change { return e.4 != a.look() } }
+    // The build may be empty: then there is no drawing with a number.
+    a.since != 0
+}
+
+/// What a page needs to show the build as it is now. `run` names this server.
+pub fn Studio.news(mut s: Studio, run: str, a: Ask) -> Vec<Vec<u8>> needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+    let steps = clot.steps.Steps.new()
+    let edits: Vec<(u64, str)> = []
+    for e in s.page.log { if e.0 > a.change { edits.push((e.0, e.1.clone())) } }
+    let time = if clot.hour.named(a.time) is .Some(_) { a.time.clone() } else { "flat" }
+    let o = clot.options.Options { jar: "", file: "", out: "", w: 1, h: 1, cut: a.cut, time: .Some(time.clone()), flat: time == "flat" }
+    let n = clot.wire.News { run: run.clone(), number: 0, change: s.change, name: if s.file.len() > 0 { clot.build.stem(s.file) } else { "build" }, base: [0, 0, 0], size: [0, 0, 0], blocks: 0, edits: move edits, touched: .None, time, cut: a.cut, point: s.page.point, since: 0, textures: 0 }
+    if s.build.extent() is .None { return clot.wire.scene(n, clot.scene.nothing_drawn(), [], clot.draw.hour_of(o)) }
+    let base = s.show(.None, false, mut steps)?
+    o.origin = .Some(base)
+    if s.page.shown != s.shown { s.page.held.key = "" }
+    // The next picture for the agent has a cut of its own.
+    let cut = s.scene.cut
+    let before = s.page.held.number
+    s.page.held.ready(o, mut s.lib, mut s.scene, true, mut steps) catch { e => {
+        s.scene.cut = cut
+        fail e
+    } }
+    s.scene.cut = cut
+    s.page.shown = s.shown.clone()
+    let number = s.page.held.number
+    let parts = s.page.held.drawing.stamps.len()
+    for e in s.page.sent {
+        if e.0 == a.since && e.3 == parts {
+            n.since = a.since
+            n.textures = e.2
+        }
+    }
+    // Only the last change has a box that is known.
+    if n.since > 0 && n.since == before && number > before { n.touched = s.page.held.touched }
+    if n.touched is .Some(b) { if b.0 == b.1 { n.touched = .None } }
+    n.number = number
+    n.base = base
+    n.size = s.build.size
+    for i in 2..s.scene.counts.len() { n.blocks += s.scene.counts[i] }
+    s.page.sent.push((number, s.change, s.lib.textures.len(), parts, a.look()))
+    if s.page.sent.len() > REMEMBERED { let _ = try s.page.sent.remove(0) }
+    clot.wire.scene(n, s.page.held.drawing, s.lib.textures, clot.draw.hour_of(o))
+}
+
+/// The player points at some blocks, or at none any more.
+pub fn Studio.point(mut s: Studio, at: Option<clot.area.Area>) {
+    s.page.point = at
+    s.page.told = at.is_none()
+}
+
+/// What the player points at, if the agent doesn't know yet.
+pub fn Studio.pointed(mut s: Studio) -> str {
+    if s.page.told { return "" }
+    s.page.told = true
+    if s.page.point is .Some(a) { "the player points at ${a.text()}\n" } else { "" }
 }
 
 pub fn Studio.blocks(mut s: Studio, question: str) -> str { s.catalog.search(mut s.lib, question) }

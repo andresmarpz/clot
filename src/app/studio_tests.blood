@@ -316,6 +316,62 @@ test "after edits the shadows are still those of a build drawn from nothing" {
     }
 }
 
+/// The head of what a page is sent.
+priv fn head_of(news: Vec<Vec<u8>>) -> str {
+    let n = news[0][4].to_u64() + news[0][5].to_u64() * 256
+    std.text.from_utf8_lossy(news[0][8..8 + n])
+}
+
+test "a page gets all at first, and then only what changed" {
+    provide { std.tasks.PoolTasks } {
+        let s = studio()?
+        let none = Ask { since: 0, change: 0, time: "day", cut: .None }
+        assert head_of(s.news("r", none)?).contains("\"empty\":true")
+        s.edit("fill 0..40,0,0..40 stone\nfill 40,1..5,40 stone")?
+        let all = s.news("r", none)?
+        let head = head_of(all)
+        assert head.contains("\"all\":true") && head.contains("fill 0..40,0,0..40 stone") && head.contains("\"blocks\":1686")
+        let have = Ask { since: s.page.held.number, change: s.change, time: "day", cut: .None }
+        assert !s.has_news(have)
+        // Another time or cut is news without a change.
+        assert s.has_news(Ask { time: "night", ..have.clone() }) && s.has_news(Ask { cut: .Some(0), ..have.clone() })
+        s.edit("fill 3,1,3 oak_planks")?
+        s.edit("fill 3,1,3 air\nfill 5,0,5 air")?
+        assert s.has_news(have)
+        let news = s.news("r", have)?
+        let sum: u64 = 0
+        for p in news { sum += p.len() }
+        let whole: u64 = 0
+        for p in all { whole += p.len() }
+        let said = head_of(news)
+        assert said.contains("\"all\":false") && sum < whole / 2
+        assert said.contains("fill 3,1,3 oak_planks") && !said.contains("fill 0..40")
+        // The faces are those of a build that was never shown before.
+        let t = studio()?
+        t.build = s.build.clone()
+        t.change = 2
+        let fresh = t.news("r", none)?
+        let mine = s.news("r", none)?
+        assert mine.len() == fresh.len()
+        for i in 1..mine.len() { assert mine[i] == fresh[i] }
+        // The agent's own pictures have another cut and part, and the page doesn't notice.
+        let now = Ask { since: s.page.held.number, change: s.change, time: "day", cut: .None }
+        let steps = clot.steps.Steps.new()
+        provide { clot.gpu.Nowhere } { let _ = s.look(["--only", "0..2,0,0..2", "--cut", "0", "--size", "32x32"], mut steps)? }
+        assert !s.has_news(now)
+        // A page that comes from nowhere, or from too long ago, gets all.
+        assert s.has_news(Ask { since: 999, ..now.clone() }) && head_of(s.news("r", Ask { since: 999, ..now })?).contains("\"all\":true")
+    }
+}
+
+test "what the player points at is told once" {
+    let s = studio()?
+    s.point(.Some(clot.area.Area { low: [1, 0, 2], high: [3, 0, 2] }))
+    assert s.pointed() == "the player points at 1..3,0,2\n" && s.pointed() == ""
+    s.point(.None)
+    assert s.pointed() == ""
+}
+
 test "the server answers calls, tells what went wrong, and is silent for notifications" {
     let empty = std.sys.EnvMap.empty()
     provide { clot.gpu.Nowhere, std.tasks.PoolTasks, std.sys.MemFs, std.sys.Env.Fixed(move empty), std.sys.Clock.Live } {

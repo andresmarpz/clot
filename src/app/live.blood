@@ -1,0 +1,342 @@
+/// The server of the live view: a page for the player's browser, and what changed for that page. docs/LIVE.md has the whole
+/// of it. One task has all connections and never waits for one of them; it works something out only when a page asks.
+namespace clot.live
+
+/// Where it listens if nobody else does: CLOT on the keys of a telephone. The same place each time means that a page that is
+/// still open finds the next server.
+const PORT: u16 = 2568
+const TRIES: u16 = 10
+/// How long a page waits for news before it asks again, in nanoseconds.
+const PATIENCE: u64 = 20_000_000_000
+/// The longest request, and how many connections there may be.
+const LONGEST: u64 = 16_384
+const MOST: u64 = 64
+const LISTENER: u64 = 0
+const WAKER: u64 = 1
+
+/// Nothing from elsewhere may run in the page or be asked by it.
+const RULES: str = "default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'"
+
+/// What the server and whoever changes the build share.
+pub struct Desk {
+    pub studio: clot.studio.Studio
+    /// How many pages wait for news, and whether all is over.
+    pub guests: u64
+    pub over: bool
+}
+
+/// What is open before anybody comes. The socket is kept by its number.
+pub struct Door {
+    listener: i32
+    poller: std.sys.Poller
+    pub port: u16
+}
+
+struct Guest {
+    /// Its number for the poller, and its socket.
+    id: u64
+    socket: i32
+    heard: std.bytes.Bytes
+    /// What is still to be sent, in pieces, and how far that is.
+    out: Vec<std.bytes.Bytes>
+    sent: u64
+    /// What it waits for, and when at the latest it gets an answer.
+    asks: Option<clot.studio.Ask>
+    until: u64
+    gone: bool
+}
+
+/// A request: how, where, and what it brings.
+struct Request {
+    method: str
+    path: str
+    host: str
+    origin: str
+    kind: str
+    body: str
+    /// Bytes of all of it.
+    len: u64
+}
+
+/// Opens a free port on this computer. The waker tells the server that there is news.
+pub fn open() -> (Door, std.sys.Waker) needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let poller = std.sys.Poll.open()?
+    let listener = -1
+    for i in 0u16..TRIES + 1 {
+        // The last try takes any port.
+        let address = std.sys.SocketAddr.localhost(if i < TRIES { PORT + i } else { 0 })
+        listener = std.os.into_raw(move std.sys.Net.listen(address, std.sys.ListenOptions {}) catch { e => {
+            if i < TRIES { continue }
+            fail e
+        } })
+        break
+    }
+    let fd = std.os.from_raw(listener)
+    let port: Option<u16> = try std.sys.Net.local_port(fd)
+    let _ = try std.sys.Net.set_nonblocking(fd, true)
+    let _ = std.os.into_raw(move fd)
+    std.sys.Poll.register(mut poller, listener, std.sys.Token { raw: LISTENER }, std.sys.Interest.of(.Readable))?
+    let waker = poller.waker(std.sys.Token { raw: WAKER })?
+    (Door { listener, poller: move poller, port: port ?? 0 }, move waker)
+}
+
+/// Reads a request if all of it is there. None if more has to come.
+pub fn read(b: [u8]) -> Option<Request> fails { clot.Bad } {
+    let end: u64 = 0
+    while end + 4 <= b.len() && !(b[end] == 13 && b[end + 1] == 10 && b[end + 2] == 13 && b[end + 3] == 10) { end += 1 }
+    if end + 4 > b.len() { return .None }
+    let lines = std.text.from_utf8_lossy(b[0..end]).split("\r\n")
+    let first = lines[0].split(" ")
+    if first.len() != 3 { fail clot.Bad { why: "no request" } }
+    let r = Request { method: first[0].clone(), path: first[1].clone(), host: "", origin: "", kind: "", body: "", len: end + 4 }
+    let length: u64 = 0
+    for line in lines.slice(1, lines.len()) {
+        let found: Option<u64> = try line.find(":")
+        let .Some(at) = found else { continue }
+        let value = line[at + 1..].trim().clone()
+        match std.text.ascii_lower_str(line[..at].clone()) {
+            "host" => { r.host = value }
+            "origin" => { r.origin = value }
+            "content-type" => { r.kind = value }
+            "content-length" => { length = std.num.parse_u64(value) ?? LONGEST + 1 }
+            "transfer-encoding" => fail clot.Bad { why: "a body in chunks" }
+            _ => {}
+        }
+    }
+    if length > LONGEST { fail clot.Bad { why: "too long" } }
+    if b.len() < r.len + length { return .None }
+    r.body = std.text.from_utf8_lossy(b[r.len..r.len + length])
+    r.len += length
+    .Some(r)
+}
+
+/// Whether a request comes from this computer's own page. A page from elsewhere may send its name to 127.0.0.1, but then it
+/// is that name which stands in `Host`.
+pub fn own(r: Request, port: u16) -> bool {
+    let here = ["127.0.0.1:$port", "localhost:$port"]
+    let ok = false
+    for h in here { ok = ok || r.host == h && (r.origin == "" || r.origin == "http://$h") }
+    ok
+}
+
+/// What a page asks for behind the ? of its address.
+pub fn asked(path: str, run: str) -> clot.studio.Ask {
+    let a = clot.studio.Ask { since: 0, change: 0, time: "day", cut: .None }
+    let same = false
+    let found: Option<u64> = try path.find("?")
+    let .Some(at) = found else { return a }
+    let rest = path[at + 1..].clone()
+    for part in rest.split("&") {
+        let split: Option<u64> = try part.find("=")
+        let .Some(mark) = split else { continue }
+        let value = part[mark + 1..].clone()
+        match part[..mark].clone() {
+            "run" => { same = value == run }
+            "since" => { a.since = std.num.parse_u64(value) ?? 0 }
+            "change" => { a.change = std.num.parse_u64(value) ?? 0 }
+            "time" => { a.time = value }
+            "cut" => { a.cut = try std.num.parse_i64(value) }
+            _ => {}
+        }
+    }
+    if a.cut is .Some(y) { if y > clot.litematic.WORLD || y < 0 - clot.litematic.WORLD { a.cut = .None } }
+    // Numbers of another server mean nothing here.
+    if !same {
+        a.since = 0
+        a.change = 0
+    }
+    a
+}
+
+/// The blocks that a page points at. None in the answer means none any more.
+pub fn pointed(body: str) -> Option<clot.area.Area> fails { std.json.Bad, clot.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(body))
+    let .Some(low) = c.opt_field("low")? else { return .None }
+    let ends: [[i64; 3]; 2] = [[0, 0, 0], [0, 0, 0]]
+    let from = [low, c.field("high")?]
+    for i in 0u64..2 {
+        let list = from[i]
+        for k in 0u64..3 {
+            let .Some(v) = list.next_elem()? else { fail clot.Bad { why: "a place has three numbers" } }
+            ends[i][k] = clot.area.number(std.text.from_utf8_lossy(v.raw()?))?
+        }
+    }
+    let a = clot.area.Area { low: ends[0], high: ends[1] }
+    for k in 0u64..3 { if a.low[k] > a.high[k] { fail clot.Bad { why: "low lies above high" } } }
+    .Some(a)
+}
+
+/// Puts an answer behind what is still to be sent.
+priv fn Guest.say(mut g: Guest, status: str, kind: str, move pieces: Vec<Vec<u8>>) {
+    let n: u64 = 0
+    for p in pieces { n += p.len() }
+    let head = "HTTP/1.1 $status\r\nContent-Type: $kind\r\nContent-Length: $n\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: $RULES\r\n\r\n"
+    g.out.push(std.bytes.Bytes.from_vec(std.bytes.of_str(head)))
+    for p in move pieces { if p.len() > 0 { g.out.push(std.bytes.Bytes.from_vec(move p)) } }
+}
+
+priv fn Guest.tell(mut g: Guest, status: str, text: str) { g.say(status, "text/plain; charset=utf-8", [std.bytes.of_str(text)]) }
+
+/// Sends as much as the socket takes now.
+priv fn Guest.send(mut g: Guest) needs { std.sys.Net } {
+    let fd = std.os.from_raw(g.socket)
+    while g.out.len() > 0 && !g.gone {
+        let n = std.sys.Net.send_from(fd, g.out[0], g.sent) catch { std.sys.IoError { kind, .. } => {
+            if kind != .WouldBlock { g.gone = true }
+            break
+        } }
+        g.sent += n
+        if g.sent >= g.out[0].len() {
+            let _ = try g.out.remove(0)
+            g.sent = 0
+        }
+    }
+    let _ = std.os.into_raw(move fd)
+}
+
+/// Takes in what came.
+priv fn Guest.hear(mut g: Guest) needs { std.sys.Net } {
+    let fd = std.os.from_raw(g.socket)
+    let n: u64 = std.sys.Net.recv_upto(fd, mut g.heard, LONGEST) catch { std.sys.IoError { kind, .. } => {
+        if kind != .WouldBlock { g.gone = true }
+        1
+    } }
+    if n == 0 { g.gone = true }
+    let _ = std.os.into_raw(move fd)
+}
+
+/// Answers all requests that are there in full. A page that asks for news waits, if there are none.
+priv fn Guest.serve(mut g: Guest, desk: std.sync.Shared<std.sync.Mutex<Desk>>, run: str, port: u16) needs { std.tasks.Tasks, std.sys.Clock } {
+    while !g.gone && g.asks.is_none() {
+        let got: Option<Request> = read(g.heard.view_of()) catch { clot.Bad => {
+            g.gone = true
+            return
+        } }
+        let .Some(r) = got else {
+            if g.heard.len() > 2 * LONGEST { g.gone = true }
+            return
+        }
+        g.heard.consume(r.len)
+        if !own(r, port) {
+            g.tell("403 Forbidden", "only for the page of this server")
+            continue
+        }
+        let place = r.path.split("?")[0].clone()
+        if r.method == "GET" && place == "/" {
+            g.say("200 OK", "text/html; charset=utf-8", [std.bytes.of_str(clot.page.PAGE)])
+        } else if r.method == "GET" && place == "/scene" {
+            g.asks = .Some(asked(r.path, run))
+            g.until = std.sys.Clock.now() + PATIENCE
+        } else if r.method == "POST" && place == "/point" {
+            if !r.kind.starts_with("application/json") {
+                g.tell("415 Unsupported Media Type", "send application/json")
+                continue
+            }
+            let ok = true
+            let at: Option<clot.area.Area> = pointed(r.body) catch { _ => {
+                ok = false
+                .None
+            } }
+            if !ok {
+                g.tell("400 Bad Request", "low and high are three whole numbers each")
+                continue
+            }
+            desk.with_mutex { mut d => d.studio.point(at) }
+            g.say("204 No Content", "text/plain", [])
+        } else {
+            g.tell("404 Not Found", "there is nothing here")
+        }
+    }
+}
+
+/// Gives a waiting page what is new, if there is something, or tells it that there is nothing.
+priv fn Guest.update(mut g: Guest, desk: std.sync.Shared<std.sync.Mutex<Desk>>, run: str) needs { std.tasks.Tasks, std.sys.Clock } {
+    let .Some(a) = g.asks.clone() else { return }
+    let why = ""
+    let news: Vec<Vec<u8>> = desk.with_mutex { mut d =>
+        if d.studio.has_news(a) {
+            d.studio.news(run, a) catch {
+                clot.Bad { why: said } => {
+                    why = said
+                    []
+                }
+                _ => {
+                    why = "the jar of the game is damaged"
+                    []
+                }
+            }
+        } else {
+            []
+        }
+    }
+    if news.len() > 0 {
+        g.asks = .None
+        g.say("200 OK", "application/octet-stream", move news)
+    } else if why.len() > 0 {
+        g.asks = .None
+        g.tell("503 Service Unavailable", why)
+    } else if std.sys.Clock.now() >= g.until {
+        g.asks = .None
+        g.say("204 No Content", "text/plain", [])
+    }
+}
+
+/// Serves until the desk says that all is over.
+pub fn run(move door: Door, desk: std.sync.Shared<std.sync.Mutex<Desk>>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let name = "${std.sys.Clock.now()}"
+    let guests: Vec<Guest> = []
+    let next = WAKER + 1
+    let events: Vec<std.sys.PollEvent> = []
+    loop {
+        // It sleeps until somebody comes, or the first of those who wait has waited long enough.
+        let now = std.sys.Clock.now()
+        let sleep: Option<u64> = .None
+        for g in guests { if g.asks.is_some() { sleep = .Some(std.num.min(sleep ?? PATIENCE, if g.until > now { g.until - now } else { 0 })) } }
+        let _ = std.sys.Poll.wait(mut door.poller, mut events, sleep)?
+        for e in events {
+            if e.token.raw == LISTENER {
+                let fd = std.os.from_raw(door.listener)
+                let came: i32 = std.os.into_raw(move std.sys.Net.accept_nonblocking(fd) catch { _ => {
+                    let _ = std.os.into_raw(move fd)
+                    continue
+                } })
+                let _ = std.os.into_raw(move fd)
+                guests.push(Guest { id: next, socket: came, heard: std.bytes.Bytes.new(), out: [], sent: 0, asks: .None, until: 0, gone: guests.len() >= MOST })
+                std.sys.Poll.register(mut door.poller, came, std.sys.Token { raw: next }, std.sys.Interest.of(.Readable)) catch { _ => { guests[guests.len() - 1].gone = true } }
+                next += 1
+                continue
+            }
+            for g in mut guests {
+                if g.id != e.token.raw { continue }
+                if e.readable || e.hangup || e.error { g.hear() }
+                if e.writable { g.send() }
+            }
+        }
+        let over = desk.with_mutex { d => d.over }
+        for g in mut guests {
+            let was = g.out.len() > 0
+            g.serve(desk, name, door.port)
+            g.update(desk, name)
+            g.serve(desk, name, door.port)
+            g.send()
+            let full = g.out.len() > 0
+            if over { g.gone = true }
+            if full != was && !g.gone {
+                let want = std.sys.Interest.of(.Readable)
+                if full { want = want.with(.Writable) }
+                std.sys.Poll.modify(mut door.poller, g.socket, std.sys.Token { raw: g.id }, want) catch { _ => { g.gone = true } }
+            }
+            if g.gone {
+                let _ = try std.sys.Poll.deregister(mut door.poller, g.socket)
+                std.sys.Net.close_quiet(move std.os.from_raw(g.socket))
+            }
+        }
+        guests.retain { g => !g.gone }
+        let waiting: u64 = 0
+        for g in guests { if g.asks.is_some() || g.out.len() > 0 { waiting += 1 } }
+        desk.with_mutex { mut d => { d.guests = waiting } }
+        if over { break }
+    }
+    std.sys.Net.close_quiet(move std.os.from_raw(door.listener))
+    std.sys.Poll.close(mut door.poller)?
+}

@@ -1,0 +1,135 @@
+/// A drawing as the bytes that the page of the live view reads. docs/LIVE.md has the format.
+namespace clot.wire
+
+/// Bytes of a quad.
+pub const QUAD: u64 = 64
+
+/// The faces of a part, with what the page has to know to read them.
+struct Part {
+    number: u64
+    solid: u64
+    clear: u64
+    corner: [i64; 3]
+    bits: [u32; 3]
+    bytes: Vec<u8>
+}
+
+@inline
+priv fn put(mut to: Vec<u8>, at: u64, v: u32) {
+    to[at] = (v & 255).to_u8()
+    to[at + 1] = (v >> 8 & 255).to_u8()
+}
+
+/// A number from 0 to 1 as a whole one up to `most`.
+@inline
+priv fn whole(v: f32, most: f32) -> u32 { (std.f32.clamp(v, 0.0, 1.0) * most + 0.5).to_u32() }
+
+priv fn part(d: clot.scene.Drawing, number: u64) -> Part {
+    let quads = d.quads[number].view_of()
+    let panes = d.panes[number].view_of()
+    let low = math.Vec3.splat(1.0e9)
+    let high = math.Vec3.splat(-1.0e9)
+    for q in quads { for k in q.corners {
+        low = low.min(k.at)
+        high = high.max(k.at)
+    } }
+    for p in panes { for k in p.quad.corners {
+        low = low.min(k.at)
+        high = high.max(k.at)
+    } }
+    let out = Part { number, solid: quads.len(), clear: panes.len(), corner: [0, 0, 0], bits: [0, 0, 0], bytes: Vec.filled((quads.len() + panes.len()) * QUAD, 0) }
+    if out.bytes.len() == 0 { return out }
+    let from: [f32; 3] = [low.x.floor(), low.y.floor(), low.z.floor()]
+    let to: [f32; 3] = [high.x, high.y, high.z]
+    let scale: [f32; 3] = [1.0, 1.0, 1.0]
+    for i in 0u64..3 {
+        // With four bits and more behind the point all that lies on the grid of a texture is exact, also between parts.
+        let bits: u32 = 10
+        while bits > 0 && (to[i] - from[i]) * (1u32 << bits).to_f32() > 65_535.0 { bits -= 1 }
+        out.corner[i] = from[i].to_i64()
+        out.bits[i] = bits
+        scale[i] = (1u32 << bits).to_f32()
+    }
+    let count = quads.len()
+    for n in 0..count + panes.len() {
+        let q = if n < count { quads[n] } else { panes[n - count].quad }
+        let at = n * QUAD
+        let more: [u32; 4] = [q.texture.to_u32(), match q.kind {
+            .Solid => 0
+            .Clear => 1
+            .Water => 2
+        }, whole(q.sun, 65_535.0), q.light]
+        for i in 0u64..4 {
+            let k = q.corners[i]
+            put(mut out.bytes, at + i * 8, ((k.at.x - from[0]) * scale[0] + 0.5).to_u32())
+            put(mut out.bytes, at + i * 8 + 2, ((k.at.y - from[1]) * scale[1] + 0.5).to_u32())
+            put(mut out.bytes, at + i * 8 + 4, ((k.at.z - from[2]) * scale[2] + 0.5).to_u32())
+            put(mut out.bytes, at + i * 8 + 6, more[i])
+            put(mut out.bytes, at + 32 + i * 4, whole(k.u, 65_535.0))
+            put(mut out.bytes, at + 34 + i * 4, whole(k.v, 65_535.0))
+            let tone = q.tones[i]
+            out.bytes[at + 48 + i * 4] = whole(tone.x, 255.0).to_u8()
+            out.bytes[at + 49 + i * 4] = whole(tone.y, 255.0).to_u8()
+            out.bytes[at + 50 + i * 4] = whole(tone.z, 255.0).to_u8()
+        }
+    }
+    out
+}
+
+priv fn triple(p: [i64; 3]) -> str { "[${p[0]},${p[1]},${p[2]}]" }
+
+priv fn vector(v: math.Vec3) -> str { "[${v.x},${v.y},${v.z}]" }
+
+/// What the page is told beside the faces.
+pub struct News {
+    pub run: str
+    pub number: u64
+    pub change: u64
+    pub name: str
+    pub base: [i64; 3]
+    pub size: [u64; 3]
+    pub blocks: u64
+    /// The changes that the page doesn't know, each with its number.
+    pub edits: Vec<(u64, str)>
+    pub touched: Option<([i64; 3], [i64; 3])>
+    pub time: str
+    pub cut: Option<i64>
+    pub point: Option<clot.area.Area>
+    /// The drawing that the page has, or 0, and how many textures.
+    pub since: u64
+    pub textures: u64
+}
+
+/// The answer in pieces that belong behind each other: only parts that are newer than what the page has.
+pub fn scene(n: News, d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, hour: clot.hour.Hour) -> Vec<Vec<u8>> needs { std.tasks.Tasks } {
+    let fresh: Vec<u64> = []
+    for i in 0..d.stamps.len() { if n.since == 0 || d.stamps[i] > n.since { fresh.push(i) } }
+    let parts = std.tasks.par_map_dynamic(fresh, 4) { i => part(d, i) }
+    let list: Vec<str> = []
+    for p in parts { list.push("[${p.number},${p.solid},${p.clear},${p.corner[0]},${p.corner[1]},${p.corner[2]},${p.bits[0]},${p.bits[1]},${p.bits[2]}]") }
+    let sizes: Vec<str> = []
+    let texels: Vec<u8> = []
+    for t in textures.slice(std.num.min(n.textures, textures.len()), textures.len()) {
+        sizes.push("[${t.w},${t.h}]")
+        for c in t.texels { for shift in [0u32, 8, 16, 24] { texels.push((c >> shift & 255).to_u8()) } }
+    }
+    let edits: Vec<str> = []
+    for e in n.edits { edits.push("{\"change\":${e.0},\"text\":${std.json.encode(e.1)}}") }
+    let (_, _, _, murk, gloom, dim) = clot.raster.Lens.of(math.Mat4.IDENTITY, !hour.flat).numbers()
+    let sky = hour.backdrop
+    let head = "{\"run\":${std.json.encode(n.run)},\"number\":${n.number},\"change\":${n.change},\"name\":${std.json.encode(n.name)},\"base\":${triple(n.base)},\"size\":[${n.size[0]},${n.size[1]},${n.size[2]}],\"blocks\":${n.blocks},\"empty\":${n.blocks == 0}"
+    let nothing = d.count() == 0
+    head.push(",\"low\":${triple(if nothing { [0, 0, 0] } else { d.low })},\"high\":${triple(if nothing { [0, 0, 0] } else { d.high })},\"edits\":[${std.text.join(edits, ",")}]")
+    head.push(",\"touched\":${if n.touched is .Some(b) { "[${triple(b.0)},${triple(b.1)}]" } else { "null" }}")
+    head.push(",\"hour\":{\"time\":\"${n.time}\",\"lit\":${!hour.flat},\"sky\":[${sky & 255},${sky >> 8 & 255},${sky >> 16 & 255}],\"sun\":${vector(hour.sun)},\"beam\":${vector(hour.beam)}}")
+    head.push(",\"water\":{\"murk\":$murk,\"gloom\":$gloom,\"dim\":$dim},\"cut\":${if n.cut is .Some(y) { "$y" } else { "null" }}")
+    head.push(",\"point\":${if n.point is .Some(a) { "{\"low\":${triple(a.low)},\"high\":${triple(a.high)}}" } else { "null" }}")
+    head.push(",\"textures\":{\"from\":${n.textures},\"sizes\":[${std.text.join(sizes, ",")}]},\"all\":${n.since == 0},\"count\":${d.stamps.len()},\"parts\":[${std.text.join(list, ",")}]}")
+    while head.len() % 4 != 0 { head.push(" ") }
+    let first: Vec<u8> = [67, 76, 79, 84]
+    for shift in [0u32, 8, 16, 24] { first.push((head.len().to_u32() >> shift & 255).to_u8()) }
+    first.append_cloned(std.bytes.of_str(head))
+    let out: Vec<Vec<u8>> = [first, texels]
+    for p in move parts { if p.bytes.len() > 0 { out.push(p.bytes) } }
+    out
+}

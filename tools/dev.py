@@ -2,7 +2,8 @@
 
     python tools/dev.py build            the program, clot or clot.exe in the folder of the project
     python tools/dev.py test [ARGS...]   the tests; ARGS go to `blood test`, such as -k "after many edits"
-    python tools/dev.py check            layers, tests and a build: what CI does
+    python tools/dev.py page             puts web/live.html into the program, by way of src/app/page.blood
+    python tools/dev.py check            layers, the page, tests and a build: what CI does
     python tools/dev.py blood ARGS...    any other command of Blood
 """
 import os
@@ -42,10 +43,28 @@ def settings():
     return blood, env
 
 
+def page():
+    """The page of the live view as Blood has to have it."""
+    text = (ROOT / "web" / "live.html").read_text(encoding="utf-8")
+    # Between these marks Blood takes a text as it is.
+    marks = "#"
+    while '"' + marks in text:
+        marks += "#"
+    note = "/// The page of the live view, made from web/live.html by `tools/dev.py page`. Change it there.\n"
+    return note + "namespace clot.page\n\npub const PAGE: str = r" + marks + '"' + text + '"' + marks + "\n"
+
+
 def main(args):
-    if not args or args[0] not in ("build", "test", "check", "blood"):
+    if not args or args[0] not in ("build", "test", "page", "check", "blood"):
         print(__doc__.strip())
         return 2
+    made = ROOT / "src" / "app" / "page.blood"
+    if args[0] == "page":
+        made.write_text(page(), encoding="utf-8", newline="\n")
+        return 0
+    if args[0] == "check" and made.read_text(encoding="utf-8") != page():
+        print("src/app/page.blood is not web/live.html any more: python tools/dev.py page")
+        return 1
     blood, env = settings()
 
     def run(*command):

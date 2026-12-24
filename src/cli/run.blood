@@ -1,7 +1,7 @@
 /// Which command is meant.
 namespace clot.cli
 
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen, std.Unsafe, clot.win.Kernel, clot.win.Call } fails { std.sys.IoError, clot.Bad } {
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen, std.Unsafe, clot.win.Kernel, clot.win.Call } fails { std.sys.IoError, clot.Bad } {
     let n = args.len()
     if n == 2 && args[0] == "info" {
         info(args[1])?
@@ -26,7 +26,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs,
     }
     // Before anything is loaded: there is nothing to do here.
     if n > 1 && args[0] == "view" && !std.os.windows() { fail clot.Bad { why: clot.launch.NOT_HERE.clone() } }
-    let live = n > 0 && args[0] == "mcp" || n > 1 && (args[0] is "blocks" | "view") || n > 2 && (args[0] is "edit" | "ask" | "look")
+    let live = n > 0 && args[0] == "mcp" || n > 1 && (args[0] is "blocks" | "view" | "live") || n > 2 && (args[0] is "edit" | "ask" | "look")
     if live || (n == 3 || n == 4) && args[0] == "asset" || n == 3 && args[0] == "states" || n > 0 && args[0] == "draw" {
         try {
             if live { studio(args)? } else if args[0] == "draw" { draw(args)? } else if args[0] == "states" { states(args)? } else { asset(args)? }

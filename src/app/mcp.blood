@@ -8,7 +8,7 @@ const LONGEST: u64 = 67_108_864
 /// Large enough to judge a building, and some 500 tokens.
 const SIZE: str = "768x512"
 
-const TELL: str = "Builds and shows Minecraft schematics (.litematic) with the player's own game files. Work in this order: open, then edit with view to see each change, then save. Prefer ask (text, exact, cheap) over look (a picture). Many steps in one edit are faster than many edits. A wrong step changes nothing and says why; {\"steps\":\"undo\"} takes the last change back."
+const TELL: str = "Builds and shows Minecraft schematics (.litematic) with the player's own game files. Work in this order: open, then edit with view to see each change, then save. Prefer ask (text, exact, cheap) over look (a picture). Many steps in one edit are faster than many edits. A wrong step changes nothing and says why; {\"steps\":\"undo\"} takes the last change back. If open gives a link to the live view, show it to the player once: in a browser pane if you have one, else as a link. There they see each edit by themselves, so look only for your own eyes."
 
 /// The fields that a picture takes, in the schemas of two tools.
 const PICTURE: str = """
@@ -109,6 +109,8 @@ priv fn opened(mut s: clot.studio.Studio, c: std.json.Cursor) -> Answer needs { 
 
 priv fn call(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> Answer needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error, std.json.Bad, std.sys.IoError } {
     if name == "open" {
+        // A page that is open already shows the new build by itself.
+        let link = if s.link.len() > 0 && !s.seen { "\nlive view for the player: ${s.link}" } else { "" }
         let window = (word(c, "window")? ?? "") == "true"
         // Before the file is opened, so that nothing has happened when this is refused.
         if window && !std.os.windows() { fail bad("${clot.launch.NOT_HERE}; open without window") }
@@ -119,7 +121,7 @@ priv fn call(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> Answer
             // An empty build has no file yet; its window comes with the first blocks.
             if s.build.extent() is .Some(_) { clot.gpu.Screen.window(s.live)? } else { s.waiting = true }
         }
-        return said
+        return only("${said.text.trim_end()}$link")
     }
     if name == "edit" {
         let said = s.edit(c.field("steps")?.as_str()?)?
@@ -188,6 +190,7 @@ priv fn called(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> str 
             only("$path: $kind")
         }
     }
+    a.text.push("\n${s.pointed()}")
     let out = "{\"content\":["
     if a.picture.len() > 0 {
         out.push("{\"type\":\"image\",\"data\":\"")
@@ -231,17 +234,22 @@ pub fn reply(mut s: clot.studio.Studio, line: [u8]) -> Option<str> needs { std.s
     .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}")
 }
 
-/// Answers messages until the input ends.
-pub fn serve(mut s: clot.studio.Studio) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, std.io.TooLong } {
+/// Answers messages until the input ends, and wakes the live view after each.
+pub fn serve(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Option<std.sys.Waker>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, std.io.TooLong } {
     let first = true
     let lines = std.io.StdinLineReader.new(std.io.Options.bounded(LONGEST))
     while lines.next_line_bytes()? is .Some(line) {
         if line.len() == 0 { continue }
-        if reply(mut s, line) is .Some(out) { std.sys.Stdio.write_out("$out\n")? }
+        let answer = desk.with_mutex { mut d =>
+            d.studio.seen = d.guests > 0
+            reply(mut d.studio, line)
+        }
+        if answer is .Some(out) { std.sys.Stdio.write_out("$out\n")? }
+        if waker is .Some(w) { w.wake() }
         // The card takes a while to wake up. That is done while the agent still thinks about its first step.
         if first {
             first = false
-            s.hurry()
+            desk.with_mutex { mut d => d.studio.hurry() }
         }
     }
 }

@@ -303,20 +303,22 @@ pub struct Held {
     /// What it was made for. Empty if nothing is held.
     pub key: str
     /// Counts the drawings.
-    number: u64
+    pub number: u64
     pub drawing: clot.scene.Drawing
     /// The light that the drawing was made with, and its cut and time. Empty if there is none to go on from.
     light: clot.light.Field
     made: str
     sun: clot.raster.Sun
     dark: Vec<[i64; 3]>
+    /// The box around the blocks that changed since the drawing before, up to and without its second corner, if that is known.
+    pub touched: Option<([i64; 3], [i64; 3])>
 }
 
 pub fn nothing_held() -> Held {
-    Held { key: "", number: 0, drawing: clot.scene.nothing_drawn(), light: clot.light.none(), made: "", sun: clot.raster.no_sun(), dark: [] }
+    Held { key: "", number: 0, drawing: clot.scene.nothing_drawn(), light: clot.light.none(), made: "", sun: clot.raster.no_sun(), dark: [], touched: .None }
 }
 
-priv fn hour_of(o: clot.options.Options) -> clot.hour.Hour { if o.flat { clot.hour.flat() } else { clot.hour.named(o.time ?? "day") ?? clot.hour.flat() } }
+pub fn hour_of(o: clot.options.Options) -> clot.hour.Hour { if o.flat { clot.hour.flat() } else { clot.hour.named(o.time ?? "day") ?? clot.hour.flat() } }
 
 /// Makes what the options need, unless it is held already. Whoever changes the scene has to empty the key.
 pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library, mut s: clot.scene.Scene, card: bool, mut steps: clot.steps.Steps) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
@@ -359,6 +361,7 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
     }
     steps.done("light")
     h.number += 1
+    h.touched = near
     // The entities are the last part. If another one came, or went, the sun looks at all again.
     let beings: Vec<clot.quad.Quad> = if h.drawing.quads.len() > 0 { h.drawing.quads[h.drawing.quads.len() - 1].clone() } else { [] }
     s.draw_over(mut l, light, hour, mut h.drawing, changed, h.number)?

@@ -1,6 +1,6 @@
 # Architecture
 
-One program: a command line, a server for agents and a window, all over the same open build.
+One program: a command line, a server for agents, a live view in the browser and a window, all over the same open build.
 
     .litematic ──> schematic ──> world ──> render ──> PNG or window
                       ^            ^          ^
@@ -23,7 +23,7 @@ those below. `tools/check_layers.py` checks that, in CI too; with `--graph` it p
 | `editor` | Changing and asking | `edit`, the steps; `join`, fences, stairs, doors; `turn`; `ask`, answers as text |
 | `world` | A build in its light | `scene`, all faces that can be seen; `light`; `hour`, colours of the time of day |
 | `render` | From a scene to a picture | `options`; `draw`; `gpu`, the renderer on the card; `grid`, `label`; `steps`, how long each took |
-| `app` | What stays open | `studio`, the build with all that is kept; `mcp`, the server; `window` |
+| `app` | What stays open | `studio`, the build with all that is kept; `mcp`, the server; `live`, the page for the player, with `wire`, its format, and `page`, made from `web/live.html`; `window` |
 | `cli` | The commands | `run`, `commands`, `inspect`, `usage`; `sample` and `bench`, builds to look at and to measure with |
 
 Beside them are `main.blood`, the entry, and `error.blood`, what went wrong in words, which everyone may use.
@@ -38,6 +38,7 @@ without a change in those that use it.
 | Add a step for `edit` | `editor/edit.blood`: `HELP` and `Work.step` |
 | Add a question for `ask` | `editor/ask.blood` |
 | Add a tool of the server | `app/mcp.blood` |
+| Change the page of the live view | `web/live.html`, then `python tools/dev.py page`; what it is sent: [LIVE.md](LIVE.md) |
 | Add an option of pictures | `render/options.blood`, then `render/draw.blood` |
 | Draw a block that is a box with a cross | `models/shapes.blood` |
 | Draw an entity | `models/beings.blood` |
