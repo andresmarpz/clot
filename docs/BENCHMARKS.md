@@ -69,16 +69,18 @@ All 75 pictures were the same, pixel for pixel, as those of a new process for ea
 - To Clot: it fills more of the frame, so it draws more pixels, and its open process sends pictures as text through a
   pipe while the others write files.
 
-## What faster edits brought
+## From one version to the next
 
-An edit renews light and faces only where the change can reach. On a Core i5-9600K with a GeForce RTX 2070 SUPER, the
-picture after an edit, without the edit itself, in milliseconds, the medians of two series of 10 each:
+An edit of the open build and its picture on the same Mac, in milliseconds. `c067d9c` comes after 0.1.0 and is in no release
+yet. It was measured in a run of its own, the oldest version directly after it, 0.1.0 some time before:
 
-| Build | Before | Now |
-|---|---|---|
-| House | 8.1 and 8.3 | 7.1 and 7.1 |
-| village-128 | 79 and 78 | 24 and 28 |
-| city-200 | 411 and 317 | 48 and 50 |
+| Build | 768 x 512: `a4559e5` | 0.1.0 | `c067d9c` | 1600 x 900: `a4559e5` | `c067d9c` |
+|---|---|---|---|---|---|
+| house-20 | 6 | 5 | **4** | 11 | **9** |
+| hills-64 | 11 | 6 | **5** | 17 | **10** |
+| village-128 | 24 | 14 | **10** | 33 | **17** |
+| city-200 | 73 | 30 | **20** | 88 | **28** |
 
-The edit itself takes 5, 10 and 19 ms more. On the Mac, where the processor draws, an edit of the city with its picture
-went from 103 to 71 ms, with the same pictures.
+Since `a4559e5` only what is near an edit gets new shadows, and hidden faces are skipped early; since 0.1.0 an edit changes
+the build where it is instead of a copy. In the run of `c067d9c` Blockscope took 45 ms for the city at 768 x 512. After three
+edits, and after 12 harder ones with lamps, holes and roofs, the picture was that of a fresh process, pixel for pixel.
