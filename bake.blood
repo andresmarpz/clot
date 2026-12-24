@@ -523,6 +523,12 @@ priv fn empty(move id: str, move known: Known) -> Shape {
 /// How a block state looks, whatever stands around it, and what it does to light.
 pub fn shape(mut l: Library, text: str) -> Shape fails { clot.assets.Error } { shape_with(mut l, text, "")? }
 
+/// The same where a damaged file of the jar is no reason to stop.
+pub fn maybe(mut l: Library, text: str) -> Option<Shape> {
+    let s: Option<Shape> = try shape(mut l, text)
+    s
+}
+
 /// The same for one with data of its own, such as the patterns of a banner, as `clot.shapes.detail` writes them.
 pub fn shape_with(mut l: Library, text: str, detail: str) -> Shape fails { clot.assets.Error } {
     let out = looks(mut l, text, detail)?

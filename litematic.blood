@@ -23,8 +23,23 @@ pub enum Error {
 /// A whole file.
 pub struct Schematic {
     pub regions: Vec<Region>
-    /// Where the position 0,0,0 of the file was in the world, if the file says so.
+    /// Where the position 0,0,0 of the file was in the world, if the file says so. Without a dimension it is no world, but
+    /// the place that `clot` counts from, for a build that grew to the west or north.
     pub origin: Option<[i64; 3]>
+    /// The dimension of the origin. Empty if it isn't one of the world.
+    pub dimension: str
+    pub about: About
+}
+
+/// What a file says about itself, for people.
+pub struct About {
+    pub name: str = ""
+    pub author: str = ""
+    pub words: str = ""
+    /// The version of the game whose blocks these are; 0 if it isn't told.
+    pub version: i64 = 0
+    /// When it was made, in milliseconds since 1970.
+    pub made: i64 = 0
 }
 
 /// One region. Its blocks run along x, then z, then y; each cell is an index into `palette`.
@@ -43,14 +58,18 @@ pub struct Entity {
     /// Where its feet are, or the middle of what hangs on a wall: in blocks and parts of them, as `Region.at` counts.
     pub at: [f64; 3]
     pub data: clot.nbt.Tag
+    /// The same as the file has it, to write it again.
+    pub raw: Vec<u8>
 }
 
-/// A block with data of its own that changes its looks.
+/// A block with data of its own.
 pub struct Tile {
     /// Its number among the cells.
     pub cell: u64
-    /// As `clot.shapes.detail` writes it.
+    /// What the data changes in its looks, as `clot.shapes.detail` writes it. Mostly nothing.
     pub detail: str
+    /// The data as the file has it, to write it again.
+    pub raw: Vec<u8>
 }
 
 /// How many bits a state takes with a palette of `n`: at least 2, as Litematica writes it.
@@ -125,9 +144,16 @@ priv fn whole(t: clot.nbt.Tag, name: str) -> i64 {
     std.i64.MIN
 }
 
-/// The blocks with data that matters here. Their places count from the lowest corner of the region, also if its size is
+priv fn words(t: clot.nbt.Tag, name: str) -> str {
+    if t.get(name) is .Some(v) {
+        if v is .Text(s) { return s.clone() }
+    }
+    ""
+}
+
+/// The blocks with data. Their places count from the lowest corner of the region, also if its size is
 /// negative. What is damaged is left out: the block itself is there without it.
-priv fn read_tiles(t: clot.nbt.Tag, size: [u64; 3]) -> Vec<Tile> {
+priv fn read_tiles(t: clot.nbt.Tag, size: [u64; 3], raw: Vec<Vec<u8>>) -> Vec<Tile> {
     let out: Vec<Tile> = []
     let .Some(list) = t.get("TileEntities") else { return out }
     if list is .List(items) {
@@ -136,8 +162,8 @@ priv fn read_tiles(t: clot.nbt.Tag, size: [u64; 3]) -> Vec<Tile> {
             let inside = true
             for k in 0u64..3 { inside = inside && at[k] >= 0 && at[k] < size[k].to_i64() }
             if !inside { continue }
-            let detail = clot.shapes.detail(items[i])
-            if detail.len() > 0 { out.push(Tile { cell: (at[1].to_u64() * size[2] + at[2].to_u64()) * size[0] + at[0].to_u64(), detail: move detail }) }
+            if i >= raw.len() { break }
+            out.push(Tile { cell: (at[1].to_u64() * size[2] + at[2].to_u64()) * size[0] + at[0].to_u64(), detail: clot.shapes.detail(items[i]), raw: raw[i].clone() })
         }
     }
     out
@@ -145,7 +171,7 @@ priv fn read_tiles(t: clot.nbt.Tag, size: [u64; 3]) -> Vec<Tile> {
 
 /// The entities with a place and a name. Their places count from the position of the region, not from its lowest corner,
 /// which is another one if its size is negative.
-priv fn read_entities(t: clot.nbt.Tag) -> Vec<Entity> fails { Error } {
+priv fn read_entities(t: clot.nbt.Tag, raw: Vec<Vec<u8>>) -> Vec<Entity> fails { Error } {
     let out: Vec<Entity> = []
     let .Some(list) = t.get("Entities") else { return out }
     let from: [i64; 3] = [number(t, "Position", "x")?, number(t, "Position", "y")?, number(t, "Position", "z")?]
@@ -167,13 +193,13 @@ priv fn read_entities(t: clot.nbt.Tag) -> Vec<Entity> fails { Error } {
                     }
                 }
             }
-            if good { out.push(Entity { at, data: items[i].clone() }) }
+            if good && i < raw.len() { out.push(Entity { at, data: items[i].clone(), raw: raw[i].clone() }) }
         }
     }
     out
 }
 
-priv fn read_region(name: str, t: clot.nbt.Tag) -> Region fails { Error } {
+priv fn read_region(name: str, t: clot.nbt.Tag, data: [u8]) -> Region fails { Error } {
     let (x, left) = span(t, "x")?
     let (y, low) = span(t, "y")?
     let (z, north) = span(t, "z")?
@@ -195,13 +221,20 @@ priv fn read_region(name: str, t: clot.nbt.Tag) -> Region fails { Error } {
     for c in cells {
         if c.to_u64() >= palette.len() { fail .BadState }
     }
-    Region { name: name.clone(), size: [x, y, z], at: [left, low, north], palette: move palette, cells: move cells, tiles: read_tiles(t, [x, y, z]), entities: read_entities(t)? }
+    let tiles: Vec<Vec<u8>> = []
+    let entities: Vec<Vec<u8>> = []
+    let from = clot.nbt.within(data, ["Regions", name.clone()]) catch { _ => fail Error.Nbt }
+    if from is .Some(at) {
+        tiles = clot.nbt.pieces(data, at, "TileEntities") catch { _ => fail Error.Nbt }
+        entities = clot.nbt.pieces(data, at, "Entities") catch { _ => fail Error.Nbt }
+    }
+    Region { name: name.clone(), size: [x, y, z], at: [left, low, north], palette: move palette, cells: move cells, tiles: read_tiles(t, [x, y, z], tiles), entities: read_entities(t, entities)? }
 }
 
 /// What the mod writes beside the regions. Without all three numbers, or with one outside of any world, the file
 /// doesn't say where it stood.
-priv fn stood(root: clot.nbt.Tag) -> Option<[i64; 3]> {
-    let .Some(ours) = root.get("Psychomode") else { return .None }
+priv fn stood(root: clot.nbt.Tag, by: str) -> Option<[i64; 3]> {
+    let .Some(ours) = root.get(by) else { return .None }
     let .Some(place) = ours.get("Origin") else { return .None }
     let at: [i64; 3] = [whole(place, "x"), whole(place, "y"), whole(place, "z")]
     for v in at {
@@ -231,10 +264,24 @@ pub fn open(file: [u8]) -> Schematic fails { Error } {
     let root = clot.nbt.read(data) catch { _ => fail Error.Nbt }
     let out: Vec<Region> = []
     if need(root, "Regions")? is .Compound(entries) {
-        for i in 0..entries.len() { out.push(read_region(entries[i].name, entries[i].value)?) }
+        for i in 0..entries.len() { out.push(read_region(entries[i].name, entries[i].value, data)?) }
     }
     if out.len() == 0 { fail Error.Missing { what: "Regions" } }
-    Schematic { regions: move out, origin: stood(root) }
+    let about = About { version: std.num.max(whole(root, "MinecraftDataVersion"), 0) }
+    if root.get("Metadata") is .Some(m) {
+        about.name = words(m, "Name")
+        about.author = words(m, "Author")
+        about.words = words(m, "Description")
+        about.made = std.num.max(whole(m, "TimeCreated"), 0)
+    }
+    let dimension = ""
+    let origin = stood(root, "Psychomode")
+    if origin is .None { origin = stood(root, "Clot") }
+    if root.get("Psychomode") is .Some(ours) {
+        dimension = words(ours, "Dimension")
+        if dimension.len() == 0 { dimension = "minecraft:overworld" }
+    }
+    Schematic { regions: move out, origin, dimension: move dimension, about: move about }
 }
 
 /// How many blocks there are of each palette entry.

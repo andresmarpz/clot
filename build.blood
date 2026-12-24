@@ -1,0 +1,226 @@
+/// A build that can be changed: one box of cells that grows where it is needed, with the data of its blocks and its
+/// entities. Coordinates are those of the player all along, also after it grew to the west or north.
+namespace clot.build
+
+/// The first two states of every palette. Of a cell with the second one the file says nothing.
+pub const AIR: u32 = 0
+pub const NOTHING_SAID: u32 = 1
+/// The most cells of a build that is edited here. Beyond it every step would take too long to be called live.
+const MOST: u64 = 33_554_432
+
+pub struct Build {
+    /// The place of its first cell.
+    pub low: [i64; 3]
+    pub size: [u64; 3]
+    /// Block states without `minecraft:`, their properties in order of the alphabet.
+    pub palette: Vec<str>
+    priv numbers: Map<str, u32>
+    /// Along x, then z, then y; each a number of the palette.
+    pub cells: Vec<u32>
+    /// Data of blocks by the number of their cell.
+    pub tiles: Map<u64, clot.litematic.Tile>
+    /// Their places are those of the player too.
+    pub entities: Vec<clot.litematic.Entity>
+    /// Whether the coordinates are those of the world.
+    pub world: bool
+    pub dimension: str
+    pub name: str
+    pub about: clot.litematic.About
+}
+
+/// An empty build.
+pub fn new(size: [u64; 3]) -> Build {
+    let b = Build {
+        low: [0, 0, 0]
+        size
+        palette: ["air", "structure_void"]
+        numbers: Map.new()
+        cells: Vec.filled(size[0] * size[1] * size[2], AIR)
+        tiles: Map.new()
+        entities: []
+        world: false
+        dimension: ""
+        name: "build"
+        about: clot.litematic.About {}
+    }
+    b.numbers.insert("air", AIR)
+    b.numbers.insert("structure_void", NOTHING_SAID)
+    b
+}
+
+/// Whether a build of this size can be edited.
+pub fn fits(size: [u64; 3]) -> bool {
+    let left = MOST
+    for n in size { left = left / std.num.max(n, 1) }
+    left > 0
+}
+
+/// From a file, all its regions as one. `origin` is the place of its lowest corner if the player names one.
+pub fn from(move s: clot.litematic.Schematic, origin: Option<[i64; 3]>) -> Option<Build> {
+    let (corner, size) = clot.scene.around(s.regions)
+    if !fits(size) { return .None }
+    let b = new(size)
+    b.name = s.regions[0].name.clone()
+    b.about = s.about.clone()
+    b.dimension = s.dimension.clone()
+    if origin is .Some(p) {
+        b.low = p
+        b.world = true
+    } else if s.origin is .Some(p) {
+        b.low = [p[0] + corner[0], p[1] + corner[1], p[2] + corner[2]]
+        b.world = s.dimension.len() > 0
+    }
+    if s.regions.len() > 1 { b.cells = Vec.filled(size[0] * size[1] * size[2], NOTHING_SAID) }
+    for r in s.regions {
+        let numbers: Vec<u32> = []
+        for name in r.palette { numbers.push(b.number(clot.state.parse(name).text())) }
+        let from: [u64; 3] = [(r.at[0] - corner[0]).to_u64(), (r.at[1] - corner[1]).to_u64(), (r.at[2] - corner[2]).to_u64()]
+        for j in 0..r.size[1] {
+            for k in 0..r.size[2] {
+                let row = ((from[1] + j) * size[2] + from[2] + k) * size[0] + from[0]
+                let own = (j * r.size[2] + k) * r.size[0]
+                for i in 0..r.size[0] {
+                    let n = numbers[r.cells[own + i].to_u64()]
+                    // Air of one region doesn't take away what another has there.
+                    if n > NOTHING_SAID || b.cells[row + i] <= NOTHING_SAID && n == AIR { b.cells[row + i] = n }
+                }
+            }
+        }
+        let across = r.size[0] * r.size[2]
+        for t in r.tiles {
+            let cell = ((from[1] + t.cell / across) * size[2] + from[2] + t.cell % across / r.size[0]) * size[0] + from[0] + t.cell % r.size[0]
+            b.tiles.insert(cell, clot.litematic.Tile { cell, detail: t.detail.clone(), raw: t.raw.clone() })
+        }
+        for e in r.entities {
+            let at: [f64; 3] = [0.0, 0.0, 0.0]
+            for i in 0u64..3 { at[i] = e.at[i] - corner[i].to_f64() + b.low[i].to_f64() }
+            b.entities.push(clot.litematic.Entity { at, data: e.data.clone(), raw: e.raw.clone() })
+        }
+    }
+    .Some(move b)
+}
+
+/// The number of a state in the palette. It has to be written as `State.text` does.
+pub fn Build.number(mut b: Build, state: str) -> u32 {
+    if b.numbers.lookup(state) is .Some(n) { return n }
+    let n = b.palette.len().to_u32()
+    b.palette.push(state.clone())
+    b.numbers.insert(state.clone(), n)
+    n
+}
+
+pub fn Build.holds(b: Build, p: [i64; 3]) -> bool {
+    for i in 0u64..3 {
+        if p[i] < b.low[i] || p[i] >= b.low[i] + b.size[i].to_i64() { return false }
+    }
+    true
+}
+
+/// The number of the cell at a place, which has to be in the box.
+@inline
+pub fn Build.cell(b: Build, p: [i64; 3]) -> u64 {
+    ((p[1] - b.low[1]).to_u64() * b.size[2] + (p[2] - b.low[2]).to_u64()) * b.size[0] + (p[0] - b.low[0]).to_u64()
+}
+
+/// The place of a cell.
+pub fn Build.place(b: Build, cell: u64) -> [i64; 3] {
+    let across = b.size[0] * b.size[2]
+    [b.low[0] + (cell % b.size[0]).to_i64(), b.low[1] + (cell / across).to_i64(), b.low[2] + (cell % across / b.size[0]).to_i64()]
+}
+
+/// The state at a place; outside of the box there is air.
+pub fn Build.at(b: Build, p: [i64; 3]) -> u32 { if b.holds(p) { b.cells[b.cell(p)] } else { AIR } }
+
+/// Whether there is a block, and not air of any kind.
+pub fn Build.solid(b: Build, n: u32) -> bool { n > NOTHING_SAID && !(b.palette[n.to_u64()] is "cave_air" | "void_air") }
+
+/// The last place of the box.
+pub fn Build.high(b: Build) -> [i64; 3] {
+    [b.low[0] + b.size[0].to_i64() - 1, b.low[1] + b.size[1].to_i64() - 1, b.low[2] + b.size[2].to_i64() - 1]
+}
+
+/// Cuts or widens the box to these corners. What lies outside is lost.
+pub fn Build.fit(mut b: Build, low: [i64; 3], high: [i64; 3]) {
+    let size: [u64; 3] = [(high[0] - low[0] + 1).to_u64(), (high[1] - low[1] + 1).to_u64(), (high[2] - low[2] + 1).to_u64()]
+    if low == b.low && size == b.size { return }
+    let cells: Vec<u32> = Vec.filled(size[0] * size[1] * size[2], AIR)
+    let last = b.high()
+    let from = std.num.max(low[0], b.low[0])
+    let to = std.num.min(high[0], last[0])
+    for y in std.num.max(low[1], b.low[1])..std.num.min(high[1], last[1]) + 1 {
+        for z in std.num.max(low[2], b.low[2])..std.num.min(high[2], last[2]) + 1 {
+            if from > to { break }
+            let old = b.cell([from, y, z])
+            let new = ((y - low[1]).to_u64() * size[2] + (z - low[2]).to_u64()) * size[0] + (from - low[0]).to_u64()
+            for i in 0..(to - from + 1).to_u64() { cells[new + i] = b.cells[old + i] }
+        }
+    }
+    let tiles: Map<u64, clot.litematic.Tile> = Map.new()
+    for t in b.tiles.values_view() {
+        let p = b.place(t.cell)
+        let inside = true
+        for i in 0u64..3 { inside = inside && p[i] >= low[i] && p[i] <= high[i] }
+        if !inside { continue }
+        let cell = ((p[1] - low[1]).to_u64() * size[2] + (p[2] - low[2]).to_u64()) * size[0] + (p[0] - low[0]).to_u64()
+        tiles.insert(cell, clot.litematic.Tile { cell, detail: t.detail.clone(), raw: t.raw.clone() })
+    }
+    b.tiles = move tiles
+    b.cells = move cells
+    b.low = low
+    b.size = size
+}
+
+/// The corners of all that is there, blocks and entities. None if it is empty.
+pub fn Build.extent(b: Build) -> Option<([i64; 3], [i64; 3])> {
+    let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
+    let high: [i64; 3] = [std.i64.MIN, std.i64.MIN, std.i64.MIN]
+    let at: u64 = 0
+    for y in b.low[1]..b.low[1] + b.size[1].to_i64() {
+        for z in b.low[2]..b.low[2] + b.size[2].to_i64() {
+            let first: Option<u64> = .None
+            let last: u64 = 0
+            for i in 0..b.size[0] {
+                if b.solid(b.cells[at + i]) {
+                    if first is .None { first = .Some(i) }
+                    last = i
+                }
+            }
+            at += b.size[0]
+            if first is .Some(i) {
+                low = [std.num.min(low[0], b.low[0] + i.to_i64()), std.num.min(low[1], y), std.num.min(low[2], z)]
+                high = [std.num.max(high[0], b.low[0] + last.to_i64()), y, std.num.max(high[2], z)]
+            }
+        }
+    }
+    for e in b.entities {
+        for i in 0u64..3 {
+            low[i] = std.num.min(low[i], e.at[i].floor().to_i64())
+            high[i] = std.num.max(high[i], e.at[i].floor().to_i64())
+        }
+    }
+    if low[0] > high[0] { return .None }
+    .Some((low, high))
+}
+
+/// How many cells there are of each state.
+pub fn Build.counts(b: Build) -> Vec<u64> {
+    let out: Vec<u64> = Vec.filled(b.palette.len(), 0)
+    for c in b.cells { out[c.to_u64()] += 1 }
+    out
+}
+
+/// The build as the one region that the picture is made of.
+pub fn Build.region(b: Build) -> clot.litematic.Region {
+    let tiles: Vec<clot.litematic.Tile> = []
+    for t in b.tiles.values_view() { if t.detail.len() > 0 { tiles.push(t.clone()) } }
+    clot.litematic.Region { name: b.name.clone(), size: b.size, at: b.low, palette: b.palette.clone(), cells: b.cells.clone(), tiles: move tiles, entities: b.entities.clone() }
+}
+
+/// The name of a file without its folder and its ending.
+pub fn stem(path: str) -> str {
+    let from: u64 = 0
+    let b: [u8] = path
+    for i in 0..b.len() { if b[i] == '/' || b[i] == '\\' { from = i + 1 } }
+    let name = path[from..].clone()
+    if name.ends_with(".litematic") { name[..name.len() - 10].clone() } else { name }
+}

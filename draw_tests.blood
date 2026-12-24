@@ -558,7 +558,8 @@ test "a cut below the lowest layer is refused with the height of that layer" {
 }
 
 test "wrong options are refused with what is right" {
-    assert refused(["a.jar", "b.litematic"]).contains("GAME.jar FILE.litematic OUT.png")
+    assert refused(["b.litematic"]).contains("[GAME.jar] FILE.litematic OUT.png")
+    assert refused(["a.jar", "b.litematic"]).contains(".png")
     assert refused(["a.jar", "b.litematic", "c.jpg"]).contains(".png")
     assert refused(["a", "b", "c.png", "--veiw", "top"]).contains("no option --veiw")
     assert refused(["a", "b", "c.png", "--view", "up"]).contains("south-east")

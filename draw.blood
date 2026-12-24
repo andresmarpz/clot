@@ -41,6 +41,14 @@ pub struct Options {
     pub labels: Vec<clot.label.Label> = Vec.new()
     /// A file with more of them; whoever reads files adds them with `more_labels`.
     pub label_file: Option<str> = Option.None
+    /// Whether the player named the origin, and not the file.
+    pub named: bool = false
+    /// Says only what an agent can't know by itself.
+    pub terse: bool = false
+    /// The eye goes where this area fills the picture. The rest is drawn too.
+    pub focus: Option<clot.edit.Area> = Option.None
+    /// Only this part of the build is drawn.
+    pub only: Option<clot.edit.Area> = Option.None
 }
 
 priv fn bad(why: str) -> clot.Bad { clot.Bad { why: why.clone() } }
@@ -140,7 +148,7 @@ pub fn options(args: Vec<str>) -> Options fails { clot.Bad } {
             o.dark = true
             continue
         }
-        if !(a is "--view" | "--from" | "--to" | "--size" | "--cut" | "--fov" | "--pitch" | "--origin" | "--label" | "--labels" | "--time") {
+        if !(a is "--view" | "--from" | "--to" | "--size" | "--cut" | "--fov" | "--pitch" | "--origin" | "--label" | "--labels" | "--time" | "--focus" | "--only") {
             fail bad("there is no option $a; `clot help` lists them all")
         }
         if i == args.len() { fail bad("$a needs a value after it; see `clot help`") }
@@ -152,6 +160,10 @@ pub fn options(args: Vec<str>) -> Options fails { clot.Bad } {
             }
             o.view = move v
             viewed = true
+        } else if a == "--focus" {
+            o.focus = .Some(clot.edit.area(v)?)
+        } else if a == "--only" {
+            o.only = .Some(clot.edit.area(v)?)
         } else if a == "--time" {
             if clot.hour.named(v) is .None { fail bad("--time is day, dusk or night, not \"$v\"") }
             o.time = .Some(move v)
@@ -185,10 +197,12 @@ pub fn options(args: Vec<str>) -> Options fails { clot.Bad } {
             o.pitch = .Some(number(v, a, -89.0, 89.0)?)
         }
     }
+    // Without the jar it is looked for.
+    if names.len() == 2 { names = ["", names[0].clone(), names[1].clone()] }
     if names.len() != 3 {
-        fail bad("draw takes three files, GAME.jar FILE.litematic OUT.png, and got ${names.len()}; see `clot help`")
+        fail bad("draw takes the files [GAME.jar] FILE.litematic OUT.png, and got ${names.len()}; see `clot help`")
     }
-    if !names[2].ends_with(".png") { fail bad("the third file is the picture to write and has to end in .png, not \"${names[2]}\"") }
+    if !names[2].ends_with(".png") { fail bad("the last file is the picture to write and has to end in .png, not \"${names[2]}\"") }
     if o.from.is_some() != o.to.is_some() { fail bad("--from and --to belong together: where the eye is, and the point that it looks at") }
     if o.from.is_some() && (viewed || o.pitch.is_some()) { fail bad("--view and --pitch choose the place of the eye by themselves; leave them out with --from and --to") }
     if o.flat && o.time.is_some() { fail bad("--flat draws without light, so --time does nothing there; leave one of them out") }
@@ -238,6 +252,13 @@ pub fn camera(o: Options, d: clot.scene.Drawing, rim: (f32, f32)) -> (clot.camer
     let aspect = o.w.to_f32() / o.h.to_f32()
     let low = vec(d.low)
     let high = vec(d.high)
+    if o.focus is .Some(a) {
+        let last = d.high
+        let b = base(o)
+        for i in 0u64..3 { if a.high[i] - b[i] < d.low[i] || a.low[i] - b[i] >= last[i] { fail bad("nothing of the build is at ${a.text()}") } }
+        low = inner(o, [a.low[0].to_f64(), a.low[1].to_f64(), a.low[2].to_f64()])
+        high = inner(o, [a.high[0].to_f64() + 1.0, a.high[1].to_f64() + 1.0, a.high[2].to_f64() + 1.0])
+    }
     if o.from is .Some(point) {
         let eye = inner(o, point)
         let to = inner(o, o.to ?? point)
@@ -268,7 +289,7 @@ priv fn list(s: clot.scene.Scene, known: clot.bake.Known) -> str {
 }
 
 /// What was not drawn as it is, or had to be assumed. Counted over the whole file, with or without a cut.
-priv fn doubts(s: clot.scene.Scene, l: clot.bake.Library, lit: bool) -> str {
+pub fn doubts(s: clot.scene.Scene, l: clot.bake.Library, lit: bool) -> str {
     let out = ""
     let boxes = list(s, .NoModel)
     if boxes.len() > 0 { out.push("plain boxes, as the jar has no model for them: $boxes\n") }
@@ -416,13 +437,41 @@ pub fn show(given: Options, move files: clot.jar.Jar, file: [u8], mut steps: clo
     if o.empty {
         for r in mut regions { r.entities.clear() }
     }
+    if o.only.is_some() { fail bad("--only works with `clot look`, not with draw") }
     let font: Option<clot.font.Font> = .None
     if o.grid || o.labels.len() > 0 { font = .Some(clot.font.open(files)?) }
     let l = clot.bake.Library.new(move files)
-    let b = base(o)
-    let s = clot.scene.build(mut l, move regions, if o.cut is .Some(y) { y - b[1] } else { std.i64.MAX })?
+    let s = clot.scene.build(mut l, move regions, std.i64.MAX)?
     steps.done("models")
-    let hour = if o.flat { clot.hour.flat() } else { clot.hour.named(o.time ?? "day") ?? clot.hour.flat() }
+    if given.origin.is_some() { o.named = true }
+    let held = nothing_held()
+    held.ready(o, mut l, mut s, mut steps)?
+    compose(o, s, l, held, font, mut steps)?
+}
+
+/// What the pictures of a scene share, however one looks at it: its faces with their light, and what the sun sees.
+pub struct Held {
+    /// What it was made for. Empty if nothing is held.
+    pub key: str
+    drawing: clot.scene.Drawing
+    sun: clot.raster.Sun
+    dark: Vec<[i64; 3]>
+}
+
+pub fn nothing_held() -> Held {
+    Held { key: "", drawing: clot.scene.Drawing { quads: [], panes: [], water: .None, low: [0, 0, 0], high: [0, 0, 0] }, sun: clot.raster.no_sun(), dark: [] }
+}
+
+priv fn hour_of(o: Options) -> clot.hour.Hour { if o.flat { clot.hour.flat() } else { clot.hour.named(o.time ?? "day") ?? clot.hour.flat() } }
+
+/// Makes what the options need, unless it is held already. Whoever changes the scene has to empty the key.
+pub fn Held.ready(mut h: Held, o: Options, mut l: clot.bake.Library, mut s: clot.scene.Scene, mut steps: clot.steps.Steps) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+    let cut = if o.cut is .Some(y) { y - base(o)[1] } else { std.i64.MAX }
+    let key = "$cut ${o.time ?? "day"} ${o.flat} ${o.dark}"
+    if h.key == key { return }
+    h.key = ""
+    s.cut = cut
+    let hour = hour_of(o)
     let light = clot.light.none()
     let dark: Vec<[i64; 3]> = []
     if !hour.flat || o.dark {
@@ -432,12 +481,27 @@ pub fn show(given: Options, move files: clot.jar.Jar, file: [u8], mut steps: clo
     }
     steps.done("light")
     let d = s.draw_at(mut l, light, hour)?
-    steps.done("faces")
     if o.dark {
         let drawn: Vec<[i64; 3]> = []
         for at in dark { if at[1] <= s.cut { drawn.push(at) } }
         d.mark(drawn, clot.bake.danger(mut l))
     }
+    steps.done("faces")
+    h.sun = shine(d, l.textures, hour)
+    h.drawing = move d
+    h.dark = move dark
+    h.key = move key
+    steps.done("sun")
+}
+
+/// One picture of a scene from what is held of it.
+pub fn compose(o: Options, s: clot.scene.Scene, l: clot.bake.Library, held: Held, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.raster.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+    paint(o, s, l, held.drawing, held.sun, held.dark, font, mut steps)?
+}
+
+priv fn paint(o: Options, s: clot.scene.Scene, l: clot.bake.Library, d: clot.scene.Drawing, sun: clot.raster.Sun, dark: Vec<[i64; 3]>, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.raster.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+    let b = base(o)
+    let hour = hour_of(o)
     if d.quads.len() + d.panes.len() == 0 {
         fail bad(if o.cut is .Some(y) { "there is nothing at or below layer $y; the build has layers ${b[1]} to ${b[1] + s.size[1].to_i64() - 1}" } else { "${o.file} has no block that can be seen" })
     }
@@ -452,8 +516,6 @@ pub fn show(given: Options, move files: clot.jar.Jar, file: [u8], mut steps: clo
     }
     let (c, line) = camera(o, d, rim)?
     let big = clot.raster.Sheet.new(o.w * FINE, o.h * FINE, hour.backdrop)
-    let sun = shine(d, l.textures, hour)
-    steps.done("sun")
     if hour.flat { clot.raster.draw(mut big, d.quads, l.textures, c.matrix) } else { clot.raster.draw_lit(mut big, d.quads, l.textures, c.matrix, sun) }
     let spots: Vec<clot.label.Spot> = []
     let outside: Vec<str> = []
@@ -485,14 +547,19 @@ pub fn show(given: Options, move files: clot.jar.Jar, file: [u8], mut steps: clo
         if s.wet(c.eye) { clot.raster.dive(mut big, clot.raster.Lens.of(c.matrix, !hour.flat), clot.bake.mean(l.textures[t])) }
     }
     let last = outer(o, [s.size[0].to_i64() - 1, s.size[1].to_i64() - 1, s.size[2].to_i64() - 1])
-    let out = "build: ${s.size[0]} x ${s.size[1]} x ${s.size[2]}; its blocks are x ${b[0]} to ${last[0]} (east), y ${b[1]} to ${last[1]} (up), z ${b[2]} to ${last[2]} (south)\n"
-    out.push(if given.origin.is_some() { "coordinates: of the world, as --origin puts the lowest north-west corner of the build at ${triple(b)}" } else if o.origin.is_some() { "coordinates: of the world, as the file says that it stood there, with the lowest north-west corner of the build at ${triple(b)}" } else { "coordinates: counted from the lowest north-west corner of the build, which is 0,0,0; not of the world" })
-    if s.origin[0] != 0 || s.origin[1] != 0 || s.origin[2] != 0 {
-        out.push(", which the file has at ${s.origin[0]},${s.origin[1]},${s.origin[2]}")
+    let out = ""
+    if o.terse {
+        out.push("x+ ${c.runs(math.Vec3.X)}, z+ ${c.runs(math.Vec3.Z)}\n")
+    } else {
+        out.push("build: ${s.size[0]} x ${s.size[1]} x ${s.size[2]}; its blocks are x ${b[0]} to ${last[0]} (east), y ${b[1]} to ${last[1]} (up), z ${b[2]} to ${last[2]} (south)\n")
+        out.push(if o.named { "coordinates: of the world, as --origin puts the lowest north-west corner of the build at ${triple(b)}" } else if o.origin.is_some() { "coordinates: of the world, as the file says that it stood there, with the lowest north-west corner of the build at ${triple(b)}" } else { "coordinates: counted from the lowest north-west corner of the build, which is 0,0,0; not of the world" })
+        if s.origin[0] != 0 || s.origin[1] != 0 || s.origin[2] != 0 {
+            out.push(", which the file has at ${s.origin[0]},${s.origin[1]},${s.origin[2]}")
+        }
+        out.push("\n$line\n")
+        out.push("in the picture: x (east) runs ${c.runs(math.Vec3.X)}; z (south) runs ${c.runs(math.Vec3.Z)}; y (up) runs ${c.runs(math.Vec3.Y)}\n")
     }
-    out.push("\n$line\n")
-    out.push("in the picture: x (east) runs ${c.runs(math.Vec3.X)}; z (south) runs ${c.runs(math.Vec3.Z)}; y (up) runs ${c.runs(math.Vec3.Y)}\n")
-    if o.cut is .Some(y) { out.push("cut: only layers ${b[1]} to $y are drawn\n") }
+    if o.cut is .Some(y) && !o.terse { out.push("cut: only layers ${b[1]} to $y are drawn\n") }
     if o.from is .Some(point) {
         let eye = inner(o, point)
         let n = s.at(eye.x.floor().to_i64(), eye.y.floor().to_i64(), eye.z.floor().to_i64())
@@ -511,8 +578,8 @@ pub fn show(given: Options, move files: clot.jar.Jar, file: [u8], mut steps: clo
         if ruled {
             let (rulers, how) = clot.grid.paint(mut small, letters, extent, map_box(c, d, o), scale, o.step)
             taken = move rulers
-            out.push(how)
-        } else if o.grid {
+            if !o.terse { out.push(how) }
+        } else if o.grid && !o.terse {
             out.push("corners: each name is the x,y,z of the top block of the ground at a corner of what is drawn\n")
         }
         clot.label.paint(mut small, letters, spots, taken, scale)
@@ -520,7 +587,7 @@ pub fn show(given: Options, move files: clot.jar.Jar, file: [u8], mut steps: clo
     if covered.len() > 0 { out.push("hidden behind other blocks, and marked so: ${std.text.join(covered, "; ")}\n") }
     if strange.len() > 0 { out.push("careful: labels outside of the build: ${std.text.join(strange, "; ")}\n") }
     if outside.len() > 0 { out.push("not in this picture: ${std.text.join(outside, "; ")}\n") }
-    out.push(doubts(s, l, !hour.flat || o.dark))
+    if !o.terse { out.push(doubts(s, l, !hour.flat || o.dark)) }
     steps.done("names")
     (move small, move out)
 }

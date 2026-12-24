@@ -1,0 +1,255 @@
+/// A build that stays open: it is changed, asked about and looked at, again and again. All that takes time to read or to
+/// work out is kept between the steps: the jar, the shapes of blocks, light, faces and shadows.
+namespace clot.studio
+
+/// How many changes can be taken back, and how many cells they may hold together.
+const STEPS: u64 = 100
+const HELD: u64 = 67_108_864
+/// Kinds of blocks that a summary names.
+const KINDS: u64 = 12
+
+pub struct Studio {
+    lib: clot.bake.Library
+    catalog: clot.catalog.Catalog
+    ground: clot.join.Ground
+    font: Option<clot.font.Font>
+    scene: clot.scene.Scene
+    held: clot.draw.Held
+    pub build: clot.build.Build
+    /// Where it came from and is saved to. Empty if nobody said.
+    pub file: str
+    past: Vec<clot.build.Build>
+    future: Vec<clot.build.Build>
+    /// Counts the changes, so that it is known what is out of date.
+    pub change: u64
+    /// The change that the scene shows, and the part of the build.
+    shown: str
+    pub saved: u64
+    /// The version of the game's data.
+    version: i64
+    /// The options of the last picture, for the next one.
+    pub last: Vec<str>
+}
+
+priv fn bad(why: str) -> clot.Bad { clot.Bad { why: why.clone() } }
+
+/// Without a build, but ready for one.
+pub fn new(move jar: clot.jar.Jar) -> Studio fails { clot.assets.Error } {
+    let font: Option<clot.font.Font> = try clot.font.open(jar)
+    let version: i64 = 0
+    let json: Vec<u8> = clot.assets.bytes(jar, "version.json") catch { _ => Vec.new() }
+    if json.len() > 0 { version = std.json.Cursor.new(json).i64_or("world_version", 0) catch { _ => 0 } }
+    let l = clot.bake.Library.new(move jar)
+    let c = clot.catalog.new(l)
+    let s = clot.scene.empty(mut l)?
+    Studio { lib: move l, catalog: move c, ground: clot.join.ground(), font: move font, scene: move s, held: clot.draw.nothing_held(), build: clot.build.new([1, 1, 1]), file: "", past: [], future: [], change: 1, shown: "", saved: 1, version, last: [] }
+}
+
+/// Takes another build in place of the one that is open.
+priv fn Studio.take(mut s: Studio, move b: clot.build.Build, file: str) {
+    s.build = move b
+    s.file = file.clone()
+    s.past.clear()
+    s.future.clear()
+    s.change += 1
+    s.saved = s.change
+    s.last.clear()
+}
+
+/// Begins an empty build.
+pub fn Studio.begin(mut s: Studio, file: str) { s.take(clot.build.new([1, 1, 1]), file) }
+
+/// Opens the bytes of a file, and says what is in it.
+pub fn Studio.open(mut s: Studio, file: str, bytes: [u8], origin: Option<[i64; 3]>) -> str fails { clot.Bad } {
+    let read = clot.litematic.open(bytes) catch { e => fail bad("$file: ${clot.litematic_error(e)}") }
+    let .Some(b) = clot.build.from(move read, origin) else { fail bad("$file is too large to edit; `clot draw` may still draw it") }
+    s.take(move b, file)
+    s.summary()
+}
+
+/// Size and main blocks.
+pub fn Studio.summary(s: Studio) -> str {
+    let .Some(e) = s.build.extent() else { return "empty\n" }
+    let kinds = clot.ask.sums(s.build, clot.edit.Area { low: e.0, high: e.1 })
+    let n: u64 = 0
+    for k in kinds { n += k.0 }
+    "${clot.ask.size(s.build)}; $n blocks: ${clot.ask.listed(kinds, KINDS)}${if s.build.entities.len() > 0 { "; ${s.build.entities.len()} entities" } else { "" }}\n"
+}
+
+/// Keeps the build as it was before a change.
+priv fn Studio.keep(mut s: Studio, move old: clot.build.Build) {
+    s.past.push(move old)
+    let sum: u64 = 0
+    for b in s.past { sum += b.cells.len() }
+    while s.past.len() > STEPS || sum > HELD && s.past.len() > 1 {
+        sum -= s.past[0].cells.len()
+        let _ = try s.past.remove(0)
+    }
+}
+
+/// Goes back, or forth again.
+priv fn Studio.step(mut s: Studio, n: u64, back: bool) -> str fails { clot.Bad } {
+    let done: u64 = 0
+    while done < n {
+        let next: Option<clot.build.Build> = if back { try s.past.pop() } else { try s.future.pop() }
+        let .Some(b) = next else { break }
+        let now = std.mem.replace(mut s.build, move b)
+        if back { s.future.push(move now) } else { s.past.push(move now) }
+        done += 1
+    }
+    if done == 0 { fail bad("there is nothing to ${if back { "undo" } else { "redo" }}") }
+    s.change += 1
+    "$done ${if back { "undone" } else { "redone" }}; ${clot.ask.size(s.build)}\n"
+}
+
+/// Changes the build by the steps of a text, as `clot.edit` reads them, or by `undo [N]` or `redo [N]` alone.
+pub fn Studio.edit(mut s: Studio, text: str) -> str fails { clot.Bad } {
+    let line = text.trim().clone()
+    for word in ["undo", "redo"] {
+        if line == word { return s.step(1, word == "undo")? }
+        if line.starts_with("$word ") { return s.step(std.num.parse_u64(line[5..].trim()) ?? 1, word == "undo")? }
+    }
+    let (b, done) = clot.edit.apply(s.build, mut s.ground, mut s.catalog, mut s.lib, text)?
+    let out = ""
+    if done.area is .Some(a) {
+        let old = std.mem.replace(mut s.build, move b)
+        s.keep(move old)
+        s.future.clear()
+        s.change += 1
+        let words: Vec<str> = []
+        if done.placed > 0 { words.push("${done.placed} placed") }
+        if done.removed > 0 { words.push("${done.removed} removed") }
+        out.push("${std.text.join(words, ", ")} in ${a.text()}; build ${clot.ask.size(s.build)}\n")
+    } else if b.tiles.len() != s.build.tiles.len() || text.contains("sign ") {
+        let old = std.mem.replace(mut s.build, move b)
+        s.keep(move old)
+        s.change += 1
+        out.push("done, no block changed\n")
+    } else {
+        out.push("nothing changed: all was so already\n")
+    }
+    for n in done.notes { out.push("$n\n") }
+    out
+}
+
+/// Puts the build, or a part of it, into the scene if it isn't there.
+priv fn Studio.show(mut s: Studio, only: Option<clot.edit.Area>, mut steps: clot.steps.Steps) -> [i64; 3] fails { clot.Bad, clot.assets.Error } {
+    let key = "${s.change} ${if only is .Some(a) { a.text() } else { "" }}"
+    let low = s.build.low
+    let part: Option<clot.edit.Area> = .None
+    if only is .Some(a) {
+        let .Some(inside) = a.within(clot.edit.whole_of(s.build)) else { fail bad("there is nothing at ${a.text()}; the build is ${clot.ask.size(s.build)}") }
+        low = inside.low
+        part = .Some(inside)
+    }
+    if s.shown == key { return low }
+    s.shown = ""
+    s.held.key = ""
+    if !clot.scene.fits(s.build.size) { fail bad("the build is too large to draw") }
+    if part is .Some(a) {
+        let b = s.build.clone()
+        b.fit(a.low, a.high)
+        s.scene.place(mut s.lib, [b.region()])?
+    } else {
+        s.scene.place(mut s.lib, [s.build.region()])?
+    }
+    s.shown = key
+    steps.done("place")
+    low
+}
+
+/// Puts pictures of one size beside each other: two in a row, three or four in two rows.
+priv fn sheet(list: Vec<clot.raster.Canvas>) -> clot.raster.Canvas {
+    let across: u64 = 2
+    let down = (list.len() + 1) / 2
+    let w = list[0].w
+    let h = list[0].h
+    let out = clot.raster.Canvas.new(w * across, h * down, 0xffffffff)
+    for n in 0..list.len() {
+        for y in 0..h {
+            let to = ((n / across) * h + y) * out.w + n % across * w
+            for x in 0..w { out.colour[to + x] = list[n].colour[y * w + x] }
+        }
+    }
+    out
+}
+
+/// Draws the build with the options of `clot draw`, of which `--view` may name up to four, with commas between them.
+pub fn Studio.look(mut s: Studio, args: Vec<str>, mut steps: clot.steps.Steps) -> (clot.raster.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+    if s.build.extent() is .None { fail bad("the build is empty; there is nothing to see") }
+    let words: Vec<str> = ["", "build", "picture.png"]
+    let views: Vec<str> = ["south-east"]
+    let free = false
+    let i: u64 = 0
+    while i < args.len() {
+        if args[i] == "--view" && i + 1 < args.len() {
+            views = []
+            for v in args[i + 1].split(",") { views.push(v.trim().clone()) }
+            i += 2
+            continue
+        }
+        if args[i] == "--from" { free = true }
+        words.push(args[i].clone())
+        i += 1
+    }
+    if views.len() > 4 { fail bad("one picture shows up to 4 views, not ${views.len()}") }
+    let list: Vec<clot.raster.Canvas> = []
+    let out = ""
+    for v in views {
+        let own = words.clone()
+        // A map alone takes no angle, and lines need a map.
+        if !free { own.append_cloned(["--view", v.clone()]) }
+        let o = clot.draw.options(own)?
+        if views.len() > 1 {
+            o.w = o.w / 2
+            if views.len() > 2 { o.h = o.h / 2 }
+        }
+        o.terse = true
+        o.origin = .Some(s.show(o.only, mut steps)?)
+        s.held.ready(o, mut s.lib, mut s.scene, mut steps)?
+        let (c, said) = clot.draw.compose(o, s.scene, s.lib, s.held, s.font, mut steps)?
+        if !free { out.push("$v: ") }
+        out.push(said)
+        list.push(move c)
+    }
+    if list.len() == 1 { return (list.pop() ?? clot.raster.Canvas.new(1, 1, 0), move out) }
+    (sheet(list), "views from left to right, then below\n$out")
+}
+
+/// Answers a question of `clot.ask`.
+pub fn Studio.answer(mut s: Studio, question: str) -> str fails { clot.Bad, clot.assets.Error } {
+    if question.trim() != "dark" { return clot.ask.answer(s.build, question)? }
+    let steps = clot.steps.Steps.new()
+    let low = s.show(.None, mut steps)?
+    let dark = clot.light.lamps(s.scene).dark()
+    if dark.len() == 0 { return "nowhere\n" }
+    // As areas, by way of a build of its own.
+    let b = clot.build.new(s.build.size)
+    b.low = low
+    let mark = b.number("stone")
+    for d in dark { b.cells[b.cell([d[0] + low[0], d[1] + low[1], d[2] + low[2]])] = mark }
+    "monsters can appear on these at night, ${clot.ask.answer(b, "find *")?}"
+}
+
+/// What there is to say of blocks that aren't drawn as in the game.
+pub fn Studio.doubts(mut s: Studio) -> str fails { clot.Bad, clot.assets.Error } {
+    let steps = clot.steps.Steps.new()
+    if s.build.extent() is .None { return "" }
+    let _ = s.show(.None, mut steps)?
+    // That a file leaves out properties is no matter here: they are taken as the game does.
+    let out = ""
+    for line in clot.draw.doubts(s.scene, s.lib, false).lines() { if !line.starts_with("the file leaves out") { out.push("$line\n") } }
+    out
+}
+
+/// The file of the build. `now` is the time in milliseconds since 1970.
+pub fn Studio.bytes(s: Studio, now: i64) -> Vec<u8> fails { clot.Bad } {
+    let b = s.build.clone()
+    let .Some(e) = b.extent() else { fail bad("the build is empty") }
+    // A new build is as large as its blocks; the box of a file stays, so that it still fits where it belongs.
+    if b.about.version == 0 { b.fit(e.0, e.1) }
+    if b.name == "build" && s.file.len() > 0 { b.name = clot.build.stem(s.file) }
+    clot.write.file(b, s.version, now)
+}
+
+pub fn Studio.blocks(mut s: Studio, question: str) -> str { s.catalog.search(mut s.lib, question) }

@@ -1,0 +1,155 @@
+/// Writes a build as .litematic, as `docs/LITEMATIC.md` has it: one region, air first in its palette, only states that occur.
+/// Data of blocks and entities is written as it was read, but for its place.
+namespace clot.write
+
+/// The kinds of NBT that are written here.
+const INT: u8 = 3
+const LONG: u8 = 4
+const TEXT: u8 = 8
+const LIST: u8 = 9
+const COMPOUND: u8 = 10
+const LONGS: u8 = 12
+
+pub fn head(mut b: std.bytes.Bytes, kind: u8, name: str) {
+    b.push_byte(kind)
+    b.push_u16_be(name.len().to_u16())
+    b.push_str(name)
+}
+
+pub fn text(mut b: std.bytes.Bytes, name: str, value: str) {
+    let cut = value[..value.floor_char_boundary(std.num.min(value.len(), 65_535))]
+    head(mut b, TEXT, name)
+    b.push_u16_be(cut.len().to_u16())
+    b.push_str(cut)
+}
+
+pub fn int(mut b: std.bytes.Bytes, name: str, value: i64) {
+    head(mut b, INT, name)
+    b.push_u32_be(value.to_i32().to_u32())
+}
+
+priv fn long(mut b: std.bytes.Bytes, name: str, value: i64) {
+    head(mut b, LONG, name)
+    b.push_u64_be(value.to_u64())
+}
+
+pub fn three(mut b: std.bytes.Bytes, name: str, v: [i64; 3]) {
+    head(mut b, COMPOUND, name)
+    for i in 0u64..3 { int(mut b, ["x", "y", "z"][i], v[i]) }
+    b.push_byte(0)
+}
+
+/// Puts a number in the place of the one that a field of a compound has. It is left alone if it isn't an int.
+priv fn patch(mut raw: Vec<u8>, name: str, value: i64) {
+    let found: Option<(u8, u64)> = clot.nbt.field(raw, 0, name) catch { _ => Option.None }
+    if found is .Some(f) {
+        if f.0 == INT { raw.put_u32_be(f.1, value.to_i32().to_u32()) }
+    }
+}
+
+/// The same for the three numbers with a point under `Pos`.
+priv fn move_to(mut raw: Vec<u8>, at: [f64; 3]) {
+    let found: Option<(u8, u64)> = clot.nbt.field(raw, 0, "Pos") catch { _ => Option.None }
+    if found is .Some(f) {
+        // A list of three doubles: a byte for the kind, four for the number of them.
+        if f.0 != LIST || raw[f.1] != 6 { return }
+        for i in 0u64..3 { raw.put_u64_be(f.1 + 5 + i * 8, std.f64.to_bits(at[i])) }
+    }
+}
+
+priv fn state(mut b: std.bytes.Bytes, name: str) {
+    let s = clot.state.parse(name)
+    text(mut b, "Name", if s.id.contains(":") { s.id } else { "minecraft:${s.id}" })
+    if s.props.len() > 0 {
+        head(mut b, COMPOUND, "Properties")
+        for p in s.props { text(mut b, p.0, p.1) }
+        b.push_byte(0)
+    }
+    b.push_byte(0)
+}
+
+/// The bytes of the file. `version` is that of the game's blocks, `now` the time in milliseconds since 1970.
+pub fn file(b: clot.build.Build, version: i64, now: i64) -> Vec<u8> {
+    let counts = b.counts()
+    let numbers: Vec<u64> = Vec.filled(b.palette.len(), 0)
+    let used: Vec<u64> = [0]
+    let blocks: u64 = 0
+    for i in 1..b.palette.len() {
+        if counts[i] == 0 { continue }
+        numbers[i] = used.len()
+        used.push(i)
+        if b.solid(i.to_u32()) { blocks += counts[i] }
+    }
+    // Where the box lies, counted from the origin of the file, which is its lowest corner then.
+    let out = std.bytes.Bytes.with_capacity(b.cells.len())
+    head(mut out, COMPOUND, "")
+    int(mut out, "MinecraftDataVersion", if b.about.version > 0 { b.about.version } else { version })
+    int(mut out, "Version", 7)
+    int(mut out, "SubVersion", 1)
+    head(mut out, COMPOUND, "Metadata")
+    text(mut out, "Name", if b.about.name.len() > 0 { b.about.name } else { b.name })
+    text(mut out, "Author", b.about.author)
+    text(mut out, "Description", b.about.words)
+    int(mut out, "RegionCount", 1)
+    int(mut out, "TotalVolume", b.cells.len().to_i64())
+    int(mut out, "TotalBlocks", blocks.to_i64())
+    long(mut out, "TimeCreated", if b.about.made > 0 { b.about.made } else { now })
+    long(mut out, "TimeModified", now)
+    three(mut out, "EnclosingSize", [b.size[0].to_i64(), b.size[1].to_i64(), b.size[2].to_i64()])
+    out.push_byte(0)
+    if b.world {
+        head(mut out, COMPOUND, "Psychomode")
+        three(mut out, "Origin", b.low)
+        text(mut out, "Dimension", if b.dimension.len() > 0 { b.dimension } else { "minecraft:overworld" })
+        out.push_byte(0)
+    } else if b.low != [0, 0, 0] {
+        head(mut out, COMPOUND, "Clot")
+        three(mut out, "Origin", b.low)
+        out.push_byte(0)
+    }
+    head(mut out, COMPOUND, "Regions")
+    head(mut out, COMPOUND, b.name)
+    three(mut out, "Position", [0, 0, 0])
+    three(mut out, "Size", [b.size[0].to_i64(), b.size[1].to_i64(), b.size[2].to_i64()])
+    head(mut out, LIST, "BlockStatePalette")
+    out.push_byte(COMPOUND)
+    out.push_u32_be(used.len().to_u32())
+    for i in used { state(mut out, b.palette[i]) }
+    let bits = clot.litematic.bits_for(used.len())
+    let longs: Vec<u64> = Vec.filled((b.cells.len() * bits + 63) / 64, 0)
+    for i in 0..b.cells.len() {
+        let n = numbers[b.cells[i].to_u64()]
+        if n == 0 { continue }
+        let bit = i * bits
+        longs[bit / 64] |= n << (bit % 64)
+        if bit % 64 + bits > 64 { longs[bit / 64 + 1] |= n >> (64 - bit % 64) }
+    }
+    head(mut out, LONGS, "BlockStates")
+    out.push_u32_be(longs.len().to_u32())
+    for v in longs { out.push_u64_be(v) }
+    head(mut out, LIST, "TileEntities")
+    out.push_byte(COMPOUND)
+    out.push_u32_be(b.tiles.len().to_u32())
+    for t in b.tiles.values_view() {
+        let p = b.place(t.cell)
+        let raw = t.raw.clone()
+        for i in 0u64..3 { patch(mut raw, ["x", "y", "z"][i], p[i] - b.low[i]) }
+        out.push_bytes(raw)
+    }
+    head(mut out, LIST, "Entities")
+    out.push_byte(COMPOUND)
+    out.push_u32_be(b.entities.len().to_u32())
+    for e in b.entities {
+        let raw = e.raw.clone()
+        move_to(mut raw, [e.at[0] - b.low[0].to_f64(), e.at[1] - b.low[1].to_f64(), e.at[2] - b.low[2].to_f64()])
+        out.push_bytes(raw)
+    }
+    for name in ["PendingBlockTicks", "PendingFluidTicks"] {
+        head(mut out, LIST, name)
+        out.push_byte(0)
+        out.push_u32_be(0)
+    }
+    // The region, all regions, and the file.
+    for _ in 0u64..3 { out.push_byte(0) }
+    std.compress.gzip.compress(out)
+}

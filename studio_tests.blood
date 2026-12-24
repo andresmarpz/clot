@@ -1,0 +1,261 @@
+/// Building with an invented game of a few blocks: the steps of `clot.edit`, what joins by itself, questions, the way to a file
+/// and back, and the messages of the server.
+namespace clot.studio
+
+priv fn json(mut jar: zip.Archive, path: str, text: str) fails { zip.Error } {
+    jar.put("assets/minecraft/$path.json", std.bytes.of_str(text.replace("'", "\"")), .Deflated)?
+}
+
+priv fn jar() -> Vec<u8> fails { zip.Error, image.Error } {
+    let out = zip.Archive.new()
+    out.put("version.json", std.bytes.of_str("{\"world_version\":4242}"), .Stored)?
+    out.put("assets/minecraft/textures/block/white.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [160, 128, 80, 255] })?, .Stored)?
+    let f = "{'texture':'#all'}"
+    let all = "'faces':{'down':$f,'up':$f,'north':$f,'south':$f,'west':$f,'east':$f}"
+    json(mut out, "models/block/full", "{'textures':{'all':'block/white'},'elements':[{'from':[0,0,0],'to':[16,16,16],$all}]}")?
+    json(mut out, "models/block/low", "{'textures':{'all':'block/white'},'elements':[{'from':[0,0,0],'to':[16,8,16],$all}]}")?
+    json(mut out, "models/block/post", "{'textures':{'all':'block/white'},'elements':[{'from':[6,0,6],'to':[10,16,10],$all}]}")?
+    for b in ["stone", "oak_planks", "spruce_planks", "glowstone", "chest"] { json(mut out, "blockstates/$b", "{'variants':{'':{'model':'block/full'}}}")? }
+    json(mut out, "blockstates/oak_log", "{'variants':{'axis=x':{'model':'block/full'},'axis=y':{'model':'block/full'},'axis=z':{'model':'block/full'}}}")?
+    json(mut out, "blockstates/oak_sign", "{'variants':{'':{'model':'block/post'}}}")?
+    for wood in ["oak", "spruce"] {
+        let turns: Vec<str> = []
+        for d in clot.turn.AROUND { for h in ["bottom", "top"] { for s in ["straight", "inner_left", "inner_right", "outer_left", "outer_right"] { turns.push("'facing=$d,half=$h,shape=$s':{'model':'block/low'}") } } }
+        json(mut out, "blockstates/${wood}_stairs", "{'variants':{${std.text.join(turns, ",")}}}")?
+        json(mut out, "blockstates/${wood}_slab", "{'variants':{'type=bottom':{'model':'block/low'},'type=top':{'model':'block/low'},'type=double':{'model':'block/full'}}}")?
+        json(mut out, "blockstates/${wood}_fence", "{'multipart':[{'apply':{'model':'block/post'}},{'when':{'north':'true'},'apply':{'model':'block/post'}},{'when':{'east':'true'},'apply':{'model':'block/post'}},{'when':{'south':'true'},'apply':{'model':'block/post'}},{'when':{'west':'true'},'apply':{'model':'block/post'}}]}")?
+        let doors: Vec<str> = []
+        for d in clot.turn.AROUND { for h in ["lower", "upper"] { for s in ["left", "right"] { for o in ["true", "false"] { doors.push("'facing=$d,half=$h,hinge=$s,open=$o':{'model':'block/post'}") } } } }
+        json(mut out, "blockstates/${wood}_door", "{'variants':{${std.text.join(doors, ",")}}}")?
+    }
+    out.to_bytes()
+}
+
+priv fn studio() -> Studio fails { zip.Error, image.Error, clot.assets.Error } {
+    let s = new(clot.assets.open(jar()?)?)?
+    s.begin("test.litematic")
+    s
+}
+
+priv fn at(s: Studio, x: i64, y: i64, z: i64) -> str { s.build.palette[s.build.at([x, y, z]).to_u64()].clone() }
+
+priv fn why(mut s: Studio, steps: str) -> str {
+    let out = ""
+    let _ = s.edit(steps) catch { clot.Bad { why } => {
+        out = why
+        ""
+    } }
+    out
+}
+
+test "areas are filled, and the build grows to the west without new coordinates" {
+    let s = studio()?
+    let said = s.edit("fill 0..2,0,0..1 stone\nfill -2,3,0;4,0,0 oak_planks")?
+    assert said.starts_with("8 placed in -2..4,0..3,0..1")
+    assert at(s, 0, 0, 0) == "stone" && at(s, 2, 0, 1) == "stone" && at(s, -2, 3, 0) == "oak_planks" && at(s, 3, 0, 0) == "air"
+    s.edit("clear 0..1,0,0..1")?
+    assert at(s, 0, 0, 0) == "air" && at(s, 2, 0, 0) == "stone"
+}
+
+test "walls have no floor, a box has one, and both are empty inside" {
+    let s = studio()?
+    s.edit("walls 0..3,0..3,0..3 stone\nbox 10..13,0..3,0..3 stone")?
+    assert s.answer("list 0..3,0..3,0..3")? == "48 stone\n"
+    assert s.answer("list 10..13,0..3,0..3")? == "56 stone\n"
+}
+
+test "one wrong step changes nothing, and is told with its line and better names" {
+    let s = studio()?
+    s.edit("fill 0,0,0 stone")?
+    let before = s.change
+    let said = why(mut s, "fill 1,0,0 stone\n\nfill 2,0,0 oak_plank")
+    assert said.starts_with("line 3: there is no block \"oak_plank\"; near: oak_planks")
+    assert at(s, 1, 0, 0) == "air" && s.change == before
+    assert why(mut s, "fill 2,0,0 oak_stairs[facing=up]").contains("facing=")
+    assert why(mut s, "fill 2,0,0 oak_stairs[tilt=3]").contains("no property tilt")
+    assert why(mut s, "fil 2,0,0 stone").contains("no step \"fil\"")
+    assert why(mut s, "map 0,0,0 #=stone\n##").contains("no line with end")
+}
+
+test "undo and redo go through the changes" {
+    let s = studio()?
+    s.edit("fill 0,0,0 stone")?
+    s.edit("fill 5,0,0 oak_planks")?
+    s.edit("undo")?
+    assert at(s, 5, 0, 0) == "air" && at(s, 0, 0, 0) == "stone"
+    s.edit("redo")?
+    assert at(s, 5, 0, 0) == "oak_planks"
+    s.edit("undo 2")?
+    s.edit("fill 1,0,0 oak_fence")?
+    assert why(mut s, "redo") == "there is nothing to redo"
+    assert at(s, 1, 0, 0) == "oak_fence[east=false,north=false,south=false,west=false]"
+}
+
+test "a word in brackets stands for the property that has it" {
+    let s = studio()?
+    s.edit("fill 0,0,0 oak_stairs[east,top]\nfill 0,0,2 oak_log[x]\nfill 0,0,4 oak_slab[double]")?
+    assert at(s, 0, 0, 0) == "oak_stairs[facing=east,half=top,shape=straight]"
+    assert at(s, 0, 0, 2) == "oak_log[axis=x]" && at(s, 0, 0, 4) == "oak_slab[type=double]"
+}
+
+test "fences join each other and full blocks, and let go when these are gone" {
+    let s = studio()?
+    s.edit("fill 0..1,0,0 oak_fence\nfill 2,0,0 stone")?
+    assert at(s, 0, 0, 0) == "oak_fence[east=true,north=false,south=false,west=false]"
+    assert at(s, 1, 0, 0) == "oak_fence[east=true,north=false,south=false,west=true]"
+    s.edit("clear 2,0,0")?
+    assert at(s, 1, 0, 0) == "oak_fence[east=false,north=false,south=false,west=true]"
+}
+
+test "stairs make corners as in the game" {
+    let s = studio()?
+    // The first goes up to the east. South of it one goes up to the south behind it, north of it one before it.
+    s.edit("fill 0,0,0 oak_stairs[east]\nfill 1,0,0 oak_stairs[south]")?
+    assert at(s, 0, 0, 0) == "oak_stairs[facing=east,half=bottom,shape=outer_right]"
+    s.edit("clear 0..1,0,0\nfill 0,0,0 oak_stairs[east]\nfill -1,0,0 oak_stairs[north]")?
+    assert at(s, 0, 0, 0) == "oak_stairs[facing=east,half=bottom,shape=inner_left]"
+}
+
+test "a door has two halves, and two doors open away from each other" {
+    let s = studio()?
+    s.edit("fill 0..1,0,0 oak_door[north]")?
+    assert at(s, 0, 0, 0) == "oak_door[facing=north,half=lower,hinge=left]" && at(s, 0, 1, 0) == "oak_door[facing=north,half=upper,hinge=left]"
+    assert at(s, 1, 0, 0) == "oak_door[facing=north,half=lower,hinge=right]"
+}
+
+test "two chests side by side are one, three are one and a half" {
+    let s = studio()?
+    s.edit("fill 0..2,0,0 chest[south]")?
+    let kinds: Vec<str> = []
+    for x in 0i64..3 { kinds.push(clot.state.parse(at(s, x, 0, 0)).value("type") ?? "") }
+    kinds.sort()
+    assert kinds == ["left", "right", "single"]
+}
+
+test "replace keeps what the new block has too, and changes the wood of all" {
+    let s = studio()?
+    s.edit("fill 0,0,0 oak_stairs[west,top]\nfill 3,0,0 oak_planks\nfill 5,0,0 oak_log[z]")?
+    let said = s.edit("replace oak_* spruce_*")?
+    assert at(s, 0, 0, 0) == "spruce_stairs[facing=west,half=top,shape=straight]" && at(s, 3, 0, 0) == "spruce_planks"
+    assert at(s, 5, 0, 0) == "oak_log[axis=z]" && said.contains("no such block for them: oak_log")
+    s.edit("replace 3..9,0,0 * stone")?
+    assert at(s, 3, 0, 0) == "stone" && at(s, 4, 0, 0) == "air" && at(s, 0, 0, 0).starts_with("spruce")
+}
+
+test "a turned copy turns its blocks, a mirrored one too" {
+    let s = studio()?
+    s.edit("fill 0,0,0 oak_stairs[north]\nfill 1,0,0 oak_log[x]\ncopy 0..1,0,0 10,0,0 rot90\ncopy 0..1,0,0 20,0,0 flipx\ncopy 0..1,0,0 30,0,0 flipz")?
+    assert at(s, 10, 0, 0).starts_with("oak_stairs[facing=east") && at(s, 10, 0, 1) == "oak_log[axis=z]"
+    assert at(s, 21, 0, 0).starts_with("oak_stairs[facing=north") && at(s, 20, 0, 0) == "oak_log[axis=x]"
+    assert at(s, 30, 0, 0).starts_with("oak_stairs[facing=south")
+    s.edit("clear 0..40,0,0..5\nfill 0,0,0 stone\nmove 0,0,0 2,0,0\nstack 2,0,0 3 0,2,0")?
+    assert s.answer("find stone")? == "4 blocks: 2,0,0; 2,2,0; 2,4,0; 2,6,0\n"
+}
+
+test "four quarters are a whole turn, and a mirror twice is none" {
+    for state in ["oak_stairs[facing=west,half=top,shape=inner_left]", "rail[shape=south_east]", "oak_sign[rotation=3]", "oak_fence[east=true,north=false,south=true,west=false]", "oak_log[axis=x]", "oak_door[facing=south,half=lower,hinge=left]", "lever[face=wall,facing=east]"] {
+        let s = state.clone()
+        for _ in 0u64..4 { s = clot.turn.Turn { quarters: 1, flip: 0 }.state(s) }
+        assert s == state
+        for f in [1u64, 2] {
+            let once = clot.turn.Turn { quarters: 0, flip: f }.state(state)
+            assert clot.turn.Turn { quarters: 0, flip: f }.state(once) == state
+        }
+    }
+    assert clot.turn.Turn { quarters: 1, flip: 0 }.state("rail[shape=ascending_north]") == "rail[shape=ascending_east]"
+    assert clot.turn.Turn { quarters: 1, flip: 0 }.state("rail[shape=north_south]") == "rail[shape=east_west]"
+    assert clot.turn.Turn { quarters: 0, flip: 1 }.state("rail[shape=north_east]") == "rail[shape=north_west]"
+}
+
+test "a roof goes up from both sides to a ridge, with its gables filled" {
+    let s = studio()?
+    s.edit("roof 0..3,0,0..4 oak_stairs x ends=stone")?
+    assert at(s, 1, 0, 0).starts_with("oak_stairs[facing=south") && at(s, 1, 0, 4).starts_with("oak_stairs[facing=north")
+    assert at(s, 1, 1, 1).starts_with("oak_stairs[facing=south") && at(s, 1, 2, 2) == "oak_slab[type=bottom]"
+    assert at(s, 0, 0, 2) == "stone" && at(s, 1, 0, 2) == "air"
+}
+
+test "maps and faces are read as they look" {
+    let s = studio()?
+    s.edit("map 0,0,0 #=stone p=oak_planks\n##.\n p\n/\n#\nend\nface 10,0,0 x #=stone D=oak_door[south]\n###\n#.#\n#D#\nend")?
+    assert at(s, 0, 0, 0) == "stone" && at(s, 1, 0, 1) == "oak_planks" && at(s, 0, 0, 1) == "air" && at(s, 0, 1, 0) == "stone"
+    assert at(s, 11, 2, 0) == "stone" && at(s, 11, 0, 0).contains("half=lower") && at(s, 11, 1, 0).contains("half=upper")
+    assert s.answer("layer 0 0..2,0,0..1")? == "y=0, x 0..2 to the right, z 0..1 down\ns=stone o=oak_planks\n  012\n0 ss.\n1 .o.\n"
+}
+
+test "round shapes are round, and hollow ones closed" {
+    let s = studio()?
+    s.edit("ball 0,0,0 3 stone")?
+    let whole = s.answer("list")?
+    for p in ["3,0,0", "-3,0,0", "0,3,0", "0,-3,0", "0,0,3", "0,0,-3"] { assert s.answer("at $p")?.contains("stone") }
+    s.edit("clear -3..3,-3..3,-3..3\nball 0,0,0 3 stone hollow")?
+    assert s.answer("list")? != whole && at(s, 0, 0, 0) == "air" && at(s, 3, 0, 0) == "stone"
+    s.edit("cyl 20,0,0 2 3 stone hollow")?
+    assert at(s, 20, 0, 0) == "air" && at(s, 22, 2, 0) == "stone" && at(s, 22, 3, 0) == "air"
+}
+
+test "a file has all blocks, words on signs and the place to count from when it is read again" {
+    let s = studio()?
+    s.edit("fill -3..2,1..2,0..4 60%stone,40%oak_planks\nfill 0,3,0 oak_sign[rotation=4]\nsign 0,3,0 Hello|you & me")?
+    let bytes = s.bytes(1000)?
+    let t = studio()?
+    t.open("again.litematic", bytes, .None)?
+    assert t.build.low == [-3, 1, 0] && t.build.size == [6, 3, 5] && !t.build.world
+    for y in 1i64..4 { for z in 0i64..5 { for x in -3i64..3 { assert at(s, x, y, z) == at(t, x, y, z) } } }
+    assert t.answer("at 0,3,0")?.contains("Hello|you & me")
+    assert t.build.about.version == 4242
+    // Written again it is the same but for the time.
+    let again = clot.litematic.open(t.bytes(1000)?)?
+    let first = clot.litematic.open(bytes)?
+    assert again.regions[0].cells == first.regions[0].cells && again.regions[0].tiles[0].raw == first.regions[0].tiles[0].raw
+}
+
+test "with an origin the coordinates are those of the world, in the file as well" {
+    let s = studio()?
+    s.edit("fill 0,0,0 stone")?
+    let t = studio()?
+    t.open("a.litematic", s.bytes(1)?, .Some([100, 64, -200]))?
+    assert at(t, 100, 64, -200) == "stone"
+    let u = studio()?
+    u.open("b.litematic", t.bytes(1)?, .None)?
+    assert u.build.world && at(u, 100, 64, -200) == "stone"
+}
+
+test "the picture after a change is that of a new build of the same blocks" {
+    provide { std.tasks.PoolTasks } {
+        let steps = clot.steps.Steps.new()
+        let size: Vec<str> = ["--size", "160x120", "--view", "south-east,top"]
+        let s = studio()?
+        s.edit("fill 0..5,0,0..5 stone\nfill 2,1,2 glowstone")?
+        let before = s.look(size, mut steps)?.0
+        s.edit("fill 3..4,1..3,3 oak_planks")?
+        let after = s.look(size, mut steps)?.0
+        let t = studio()?
+        t.edit("fill 0..5,0,0..5 stone\nfill 2,1,2 glowstone\nfill 3..4,1..3,3 oak_planks")?
+        let fresh = t.look(size, mut steps)?.0
+        assert before.colour != after.colour && after.colour == fresh.colour
+        s.edit("undo")?
+        assert s.look(size, mut steps)?.0.colour == before.colour
+        // Only a part, from its own place.
+        assert s.look(["--only", "0..2,0..1,0..2", "--size", "64x64"], mut steps)?.0.w == 64
+    }
+}
+
+test "the server answers calls, tells what went wrong, and is silent for notifications" {
+    provide { std.tasks.PoolTasks, std.sys.MemFs, std.sys.Clock.Live } {
+        let s = studio()?
+        let ask = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"edit\",\"arguments\":{\"steps\":\"fill 0,0,0 stoen\"}}}"
+        let good = clot.mcp.reply(mut s, std.bytes.of_str(ask.replace("stoen", "stone"))) ?? ""
+        assert good.starts_with("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"1 placed in 0,0,0")
+        assert !good.contains("isError")
+        let wrong = clot.mcp.reply(mut s, std.bytes.of_str(ask)) ?? ""
+        assert wrong.contains("near: stone") && wrong.contains("\"isError\":true")
+        assert clot.mcp.reply(mut s, std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}")) is .None
+        assert (clot.mcp.reply(mut s, std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"x\"}")) ?? "").contains("-32601")
+        assert (clot.mcp.reply(mut s, std.bytes.of_str("{nonsense")) ?? "").contains("-32600")
+        // The list of tools has to be sound JSON.
+        let c = std.json.Cursor.new(std.bytes.of_str(clot.mcp.tools()))
+        assert c.field("tools")?.index(5)?.field("name")?.as_str()? == "save"
+        assert c.field("tools")?.index(2)?.field("inputSchema")?.field("properties")?.field("size")?.field("type")?.as_str()? == "string"
+    }
+}

@@ -1,0 +1,225 @@
+/// Blocks that take their looks from their neighbours: fences, panes, walls, stairs at corners, doors side by side, chests,
+/// lanterns, redstone. The game works this out when a player places a block, but takes what a schematic says as it is. So
+/// it is done here, and nobody has to write `[east=true,north=false,...]`.
+namespace clot.join
+
+@derive(Copy, Eq)
+pub enum Kind {
+    Plain
+    Fence
+    Pane
+    Wall
+    Stairs
+    Gate
+    Door
+    Chest
+    Lantern
+    Wire
+}
+
+/// What the rules ask of a state, worked out once for each.
+pub struct Look {
+    pub kind: Kind
+    pub state: clot.state.State
+    /// The sides that carry something, in the order of `clot.assets.SIDES`.
+    fills: [bool; 6]
+    /// Arms of others reach for its sides.
+    grips: bool
+}
+
+/// The steps to north, east, south and west, and the side of a block that lies there.
+const STEPS: [(i64, i64, u64); 4] = [(0, -1, 2), (1, 0, 5), (0, 1, 3), (-1, 0, 4)]
+
+pub fn kind_of(id: str) -> Kind {
+    if id.ends_with("_fence") { return .Fence }
+    if id.ends_with("glass_pane") || id.ends_with("_bars") { return .Pane }
+    if id.ends_with("_wall") { return .Wall }
+    if id.ends_with("_stairs") { return .Stairs }
+    if id.ends_with("_fence_gate") { return .Gate }
+    if id.ends_with("_door") { return .Door }
+    if id == "chest" || id == "trapped_chest" || id.ends_with("copper_chest") { return .Chest }
+    if id == "lantern" || id.ends_with("_lantern") && id != "sea_lantern" && id != "jack_o_lantern" { return .Lantern }
+    if id == "redstone_wire" { return .Wire }
+    .Plain
+}
+
+/// The properties that are worked out here. Who writes one of them wants it as it is.
+pub fn chosen(s: clot.state.State) -> bool {
+    let list: Vec<str> = match kind_of(s.id) {
+        .Fence | .Pane | .Wall | .Wire => ["north", "east", "south", "west", "up"]
+        .Stairs => ["shape"]
+        .Gate => ["in_wall"]
+        .Door => ["hinge"]
+        .Chest => ["type"]
+        .Lantern => ["hanging"]
+        .Plain => []
+    }
+    for p in s.props { if list.contains(p.0) { return true } }
+    false
+}
+
+pub fn look(mut l: clot.bake.Library, text: str) -> Look {
+    let s = clot.state.parse(text)
+    let fills: [bool; 6] = [false, false, false, false, false, false]
+    let shape: Option<clot.bake.Shape> = .None
+    if !(s.id is "air" | "structure_void") { shape = clot.bake.maybe(mut l, text) }
+    if shape is .Some(x) { fills = x.fills }
+    let shy = s.id.ends_with("leaves") || s.id.ends_with("shulker_box") || s.id is "barrier" | "pumpkin" | "carved_pumpkin" | "jack_o_lantern" | "melon"
+    Look { kind: kind_of(s.id), state: s, fills, grips: !shy }
+}
+
+/// A build with the looks of its states, one for each of the palette.
+pub struct Ground {
+    pub looks: Vec<Look>
+    /// The states that they are of.
+    names: Vec<str>
+}
+
+pub fn ground() -> Ground { Ground { looks: [], names: [] } }
+
+/// Adds the looks of states that came since. After a step back the palette may go on in another way than before.
+pub fn Ground.learn(mut g: Ground, mut l: clot.bake.Library, b: clot.build.Build) {
+    let same: u64 = 0
+    while same < std.num.min(g.names.len(), b.palette.len()) && g.names[same] == b.palette[same] { same += 1 }
+    while g.names.len() > same {
+        let _ = try g.names.pop()
+        let _ = try g.looks.pop()
+    }
+    for i in same..b.palette.len() {
+        g.looks.push(look(mut l, b.palette[i]))
+        g.names.push(b.palette[i].clone())
+    }
+}
+
+priv fn beside(p: [i64; 3], d: u64) -> [i64; 3] { [p[0] + STEPS[d].0, p[1], p[2] + STEPS[d].1] }
+
+priv fn above(p: [i64; 3], n: i64) -> [i64; 3] { [p[0], p[1] + n, p[2]] }
+
+priv fn sound(k: Look, side: u64) -> bool { k.grips && k.fills[side] }
+
+/// Whether a gate has its ends on the line in direction `d`.
+priv fn ends(k: Look, d: u64) -> bool { k.kind == .Gate && clot.turn.direction(k.state.value("facing") ?? "north") % 2 != d % 2 }
+
+/// Whether a fence, pane or wall reaches for the block beside it in direction `d`.
+priv fn reaches(me: Look, k: Look, d: u64) -> bool {
+    if sound(k, STEPS[d].2 ^ 1) { return true }
+    match me.kind {
+        .Fence => k.kind == .Fence && (me.state.id == "nether_brick_fence") == (k.state.id == "nether_brick_fence") || ends(k, d)
+        .Pane => k.kind == .Pane || k.kind == .Wall
+        _ => k.kind == .Wall || k.kind == .Pane || ends(k, d)
+    }
+}
+
+priv fn yes(b: bool) -> str { if b { "true" } else { "false" } }
+
+priv fn is_stairs(k: Look, half: str) -> bool { k.kind == .Stairs && (k.state.value("half") ?? "bottom") == half }
+
+priv fn facing(k: Look) -> u64 { std.num.min(clot.turn.direction(k.state.value("facing") ?? "north"), 3) }
+
+/// Whether a chest makes a large one with another, which isn't half of one on its other side.
+priv fn pairs(me: Look, k: Look, taken: str) -> bool { k.state.id == me.state.id && facing(k) == facing(me) && (k.state.value("type") ?? "single") != taken }
+
+/// Whether redstone dust reaches for a block that lies in direction `d` from it.
+priv fn wired(k: Look, d: u64) -> bool {
+    let id = k.state.id
+    if id is "repeater" | "comparator" { return id == "comparator" || facing(k) % 2 == d % 2 }
+    if id == "observer" { return facing(k) == d }
+    id is "redstone_wire" | "redstone_torch" | "redstone_wall_torch" | "redstone_block" | "lever" | "target" | "daylight_detector" | "tripwire_hook" | "detector_rail" | "trapped_chest" | "lectern" | "jukebox" || id.ends_with("_button") || id.ends_with("_pressure_plate") || id.ends_with("lightning_rod") || id.ends_with("sculk_sensor")
+}
+
+/// The state that the block at a place takes from its neighbours. None if it has nothing to take.
+pub fn Ground.settled(g: Ground, b: clot.build.Build, p: [i64; 3]) -> Option<str> {
+    let me = g.looks[b.at(p).to_u64()]
+    if me.kind == .Plain { return .None }
+    let s = me.state.clone()
+    match me.kind {
+        .Fence | .Pane => {
+            for d in 0u64..4 { s.set(clot.turn.AROUND[d], yes(reaches(me, g.looks[b.at(beside(p, d)).to_u64()], d))) }
+        }
+        .Wall => {
+            let over = g.looks[b.at(above(p, 1)).to_u64()]
+            let arms: [str; 4] = ["none", "none", "none", "none"]
+            for d in 0u64..4 {
+                if !reaches(me, g.looks[b.at(beside(p, d)).to_u64()], d) { continue }
+                // Under something that lies on the arm it is as high as its block.
+                let covered = over.fills[0] || over.kind == .Wall && reaches(over, g.looks[b.at(beside(above(p, 1), d)).to_u64()], d)
+                arms[d] = if covered { "tall" } else { "low" }
+            }
+            for d in 0u64..4 { s.set(clot.turn.AROUND[d], arms[d]) }
+            let north = arms[0] != "none"
+            let east = arms[1] != "none"
+            let south = arms[2] != "none"
+            let west = arms[3] != "none"
+            let straight = north == south && east == west && (north || east)
+            let post = !straight
+            if straight && !(arms[0] == "tall" && arms[2] == "tall" || arms[1] == "tall" && arms[3] == "tall") {
+                let id = over.state.id
+                post = over.fills[0] || id.ends_with("torch") || id.ends_with("_sign") || id.ends_with("_banner") || id.ends_with("_pressure_plate") || over.kind == .Fence || over.kind == .Wall && (over.state.value("up") ?? "true") == "true"
+            }
+            s.set("up", yes(post))
+        }
+        .Stairs => {
+            let half = s.value("half") ?? "bottom"
+            let f = facing(me)
+            let shape = "straight"
+            // A side is free for a corner if no stairs go on there in the same way.
+            let free: [bool; 4] = [true, true, true, true]
+            for d in 0u64..4 {
+                let k = g.looks[b.at(beside(p, d)).to_u64()]
+                free[d] = !(is_stairs(k, half) && facing(k) == f)
+            }
+            let front = g.looks[b.at(beside(p, f)).to_u64()]
+            let back = g.looks[b.at(beside(p, (f + 2) % 4)).to_u64()]
+            if is_stairs(front, half) && facing(front) % 2 != f % 2 && free[(facing(front) + 2) % 4] {
+                shape = if facing(front) == (f + 3) % 4 { "outer_left" } else { "outer_right" }
+            } else if is_stairs(back, half) && facing(back) % 2 != f % 2 && free[facing(back)] {
+                shape = if facing(back) == (f + 3) % 4 { "inner_left" } else { "inner_right" }
+            }
+            s.set("facing", clot.turn.AROUND[f])
+            s.set("half", half)
+            s.set("shape", shape)
+        }
+        .Gate => {
+            let f = facing(me)
+            let walled = g.looks[b.at(beside(p, (f + 1) % 4)).to_u64()].kind == .Wall || g.looks[b.at(beside(p, (f + 3) % 4)).to_u64()].kind == .Wall
+            s.set("in_wall", yes(walled))
+        }
+        .Door => {
+            // Of two doors side by side the right one opens the other way.
+            let k = g.looks[b.at(beside(p, (facing(me) + 3) % 4)).to_u64()]
+            let pair = k.kind == .Door && facing(k) == facing(me) && k.state.id == me.state.id && (k.state.value("hinge") ?? "left") == "left"
+            s.set("hinge", if pair { "right" } else { "left" })
+        }
+        .Chest => {
+            let f = facing(me)
+            let right = g.looks[b.at(beside(p, (f + 1) % 4)).to_u64()]
+            let left = g.looks[b.at(beside(p, (f + 3) % 4)).to_u64()]
+            s.set("type", if pairs(me, right, "left") { "left" } else if pairs(me, left, "right") { "right" } else { "single" })
+        }
+        .Lantern => {
+            let under = g.looks[b.at(above(p, -1)).to_u64()]
+            let over = g.looks[b.at(above(p, 1)).to_u64()]
+            let stands = under.fills[1] || under.kind == .Fence || under.kind == .Wall || under.state.id.ends_with("_slab") && !under.state.has("type", "bottom")
+            s.set("hanging", yes(!stands && !(over.state.id is "air" | "structure_void")))
+        }
+        .Wire => {
+            let shut = g.looks[b.at(above(p, 1)).to_u64()].fills[0]
+            let arms: [str; 4] = ["none", "none", "none", "none"]
+            let n: u64 = 0
+            for d in 0u64..4 {
+                let k = g.looks[b.at(beside(p, d)).to_u64()]
+                let up = !shut && k.fills[1] && g.looks[b.at(above(beside(p, d), 1)).to_u64()].kind == .Wire
+                let down = !k.fills[1] && g.looks[b.at(above(beside(p, d), -1)).to_u64()].kind == .Wire
+                arms[d] = if up { "up" } else if wired(k, d) || down { "side" } else { "none" }
+                if arms[d] != "none" { n += 1 }
+            }
+            // Dust with one neighbour is a line, with none a cross.
+            for d in 0u64..4 {
+                if n == 0 || n == 1 && arms[(d + 2) % 4] != "none" && arms[d] == "none" { arms[d] = "side" }
+            }
+            for d in 0u64..4 { s.set(clot.turn.AROUND[d], arms[d]) }
+        }
+        .Plain => {}
+    }
+    .Some(s.text())
+}

@@ -61,6 +61,26 @@ pub fn parse(text: str) -> State {
     State { id: bare(text[..open].clone()), props: move props }
 }
 
+/// The state as text, its properties by their names, so that each state has one text only.
+pub fn State.text(s: State) -> str {
+    if s.props.len() == 0 { return s.id.clone() }
+    let words: Vec<str> = []
+    for p in s.props { words.push("${p.0}=${p.1}") }
+    words.sort()
+    "${s.id}[${std.text.join(words, ",")}]"
+}
+
+/// Sets a property, whether it was there or not.
+pub fn State.set(mut s: State, key: str, value: str) {
+    for i in 0..s.props.len() {
+        if s.props[i].0 == key {
+            s.props[i].1 = value.clone()
+            return
+        }
+    }
+    s.props.push((key.clone(), value.clone()))
+}
+
 /// The value of a property, or nothing.
 pub fn State.value(s: State, key: str) -> Option<str> {
     for p in s.props {
@@ -180,24 +200,46 @@ priv fn guess(id: str, key: str, values: Vec<str>) -> str {
     values[0].clone()
 }
 
-/// The models of a state by the blockstate file of its block. No parts at all: the file doesn't know this state.
-pub fn choose(json: [u8], state: State) -> Chosen fails { std.json.Bad } {
+/// The properties that the blockstate file of a block knows, each with its values.
+pub fn known(json: [u8]) -> Vec<(str, Vec<str>)> fails { std.json.Bad } {
+    let out: Vec<(str, Vec<str>)> = []
+    let seen = heard(json)?
+    for key in seen.keys() {
+        let values: Vec<str> = []
+        for v in seen.lookup(key) ?? [] { if !values.contains(v) { values.push(v.clone()) } }
+        // What is told only of one of the two holds for the other as well.
+        if values.contains("true") && !values.contains("false") { values.push("false") }
+        if values.contains("false") && !values.contains("true") { values.push("true") }
+        out.push((key.clone(), move values))
+    }
+    out
+}
+
+/// Every property that is asked for in a blockstate file, with all values as often as they are named.
+priv fn heard(json: [u8]) -> Map<str, Vec<str>> fails { std.json.Bad } {
     let root = std.json.Cursor.new(json)
-    let variants = root.opt_field("variants")?
-    let multipart = root.opt_field("multipart")?
     let seen: Map<str, Vec<str>> = Map.new()
-    if variants is .Some(all) {
+    if root.opt_field("variants")? is .Some(all) {
         let at = all
         while at.next_field()? is .Some(f) {
             for p in parse("x[${f.key_str()?}]").props { note(mut seen, p.0, p.1) }
         }
     }
-    if multipart is .Some(all) {
+    if root.opt_field("multipart")? is .Some(all) {
         let at = all
         while at.next_elem()? is .Some(e) {
             if e.opt_field("when")? is .Some(when) { asked(when, mut seen)? }
         }
     }
+    seen
+}
+
+/// The models of a state by the blockstate file of its block. No parts at all: the file doesn't know this state.
+pub fn choose(json: [u8], state: State) -> Chosen fails { std.json.Bad } {
+    let root = std.json.Cursor.new(json)
+    let variants = root.opt_field("variants")?
+    let multipart = root.opt_field("multipart")?
+    let seen = heard(json)?
     let s = state.clone()
     let assumed: Vec<str> = []
     for key in seen.keys() {

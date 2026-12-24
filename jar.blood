@@ -49,6 +49,7 @@ priv fn end(tail: [u8]) -> (u64, u64) fails { Error } {
 }
 
 priv fn wanted(name: [u8]) -> bool {
+    if name == b"version.json" { return true }
     if name.len() < 7 || !std.bytes.starts_with(name, b"assets/") { return false }
     let from = std.bytes.find_byte(name, 7, name.len(), '/') + 1
     if from >= name.len() { return false }

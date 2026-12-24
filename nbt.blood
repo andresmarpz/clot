@@ -123,3 +123,85 @@ pub fn Tag.get(t: Tag, name: str) -> Option<view Tag> {
     }
     .None
 }
+
+/// Steps over a value.
+priv fn pass(data: [u8], mut at: u64, kind: u8, depth: u64) fails { Error } {
+    if depth > MAX_DEPTH { fail .TooDeep }
+    match kind {
+        1 => { let _ = take(data, mut at, 1)? }
+        2 => { let _ = take(data, mut at, 2)? }
+        3 | 5 => { let _ = take(data, mut at, 4)? }
+        4 | 6 => { let _ = take(data, mut at, 8)? }
+        7 => {
+            let n = length(data, mut at)?
+            let _ = take(data, mut at, n)?
+        }
+        8 => {
+            let n = std.bytes.load_u16_be(data, take(data, mut at, 2)?).to_u64()
+            let _ = take(data, mut at, n)?
+        }
+        9 => {
+            let of = data[take(data, mut at, 1)?]
+            let n = length(data, mut at)?
+            if of == 0 && n > 0 { fail .Malformed }
+            for _ in 0..n { pass(data, mut at, of, depth + 1)? }
+        }
+        10 => {
+            loop {
+                let of = data[take(data, mut at, 1)?]
+                if of == 0 { break }
+                pass(data, mut at, 8, depth)?
+                pass(data, mut at, of, depth + 1)?
+            }
+        }
+        11 => {
+            let n = length(data, mut at)?
+            let _ = take(data, mut at, n * 4)?
+        }
+        12 => {
+            let n = length(data, mut at)?
+            let _ = take(data, mut at, n * 8)?
+        }
+        _ => fail .Malformed
+    }
+}
+
+/// Where a field of a compound lies in its bytes, and of which kind it is. `at` is where the fields begin.
+pub fn field(data: [u8], from: u64, name: str) -> Option<(u8, u64)> fails { Error } {
+    let at = from
+    loop {
+        let of = data[take(data, mut at, 1)?]
+        if of == 0 { return .None }
+        if text(data, mut at)? == name { return .Some((of, at)) }
+        pass(data, mut at, of, 1)?
+    }
+}
+
+/// The fields of a compound at a path from the root, begin and end.
+pub fn within(data: [u8], path: Vec<str>) -> Option<u64> fails { Error } {
+    let at: u64 = 1
+    pass(data, mut at, 8, 0)?
+    for name in path {
+        let .Some(f) = field(data, at, name)? else { return .None }
+        if f.0 != 10 { return .None }
+        at = f.1
+    }
+    .Some(at)
+}
+
+/// The bytes of each compound in a list at that field, as they are: with every number in the width that its writer chose.
+pub fn pieces(data: [u8], from: u64, name: str) -> Vec<Vec<u8>> fails { Error } {
+    let out: Vec<Vec<u8>> = []
+    let .Some(f) = field(data, from, name)? else { return out }
+    if f.0 != 9 { return out }
+    let at = f.1
+    let of = data[take(data, mut at, 1)?]
+    let n = length(data, mut at)?
+    if of != 10 { return out }
+    for _ in 0..n {
+        let begin = at
+        pass(data, mut at, 10, 1)?
+        out.push(data[begin..at].to_vec())
+    }
+    out
+}

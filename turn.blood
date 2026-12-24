@@ -1,0 +1,74 @@
+/// Block states after a turn or in a mirror: what looked north looks east then, and a left hinge becomes a right one.
+namespace clot.turn
+
+pub const AROUND: [str; 4] = ["north", "east", "south", "west"]
+
+/// A turn by quarters, clockwise as seen from above, after a mirror: `flip` 1 swaps west and east, 2 north and south.
+@derive(Copy, Eq)
+pub struct Turn {
+    pub quarters: u64
+    pub flip: u64
+}
+
+pub fn Turn.none(t: Turn) -> bool { t.quarters == 0 && t.flip == 0 }
+
+/// The number of a direction, clockwise from north. Above 3 for any other word.
+pub fn direction(word: str) -> u64 {
+    for i in 0u64..4 { if AROUND[i] == word { return i } }
+    9
+}
+
+/// The word for a direction afterwards. Other words stay.
+priv fn turned(t: Turn, word: str) -> str {
+    let d = direction(word)
+    if d > 3 { return word.clone() }
+    if t.flip == 1 && d % 2 == 1 || t.flip == 2 && d % 2 == 0 { d = (d + 2) % 4 }
+    AROUND[(d + t.quarters) % 4].clone()
+}
+
+/// The place of a cell of a box of this size afterwards, counted from the lowest corner of the turned box.
+pub fn Turn.place(t: Turn, p: [i64; 3], size: [i64; 3]) -> [i64; 3] {
+    let x = if t.flip == 1 { size[0] - 1 - p[0] } else { p[0] }
+    let z = if t.flip == 2 { size[2] - 1 - p[2] } else { p[2] }
+    match t.quarters % 4 {
+        0 => [x, p[1], z]
+        1 => [size[2] - 1 - z, p[1], x]
+        2 => [size[0] - 1 - x, p[1], size[2] - 1 - z]
+        _ => [z, p[1], size[0] - 1 - x]
+    }
+}
+
+pub fn Turn.size(t: Turn, size: [i64; 3]) -> [i64; 3] { if t.quarters % 2 == 1 { [size[2], size[1], size[0]] } else { size } }
+
+/// Left and right change places in a mirror.
+priv fn swapped(value: str) -> str {
+    if value.ends_with("left") { "${value[..value.len() - 4]}right" } else if value.ends_with("right") { "${value[..value.len() - 5]}left" } else { value.clone() }
+}
+
+pub fn Turn.state(t: Turn, text: str) -> str {
+    if t.none() { return text.clone() }
+    let s = clot.state.parse(text)
+    for p in mut s.props {
+        if direction(p.0) < 4 {
+            p.0 = turned(t, p.0)
+        } else if p.0 == "axis" {
+            if t.quarters % 2 == 1 { p.1 = if p.1 == "x" { "z" } else if p.1 == "z" { "x" } else { p.1.clone() } }
+        } else if p.0 == "rotation" {
+            let r = std.num.parse_u64(p.1) ?? 0
+            if t.flip == 1 { r = (16 - r % 16) % 16 }
+            if t.flip == 2 { r = (24 - r % 16) % 16 }
+            p.1 = "${(r + 4 * t.quarters) % 16}"
+        } else if p.0 is "hinge" | "type" || p.0 == "shape" && (p.1.ends_with("left") || p.1.ends_with("right")) {
+            if t.flip > 0 { p.1 = swapped(p.1) }
+        } else {
+            let words: Vec<str> = []
+            for w in p.1.split("_") { words.push(turned(t, w)) }
+            // Rails name north or south first.
+            if p.0 == "shape" && words.len() == 2 && words[0] != "ascending" && (words[0] is "east" | "west") && (words[1] is "north" | "south") { words.reverse() }
+            if p.0 == "shape" && words.len() == 2 && words[0] == "south" && words[1] == "north" { words.reverse() }
+            if p.0 == "shape" && words.len() == 2 && words[0] == "west" && words[1] == "east" { words.reverse() }
+            p.1 = std.text.join(words, "_")
+        }
+    }
+    s.text()
+}

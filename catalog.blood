@@ -1,0 +1,263 @@
+/// Which blocks there are, by the player's own jar: so that a wrong name is told at once, with the right ones beside it.
+namespace clot.catalog
+
+/// Properties that change nothing in the looks of a block, so that its file doesn't name them.
+const SILENT: [str; 26] = ["waterlogged", "persistent", "distance", "powered", "level", "age", "stage", "note", "instrument", "occupied", "enabled", "triggered", "locked", "has_record", "signal_fire", "extended", "short", "attached", "disarmed", "inverted", "power", "unstable", "bloom", "crafting", "snowy", "lit"]
+/// How many names are offered in place of a wrong one.
+const OFFERS: u64 = 5
+
+pub fn silent(name: str) -> bool {
+    for s in SILENT { if s == name { return true } }
+    false
+}
+
+pub struct Catalog {
+    /// All blocks, in order.
+    pub names: Vec<str>
+    priv known: Map<str, Vec<(str, Vec<str>)>>
+    /// The mean colour of each block, 0xRRGGBB, and whether it is a full cube. Worked out for the first question.
+    priv colours: Map<str, (u32, bool)>
+}
+
+pub fn new(l: clot.bake.Library) -> Catalog { Catalog { names: l.jar.list("assets/minecraft/blockstates/", ".json"), known: Map.new(), colours: Map.new() } }
+
+pub fn Catalog.has(c: Catalog, id: str) -> bool {
+    let low: u64 = 0
+    let high = c.names.len()
+    while low < high {
+        let m = (low + high) / 2
+        if c.names[m] < id { low = m + 1 } else { high = m }
+    }
+    low < c.names.len() && c.names[low] == id
+}
+
+/// What the file of a block doesn't name, as the game draws such blocks in code.
+priv fn coded(id: str) -> Vec<(str, Vec<str>)> {
+    let around: Vec<str> = ["north", "east", "south", "west"]
+    let turns: Vec<str> = []
+    for i in 0u64..16 { turns.push("$i") }
+    if id.ends_with("shulker_box") { return [("facing", ["up", "down", "north", "east", "south", "west"])] }
+    if id.ends_with("chest") { return [("facing", move around), ("type", ["single", "left", "right"])] }
+    if id.ends_with("_bed") { return [("facing", move around), ("part", ["foot", "head"])] }
+    let hung = id.contains("wall_") && (id.ends_with("_sign") || id.ends_with("_banner") || id.ends_with("_head") || id.ends_with("_skull"))
+    if hung || id is "decorated_pot" | "conduit" { return [("facing", move around)] }
+    if id.ends_with("_sign") || id.ends_with("_banner") || (id.ends_with("_head") && id != "piston_head") || id.ends_with("_skull") { return [("rotation", move turns)] }
+    []
+}
+
+/// The properties of a block that its file names, each with its values.
+pub fn Catalog.of(mut c: Catalog, l: clot.bake.Library, id: str) -> Vec<(str, Vec<str>)> {
+    if c.known.lookup(id) is .Some(k) { return k }
+    let out: Vec<(str, Vec<str>)> = []
+    let json: Vec<u8> = clot.assets.bytes(l.jar, clot.assets.path_of("blockstates", id, "json")) catch { _ => Vec.new() }
+    if json.len() > 0 { out = clot.state.known(json) catch { _ => Vec.new() } }
+    for k in coded(id) {
+        let there = false
+        for o in out { there = there || o.0 == k.0 }
+        if !there { out.push(k.clone()) }
+    }
+    c.known.insert(id.clone(), out.clone())
+    out
+}
+
+/// How many letters have to be changed to make one word of the other.
+priv fn apart(a: str, b: str) -> u64 {
+    let x: [u8] = a
+    let y: [u8] = b
+    let row: Vec<u64> = []
+    for j in 0..y.len() + 1 { row.push(j) }
+    for i in 0..x.len() {
+        let before = row[0]
+        row[0] = i + 1
+        for j in 0..y.len() {
+            let same = if x[i] == y[j] { 0u64 } else { 1 }
+            let next = std.num.min(std.num.min(row[j] + 1, row[j + 1] + 1), before + same)
+            before = row[j + 1]
+            row[j + 1] = next
+        }
+    }
+    row[y.len()]
+}
+
+/// The names that are most like this one: with the same words, or nearly the same letters.
+pub fn Catalog.near(c: Catalog, id: str) -> Vec<str> {
+    let words = id.split("_")
+    let marks: Vec<(u64, u64)> = []
+    for i in 0..c.names.len() {
+        let have = c.names[i].split("_")
+        let lost: u64 = 0
+        for w in words { if !have.contains(w) { lost += 6 } }
+        for w in have { if !words.contains(w) { lost += 2 } }
+        marks.push((lost + 2 * apart(id, c.names[i]), i))
+    }
+    marks.sort()
+    let out: Vec<str> = []
+    for i in 0..std.num.min(OFFERS, marks.len()) { out.push(c.names[marks[i].1].clone()) }
+    out
+}
+
+/// A block as somebody wrote it, in the one way that it is written here. Fails if the game has no such block or no such
+/// property of it; blocks of mods are taken as they are.
+pub fn Catalog.check(mut c: Catalog, l: clot.bake.Library, given: str) -> str fails { clot.Bad } {
+    let text = std.text.ascii_lower_str(given)
+    let open = text.find("[") ?? text.len()
+    if open < text.len() && !text.ends_with("]") { fail clot.Bad { why: "$text has a [ without a ]" } }
+    let s = clot.state.parse(text)
+    if s.id.contains(":") || s.id is "air" | "structure_void" { return s.text() }
+    if !c.has(s.id) { fail clot.Bad { why: "there is no block \"${s.id}\"; near: ${std.text.join(c.near(s.id), ", ")}" } }
+    let known = c.of(l, s.id)
+    // A value alone is enough where only one property has it: [east,top] for [facing=east,half=top], or [lit].
+    if open < text.len() {
+        for w in text[open + 1..text.len() - 1].clone().split(",") {
+            let word = w.trim().clone()
+            if word.contains("=") || word.len() == 0 { continue }
+            let owners: Vec<str> = []
+            let flag = silent(word)
+            for k in known {
+                if k.0 == word && k.1.contains("true") { flag = true }
+                if k.1.contains(word) { owners.push(k.0.clone()) }
+            }
+            if flag { s.set(word, "true") } else if owners.len() == 1 { s.set(owners[0], word) } else { fail clot.Bad { why: "${s.id} has ${if owners.len() == 0 { "nothing" } else { "more than one property" }} called $word; it has ${described(known)}" } }
+        }
+    }
+    for p in s.props {
+        let found = false
+        for k in known {
+            if k.0 != p.0 { continue }
+            found = true
+            if !k.1.contains(p.1) && !silent(p.0) { fail clot.Bad { why: "${s.id} has ${p.0}=${std.text.join(k.1, "|")}, not ${p.1}" } }
+        }
+        if !found && !silent(p.0) && s.id != "water" && s.id != "lava" { fail clot.Bad { why: "${s.id} has no property ${p.0}${if known.len() > 0 { ", only ${described(known)}" } else { "" }}" } }
+    }
+    s.text()
+}
+
+/// Properties with their values, as `facing=north|east half=top|bottom`.
+pub fn described(known: Vec<(str, Vec<str>)>) -> str {
+    let out: Vec<str> = []
+    for k in known { out.push("${k.0}=${std.text.join(k.1, "|")}") }
+    std.text.join(out, " ")
+}
+
+/// Whether a name fits a pattern with any number of `*`.
+pub fn fits(name: str, pattern: str) -> bool {
+    let parts = pattern.split("*")
+    if parts.len() == 1 { return name == pattern }
+    if !name.starts_with(parts[0]) { return false }
+    let at = parts[0].len()
+    for i in 1..parts.len() - 1 {
+        at = (name.find_from(parts[i], at) ?? std.u64.MAX - 1000) + parts[i].len()
+        if at > name.len() { return false }
+    }
+    let last = parts[parts.len() - 1]
+    name.len() >= at + last.len() && name.ends_with(last)
+}
+
+/// Whether a state of the build is meant by a pattern such as `oak_stairs`, `*_planks` or `*_stairs[half=top]`. Several may
+/// stand beside each other with a | between them, and `*` alone is any block but air.
+pub fn meant(state: str, pattern: str) -> bool {
+    let s = clot.state.parse(state)
+    let air = s.id is "air" | "cave_air" | "void_air" | "structure_void"
+    for one in pattern.split("|") {
+        let p = clot.state.parse(one)
+        if air && p.id != s.id || !fits(s.id, p.id) { continue }
+        let all = true
+        for q in p.props { all = all && s.has(q.0, q.1) }
+        if all { return true }
+    }
+    false
+}
+
+/// How many blocks an answer describes, how many it names, and how many it offers for a colour.
+const DESCRIBED: u64 = 8
+const NAMED: u64 = 80
+const ALIKE: u64 = 12
+
+/// The mean colour of a block as 0xRRGGBB, and whether it is a full cube that nobody can look through.
+priv fn Catalog.colour(mut c: Catalog, mut l: clot.bake.Library, id: str) -> (u32, bool) {
+    if c.colours.lookup(id) is .Some(have) { return have }
+    let sum: [u64; 3] = [0, 0, 0]
+    let n: u64 = 0
+    let cube = true
+    if clot.bake.maybe(mut l, id) is .Some(s) {
+        for side in s.covers { cube = cube && side }
+        for ways in s.parts {
+            for f in ways[0].faces {
+                let m = clot.bake.mean(l.textures[f.texture])
+                for i in 0u64..3 { sum[i] += ((m >> (8 * i.to_u32())) & 255).to_u64() }
+                n += 1
+            }
+        }
+    }
+    if n == 0 { n = 1 }
+    let out = (((sum[0] / n) << 16 | (sum[1] / n) << 8 | sum[2] / n).to_u32(), cube)
+    c.colours.insert(id.clone(), out)
+    out
+}
+
+priv fn hex(v: u32) -> str {
+    let digits = "0123456789abcdef"
+    let out = "#"
+    for i in 0u32..6 {
+        let d = ((v >> (20 - 4 * i)) & 15).to_u64()
+        out.push(digits[d..d + 1])
+    }
+    out
+}
+
+priv fn colour_of(text: str) -> Option<u32> {
+    let b: [u8] = text
+    if b.len() != 7 || b[0] != '#' { return .None }
+    let v: u32 = 0
+    for i in 1u64..7 {
+        let d = if b[i] >= '0' && b[i] <= '9' { b[i] - '0' } else if b[i] >= 'a' && b[i] <= 'f' { b[i] - 'a' + 10 } else if b[i] >= 'A' && b[i] <= 'F' { b[i] - 'A' + 10 } else { return .None }
+        v = v << 4 | d.to_u32()
+    }
+    .Some(v)
+}
+
+/// Finds blocks: by a pattern with *, by words of the name, or full cubes by a colour such as #a08050. Few are told with
+/// their colour and properties, many by name only.
+pub fn Catalog.search(mut c: Catalog, mut l: clot.bake.Library, question: str) -> str {
+    let q = question.trim().clone()
+    let names = c.names.clone()
+    if colour_of(q) is .Some(want) {
+        let marks: Vec<(u64, u64)> = []
+        for i in 0..names.len() {
+            if names[i].starts_with("infested_") || names[i].ends_with("command_block") { continue }
+            let (have, cube) = c.colour(mut l, names[i])
+            if !cube { continue }
+            let far: i64 = 0
+            for s in [16u32, 8, 0] {
+                let d = ((have >> s) & 255).to_i64() - ((want >> s) & 255).to_i64()
+                far += d * d * (if s == 8 { 4 } else if s == 16 { 2 } else { 3 })
+            }
+            marks.push((far.to_u64(), i))
+        }
+        marks.sort()
+        let out: Vec<str> = []
+        for i in 0..std.num.min(ALIKE, marks.len()) { out.push("${names[marks[i].1]} ${hex(c.colour(mut l, names[marks[i].1]).0)}") }
+        return "full cubes nearest to $q: ${std.text.join(out, ", ")}\n"
+    }
+    let words = q.split(" ")
+    let hits: Vec<str> = []
+    for n in names {
+        let good = q.len() > 0
+        for w in words { good = good && (if w.contains("*") { fits(n, w) } else { n.contains(w) }) }
+        // The exact name first and alone.
+        if n == q {
+            hits = [n.clone()]
+            break
+        }
+        if good { hits.push(n.clone()) }
+    }
+    if hits.len() == 0 { return "no such block; near: ${std.text.join(c.near(q.replace("*", "").replace(" ", "_")), ", ")}\n" }
+    if hits.len() > DESCRIBED {
+        let out: Vec<str> = []
+        for i in 0..std.num.min(NAMED, hits.len()) { out.push(hits[i].clone()) }
+        return "${hits.len()}: ${std.text.join(out, " ")}${if hits.len() > NAMED { " ... name more words" } else { "" }}\n"
+    }
+    let out = ""
+    for h in hits { out.push("$h ${hex(c.colour(mut l, h).0)} ${described(c.of(l, h))}\n") }
+    out
+}

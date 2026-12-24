@@ -4,9 +4,10 @@ namespace clot
 const USAGE: str = """
     Pictures of Minecraft schematics, with the models and textures of the player's own game.
 
-    clot draw GAME.jar FILE.litematic OUT.png [options]
+    clot draw [GAME.jar] FILE.litematic OUT.png [options]
         Draws the schematic. With no option: from above its south-east corner, just far enough away to fit all of it.
-        GAME.jar is the game itself, such as .minecraft/versions/26.4.1/26.4.1.jar.
+        GAME.jar is the game itself, such as .minecraft/versions/26.4.1/26.4.1.jar. If left out, it is the one that the
+        variable CLOT_JAR names, or the newest release that the launcher has.
 
         --view NAME      where to look from: south-east, south-west, north-east, north-west (corners),
                          north, south, west, east (sides), or top (straight down, as a map with north at the top)
@@ -30,6 +31,7 @@ const USAGE: str = """
                          It knows only the file: not the light of lamps outside of it, nor what stands beyond its
                          edge. Blocks above --cut count, also those that are not drawn
         --no-entities    without villagers, frames, boats and all else that is no block
+        --focus AREA     come close to this part, such as 3..9,0..4,2..8; the rest is drawn too
         --fov DEGREES    the angle from the top to the bottom of the picture: 40, or 70 with --from
         --size WxH       size of the picture: 1600x900 if left out, at most 4096x4096
 
@@ -47,6 +49,17 @@ const USAGE: str = """
         clot draw 26.4.1.jar house.litematic dark.png --view top --cut 3 --grid --dark
         clot draw 26.4.1.jar house.litematic hall.png --time night --from 2.5,2.6,9.5 --to 8,2,3
 
+    clot edit FILE.litematic STEPS... [--out FILE] [--png OUT.png [options of look]]
+        Changes a build, or makes a new one if there is no such file. A step is an argument, such as "fill 0..9,0,0..9 stone";
+        @FILE reads steps from a text file and - from the standard input. `clot help edit` explains them all.
+    clot ask FILE.litematic QUESTION  answers in text: list, layer, side, find, at, dark, size; ask nothing to see how
+    clot look FILE.litematic OUT.png [options]
+        As draw, but says only what is needed, takes up to four views for one picture, such as --view south-east,top, and
+        --only AREA to draw just that part.
+    clot blocks WORDS                 finds blocks: dark oak, *_stairs, an exact name for its properties, or #a08050 for full
+                                        cubes of such a colour
+    clot mcp [FILE.litematic]         the server for agents, over standard input and output
+
     clot info FILE.litematic          size, palette and number of blocks of each kind
     clot asset GAME.jar MODEL [OUT]   a block model, such as block/furnace, and its textures; OUT.png gets a cube
     clot sample OUT.litematic [drawn | entities]
@@ -54,7 +67,7 @@ const USAGE: str = """
                                         blocks that the game draws in code: chests, banners, heads and the like
     clot states GAME.jar LIST.tsv     compares what it knows of light with a list that the game made (States.java)
     clot bench OUT.png [SCALE]        draws 25,000 invented quads at 1600 x 900 and says how long it took
-    clot help                         this text
+    clot help [edit]                  this text, or the steps of edit
     """
 pub struct Bad { pub why: str }
 
@@ -132,9 +145,10 @@ priv fn asset(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks
     std.sys.Stdio.write_out(out)?
 }
 
-priv fn draw(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Bad, clot.assets.Error } {
+priv fn draw(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Bad, clot.assets.Error } {
     let steps = clot.steps.Steps.new()
     let o = clot.draw.options(args.slice(1, args.len()))?
+    if o.jar.len() == 0 { o.jar = jar_path()? }
     let jar = clot.assets.load(o.jar)?
     steps.done("jar")
     let file = std.sys.Fs.read(o.file)?
@@ -198,7 +212,135 @@ priv fn bench(path: str, scale: u64) needs { std.sys.Fs, std.sys.Stdio, std.task
     std.sys.Stdio.write_out(report)?
 }
 
-priv fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+/// The numbers of a version such as 26.4.1. None for all else, such as the versions of mod loaders.
+priv fn version_of(name: str) -> Option<[u64; 4]> {
+    let out: [u64; 4] = [0, 0, 0, 0]
+    let p = name.split(".")
+    if p.len() > 4 { return .None }
+    for i in 0..p.len() {
+        let n: Option<u64> = try std.num.parse_u64(p[i])
+        let .Some(v) = n else { return .None }
+        out[i] = v
+    }
+    .Some(out)
+}
+
+/// The jar of the game: the one that CLOT_JAR names, or the newest release that the launcher has.
+priv fn jar_path() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, Bad } {
+    let named = std.os.env("CLOT_JAR") ?? ""
+    if named.len() > 0 { return named }
+    let folder = "${std.os.env("APPDATA") ?? ""}/.minecraft/versions"
+    let best: [u64; 4] = [0, 0, 0, 0]
+    let out = ""
+    if std.sys.Fs.exists(folder)? {
+        for e in std.sys.Fs.list(folder)? {
+            let .Some(v) = version_of(e.name) else { continue }
+            let newer = false
+            for i in 0u64..4 {
+                if v[i] == best[i] { continue }
+                newer = v[i] > best[i]
+                break
+            }
+            let path = "$folder/${e.name}/${e.name}.jar"
+            if newer && std.sys.Fs.exists(path)? {
+                best = v
+                out = path
+            }
+        }
+    }
+    if out.len() == 0 { fail Bad { why: "no Minecraft was found in $folder; set CLOT_JAR to its jar, such as .../26.4.1.jar" } }
+    out
+}
+
+/// All of the standard input as text.
+priv fn typed() -> str needs { std.sys.Stdio } fails { std.sys.IoError, Bad } {
+    let all = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut all)? > 0 {}
+    std.text.from_utf8(all.into_vec()) catch { _ => fail Bad { why: "the input is no text in UTF-8" } }
+}
+
+/// A studio with a file open, if there is one of that name.
+priv fn opened(file: str) -> clot.studio.Studio needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, Bad, clot.assets.Error } {
+    let s = clot.studio.new(clot.assets.load(jar_path()?)?)?
+    if file.len() > 0 {
+        if std.sys.Fs.exists(file)? { let _ = s.open(file, std.sys.Fs.read(file)?, .None)? } else { s.begin(file) }
+    }
+    s
+}
+
+/// `clot edit`: changes a file, or makes a new one.
+priv fn change(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Bad, clot.assets.Error } {
+    let file = args[1].clone()
+    let to = file.clone()
+    let picture = ""
+    let more: Vec<str> = []
+    let steps = ""
+    let i: u64 = 2
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a is "--out" | "--png" {
+            if i == args.len() { fail Bad { why: "$a needs a file after it" } }
+            if a == "--out" { to = args[i].clone() } else { picture = args[i].clone() }
+            i += 1
+        } else if a.starts_with("--") {
+            more = args.slice(i - 1, args.len())
+            break
+        } else if a == "-" {
+            steps.push(typed()?)
+        } else if a.starts_with("@") {
+            steps.push(std.text.from_utf8(std.sys.Fs.read(a[1..].clone())?) catch { _ => fail Bad { why: "${a[1..]} is no text in UTF-8" } })
+        } else {
+            steps.push(a)
+        }
+        steps.push("\n")
+    }
+    for name in [file.clone(), to.clone()] { if !name.ends_with(".litematic") { fail Bad { why: "a build is a file that ends in .litematic, not $name" } } }
+    let s = opened(file)?
+    let out = s.edit(steps)?
+    clot.mcp.write(to, s.bytes(clot.mcp.now())?)?
+    if picture.len() > 0 {
+        let t = clot.steps.Steps.new()
+        let (c, said) = s.look(more, mut t)?
+        save(c, picture)?
+        out.push(said)
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+/// The commands that need a studio.
+priv fn studio(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Bad, clot.assets.Error } {
+    let n = args.len()
+    if args[0] == "edit" {
+        change(args)?
+        return
+    }
+    if args[0] == "blocks" {
+        let s = opened("")?
+        std.sys.Stdio.write_out(s.blocks(std.text.join(args.slice(1, n), " ")))?
+        return
+    }
+    if args[0] == "mcp" {
+        let s = opened(if n > 1 { args[1] } else { "" })?
+        clot.mcp.serve(mut s) catch {
+            std.io.TooLong => fail Bad { why: "a message is too long" }
+            _ => ?
+        }
+        return
+    }
+    if !std.sys.Fs.exists(args[1])? { fail Bad { why: "there is no ${args[1]}" } }
+    let s = opened(args[1])?
+    if args[0] == "ask" {
+        std.sys.Stdio.write_out(s.answer(std.text.join(args.slice(2, n), " "))?)?
+        return
+    }
+    let steps = clot.steps.Steps.new()
+    let (c, said) = s.look(args.slice(3, n), mut steps)?
+    save(c, args[2])?
+    std.sys.Stdio.write_out(said)?
+}
+
+priv fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
     let n = args.len()
     if n == 2 && args[0] == "info" {
         info(args[1])?
@@ -213,9 +355,14 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.T
         std.sys.Fs.write(args[1], if what == "drawn" { clot.sample.drawn() } else if what == "entities" { clot.sample.lived() } else { clot.sample.file() })?
         return 0
     }
-    if (n == 3 || n == 4) && args[0] == "asset" || n == 3 && args[0] == "states" || n > 0 && args[0] == "draw" {
+    if n == 2 && args[0] == "help" && args[1] == "edit" {
+        std.sys.Stdio.write_out(clot.edit.HELP)?
+        return 0
+    }
+    let live = n > 0 && args[0] == "mcp" || n > 1 && args[0] == "blocks" || n > 2 && (args[0] is "edit" | "ask" | "look")
+    if live || (n == 3 || n == 4) && args[0] == "asset" || n == 3 && args[0] == "states" || n > 0 && args[0] == "draw" {
         try {
-            if args[0] == "draw" { draw(args)? } else if args[0] == "states" { states(args)? } else { asset(args)? }
+            if live { studio(args)? } else if args[0] == "draw" { draw(args)? } else if args[0] == "states" { states(args)? } else { asset(args)? }
         } catch {
             clot.assets.Error.Zip => fail Bad { why: "the jar is no zip, or damaged" }
             clot.assets.Error.Missing { path } => fail Bad { why: "the jar has no $path" }
@@ -234,7 +381,7 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.T
     2
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     try {
         provide { std.tasks.PoolTasks } { run(std.os.args())? }
     } catch {
