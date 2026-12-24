@@ -267,8 +267,9 @@ def race_page(r, n, t, seconds):
     text(im, (780, 262), "Clot", 30, RED)
     text(im, (1530 if len(rival) > 11 else 1590, 262), "Clot", 30, GREY, anchor="rs")
     text(im, (1824, 262), rival, 30, GREY, anchor="rs")
+    step = min(92, 500 // len(rows))
     for k, (label, mine, other) in enumerate(rows):
-        y, lost, m = 352 + k * 92, mine > other, spring(t - 0.05 * k)
+        y, lost, m = 340 + k * step, mine > other, spring(t - 0.03 * k)
         text(im, (570, y), label, 32)
         bar(im, (780, y - 26), 400, 32, min(mine / other, 1.0) * m, seconds, k, clamp(4 * m * (1 - m)), lost)
         x = mine / other if lost else other / mine
@@ -277,7 +278,7 @@ def race_page(r, n, t, seconds):
         text(im, (1590, y), f"{mine:.0f} ms", 32, anchor="rs")
         text(im, (1824, y), f"{other:,.0f} ms", 32, GREY, anchor="rs")
     for k, s in enumerate(tab.get("notes", r["notes"])):
-        text(im, (570, 800 + k * 46), s, 28, GREY)
+        text(im, (570, 858 + k * 42), s, 27, GREY)
     text(im, (EDGE, 984), r["machine"], 28, DIM)
     if r.get("draft"):
         stamp(im, (EDGE, 1040), "DRAFT: OLD NUMBERS", 28)

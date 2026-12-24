@@ -29,6 +29,8 @@ LAST = [
     ("falls", "night", "night", 60, 0.4, -40, 22), ("angel", "night", "night", 60, 0.4, 40, 22), ("citadel", "night", "night", -60, 0.4, 60, 22),
     ("nightcity", "harbour", "night", 24, 0.2, 16, 22), ("dragon", "hero_dusk", "dusk", -70, 0.45, 60, 22), ("falls", "dusk", "dusk", -60, 0.4, 50, 22),
 ]
+# The first seconds. They begin where the others are at half, at rest: the very first frame has to be a good picture.
+HOOK = [("dragon", "fire", "night", -44, 0.7, -14, 42), ("dragon", "eye", "night", 50, 0.5, 10, 42)]
 
 
 def way(u):
@@ -48,7 +50,7 @@ def main():
     o = a.parse_args()
     linear = (np.arange(256) / 255.0) ** 2.2
     server, open_ = None, None
-    for n, (name, shot, hour, turn, near, climb, frames) in sorted(enumerate(MAIN + LAST), key=lambda v: v[1][0]):
+    for n, (name, shot, hour, turn, near, climb, frames) in sorted(enumerate(MAIN + LAST + HOOK), key=lambda v: v[1][0]):
         if o.only and str(n) not in o.only.split(","):
             continue
         if open_ != name:
@@ -66,7 +68,7 @@ def main():
             # The shutter is open for 0.7 of a frame.
             for k in range(o.blur):
                 u = min((f + 0.7 * k / o.blur) / (frames - 1), 1)
-                w = way(u)
+                w = way(0.5 + u / 2 if n >= len(MAIN + LAST) else u)
                 angle = math.radians(turn) * w
                 d = at - to
                 s = 1 + near * abs(w) if w < 0 else 1 - 0.3 * near * w

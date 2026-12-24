@@ -14,7 +14,7 @@ import subprocess
 
 import moderngl
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 import castle
 import film as p
@@ -202,8 +202,43 @@ class Cut:
 
     # The parts.
 
+    def hook(self, t, b):
+        """Whoever scrolls by decides within a second: fire, and what it is about, from the first frame on."""
+        n, at, beats, line = [v for v in ((27, 0, 2, "AN AI BUILT THIS."), (28, 2, 2, f"{self.blocks['dragon']:,} BLOCKS."), (22, 4, 1, "AND THIS."), (26, 5, 1, "AND THIS."),
+                                          (23, 6, 1, "AND THIS."), (24, 7, 1, "AND THIS.")) if v[1] <= b][-1]
+        q = b - at
+        s = q * BEAT
+        im = self.dive(n, q, beats)
+        dark = np.asarray(im.resize((32, 18))).mean() < 75
+
+        def make():
+            size = 340
+            while p.font("word", size).getlength(line) > W - 130:
+                size -= 4
+            m = p.plate(line, size, 7 + len(line))
+            letters = Image.new("L", (W, H))
+            letters.paste(255, ((W - m.width) // 2, H - 60 - (m.height + size) // 2), m)
+            o = Image.new("RGBA", (W, H))
+            o.paste((0, 0, 0, 255), (0, 0), letters.filter(ImageFilter.GaussianBlur(22)).point(lambda v: int(v * 0.8)))
+            o.paste((*WHITE, 255), (0, 0), letters)
+            return o
+        x, y, a = shake(t, s, 0.03 if b >= 2 else 0.0)
+        first = b < 2
+        return dict(one=Image.composite(im, self.ground, self.fade()), over=p.once(("hook", line), make), pose=(x, y, 1.02 if not first else 1.0, a), glow=0.6 if dark else 0.08, floor=0.42 if dark else 0.85,
+                    own=1.0, expose=2.0 if dark else 1.05, split=0 if first else 0.02 * math.exp(-s * 9), flash=(1, 0.35, 0.2, 0 if first else 0.16 * math.exp(-s * 24)),
+                    slip=(0, 0 if first else 0.03 * math.exp(-s * 26)))
+
+    def fade(self):
+        """Darker towards the lower edge, for the words there."""
+        def make():
+            y = np.clip((np.linspace(0, 1, H) - 0.6) / 0.4, 0, 1)
+            return Image.fromarray(np.repeat((255 * (1 - 0.72 * y)).astype("uint8")[:, None], W, 1))
+        return p.once("fade", make)
+
     def intro(self, t, b):
-        cues = [(0, ["YOUR"], 0), (2, ["AGENT"], 0), (4, ["BUILDS"], 1), (6, ["MINE", "CRAFT."], 0), (8, ["LET IT"], 0), (10, ["SEE."], 2), (12, ["LET"], 1), (13, ["IT"], 0), (14, ["SEE."], 2), (15.5, None, 0)]
+        if b < 8:
+            return self.hook(t, b)
+        cues = [(8, ["NOW"], 0), (9, ["LET IT"], 1), (10, ["SEE."], 2), (12, ["LET"], 1), (13, ["IT"], 0), (14, ["SEE."], 2), (15.5, None, 0)]
         at, lines, how = [c for c in cues if c[0] <= b][-1]
         if lines is None:
             return dict(one=self.ground)

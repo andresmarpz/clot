@@ -47,6 +47,6 @@ What it claims, and how that was measured:
 - **The castle** plays with the times of a real run on a MacBook Pro (M5), the middle one of 15. An agent wrote the edits
   beforehand; the clock counts Clot's work and leaves out the start of the server and one picture to warm up. The pictures
   themselves were drawn on another computer.
-- **The charts** show [docs/BENCHMARKS.md](../../docs/BENCHMARKS.md), and the large number is always that of the village,
-  not the best one.
+- **The charts** show [docs/BENCHMARKS.md](../../docs/BENCHMARKS.md), and the large number is always that of the dragon:
+  chosen before its times were known.
 - **The builds that grow** are sped up, and the film says so. The flights weren't drawn in real time.
