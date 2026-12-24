@@ -2,9 +2,9 @@
 
     python live.py steps castle OUT [--runs 5]             one edit and one picture for each step of STEPS
     python live.py grow dragon OUT [--edits 90]            the same for the stages of a sculpture, in so many edits
-    python live.py fly dragon OUT [--frames 240] [--around x,y,z --far R --high H --turn DEGREES] [--time day,dusk,night]
+    python live.py fly dragon OUT --file F [--frames 240] [--turn DEGREES] [--time day,dusk,night]    around a shot
 
-`--size 1280x720`, `--shot hero`, `--file F` for `fly`, and `--no-pictures`, which only measures. A time is what an agent
+`--size 1280x720`, `--shot hero`, and `--no-pictures`, which only measures. A time is what an agent
 waits: from sending the edit until its whole picture is there. OUT gets the pictures and `times.json`.
 """
 import argparse
@@ -14,6 +14,7 @@ import json
 import math
 import pathlib
 import platform
+import re
 import statistics
 import subprocess
 import tempfile
@@ -111,12 +112,8 @@ def main():
     a.add_argument("--edits", type=int, default=90)
     a.add_argument("--frames", type=int, default=240)
     a.add_argument("--file", type=pathlib.Path)
-    a.add_argument("--around")
-    a.add_argument("--far", type=float, default=0)
-    a.add_argument("--high", type=float, default=0)
-    a.add_argument("--start", type=float, default=40)
-    a.add_argument("--turn", type=float, default=120)
-    a.add_argument("--time", default="day")
+    a.add_argument("--turn", type=float, default=60)
+    a.add_argument("--time")
     a.add_argument("--no-pictures", action="store_true")
     o = a.parse_args()
     o.out.mkdir(parents=True, exist_ok=True)
@@ -125,21 +122,23 @@ def main():
     note = {"scene": o.scene, "size": o.size, "system": platform.platform(), "machine": platform.machine()}
     if o.what == "fly":
         s = Server(o.file.resolve().parent)
-        s.call("open", file=o.file.name)
-        at = [float(v) for v in o.around.split(",")]
-        times = o.time.split(",")
+        blocks = int(re.search(r"([\d,]+) blocks", s.call("open", file=o.file.name)[0])[1].replace(",", ""))
+        at, to = ([float(v) for v in view[k].split(",")] for k in ("from", "to"))
+        far, start = math.hypot(at[0] - to[0], at[2] - to[2]), math.atan2(at[0] - to[0], at[2] - to[2])
+        times = (o.time or view.get("time", "day")).split(",")
         s.call("look", **view)
         ms = []
         for i in range(o.frames):
             part = i / max(o.frames - 1, 1)
-            turn = math.radians(o.start + o.turn * (part - math.sin(2 * math.pi * part) / (2 * math.pi) * 0.5))
-            place = f"{at[0] + o.far * math.sin(turn):.2f},{at[1] + o.high:.2f},{at[2] + o.far * math.cos(turn):.2f}"
+            # The shot itself is the middle of the way, and the way begins and ends softly.
+            turn = start + math.radians(o.turn) * (part - 0.5 - math.sin(2 * math.pi * part) / (4 * math.pi))
+            place = f"{to[0] + far * math.sin(turn):.2f},{at[1]:.2f},{to[2] + far * math.cos(turn):.2f}"
             hour = times[min(int(part * len(times)), len(times) - 1)]
-            _, picture, took = s.call("look", **{"from": place, "to": o.around, "time": hour, "size": o.size})
+            _, picture, took = s.call("look", **dict(view, **{"from": place, "time": hour}))
             ms.append(took)
             if not o.no_pictures:
                 (o.out / f"{i:04}.png").write_bytes(picture)
-        note.update(clot=s.about, look=ms, median=statistics.median(ms))
+        note.update(clot=s.about, blocks=blocks, look=ms, median=statistics.median(ms))
         s.close()
         print(f"{o.scene}: {len(ms)} pictures, median {note['median']:.1f} ms each")
     else:
