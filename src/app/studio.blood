@@ -294,7 +294,7 @@ pub fn Studio.look(mut s: Studio, args: Vec<str>, mut steps: clot.steps.Steps) -
         o.origin = .Some(s.show(o.only, o.empty, mut steps)?)
         let card = o.gpu || s.fast
         s.held.ready(o, mut s.lib, mut s.scene, card, mut steps)?
-        let (c, said) = if card { clot.draw.compose_on(mut s.card, o, s.scene, s.lib, s.held, s.font, mut steps)? } else { clot.draw.compose(o, s.scene, s.lib, s.held, s.font, mut steps)? }
+        let (c, said) = if card { clot.draw.compose_on(mut s.card, o, s.scene, s.lib, s.held, s.font, mut steps)? } else { clot.draw.compose(o, s.scene, s.lib, mut s.held, s.font, mut steps)? }
         if !free { out.push("$v: ") }
         out.push(said)
         list.push(move c)

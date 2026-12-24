@@ -1,0 +1,221 @@
+/// Which parts of a picture have to be drawn again: what changed between two lists of quads, where that lies on the screen,
+/// and the rows and columns that this asks for.
+namespace clot.dirty
+
+/// Pixels of a tile, each way. Every number that a picture is shrunk by divides it, and two make a band of the renderer.
+pub const TILE: u64 = 24
+/// Quads that are looked at to find the old ones again after some came or went.
+const AHEAD: u64 = 64
+
+/// The tiles of a picture that have to be drawn again.
+pub struct Mask {
+    pub w: u64
+    pub h: u64
+    priv across: u64
+    priv down: u64
+    priv bits: Vec<bool>
+    priv count: u64
+}
+
+/// What is to be drawn: for each band of a sheet, some rectangles that don't overlap, from x and y up to and without x
+/// and y.
+pub struct Region {
+    pub bands: Vec<Vec<[i64; 4]>>
+}
+
+/// The whole of a picture of `w` by `h` with bands of `rows`.
+pub fn everything(w: u64, h: u64, rows: u64) -> Region {
+    let bands: Vec<Vec<[i64; 4]>> = []
+    for i in 0..(h + rows - 1) / rows { bands.push([[0, (i * rows).to_i64(), w.to_i64(), std.num.min((i + 1) * rows, h).to_i64()]]) }
+    Region { bands: move bands }
+}
+
+pub fn Mask.new(w: u64, h: u64) -> Mask {
+    let across = (w + TILE - 1) / TILE
+    let down = (h + TILE - 1) / TILE
+    Mask { w, h, across, down, bits: Vec.filled(across * down, false), count: 0 }
+}
+
+/// How much of the picture it is, 0 to 1.
+pub fn Mask.share(m: Mask) -> f32 { m.count.to_f32() / std.num.max(m.across * m.down, 1).to_f32() }
+
+pub fn Mask.fill(mut m: Mask) {
+    std.slice.fill(mut m.bits.view_of_mut(), true)
+    m.count = m.across * m.down
+}
+
+/// The tiles under some pixels, from and up to and without, across and down. None if these are all beside the picture.
+priv fn Mask.under(m: Mask, b: [f32; 4]) -> Option<[u64; 4]> {
+    if !(b[2] >= 0.0 && b[3] >= 0.0 && b[0] < m.w.to_f32() && b[1] < m.h.to_f32()) { return .None }
+    let x = std.f32.max(b[0], 0.0).to_u64() / TILE
+    let y = std.f32.max(b[1], 0.0).to_u64() / TILE
+    .Some([x, y, std.num.min(std.f32.min(b[2], m.w.to_f32()).to_u64() / TILE + 1, m.across), std.num.min(std.f32.min(b[3], m.h.to_f32()).to_u64() / TILE + 1, m.down)])
+}
+
+/// Widens a box of pixels, from and up to, by a point after the camera that is before the eye.
+priv fn Mask.take(m: Mask, c: math.Vec4, mut b: [f32; 4]) {
+    let x = (c.x / c.w + 1.0) * m.w.to_f32() * 0.5
+    let y = (1.0 - c.y / c.w) * m.h.to_f32() * 0.5
+    b = [std.f32.min(b[0], x), std.f32.min(b[1], y), std.f32.max(b[2], x), std.f32.max(b[3], y)]
+}
+
+/// The tiles that the space between some points may show in after a camera, with two pixels to spare. What of it is
+/// behind the eye is cut off where its edges, which are among the lines between the points, cross that plane.
+priv fn Mask.around(m: Mask, points: [math.Vec3], camera: math.Mat4) -> Option<[u64; 4]> {
+    let b: [f32; 4] = [std.f32.MAX, std.f32.MAX, -std.f32.MAX, -std.f32.MAX]
+    let behind: u64 = 0
+    for p in points {
+        let c = camera.mul_vec4(p.extend(1.0))
+        if c.z < 0.0 || c.w < 0.000_1 {
+            behind += 1
+            continue
+        }
+        m.take(c, mut b)
+    }
+    if behind == points.len() { return .None }
+    if behind > 0 {
+        for p in points {
+            let near = camera.mul_vec4(p.extend(1.0))
+            if !(near.z >= 0.0 && near.w >= 0.000_1) { continue }
+            for q in points {
+                let far = camera.mul_vec4(q.extend(1.0))
+                if far.z >= 0.0 { continue }
+                let t = near.z / (near.z - far.z)
+                let at = math.Vec4.new(near.x + (far.x - near.x) * t, near.y + (far.y - near.y) * t, 0.0, near.w + (far.w - near.w) * t)
+                if at.w < 0.000_1 { return .Some([0, 0, m.across, m.down]) }
+                m.take(at, mut b)
+            }
+        }
+    }
+    m.under([b[0] - 2.0, b[1] - 2.0, b[2] + 2.0, b[3] + 2.0])
+}
+
+/// Marks what a camera sees of the space between some points.
+pub fn Mask.mark(mut m: Mask, points: [math.Vec3], camera: math.Mat4) {
+    let .Some(t) = m.around(points, camera) else { return }
+    for y in t[1]..t[3] {
+        for x in t[0]..t[2] {
+            let n = y * m.across + x
+            if !m.bits[n] {
+                m.bits[n] = true
+                m.count += 1
+            }
+        }
+    }
+}
+
+/// Whether anything of that space may be in a marked tile.
+pub fn Mask.touches(m: Mask, points: [math.Vec3], camera: math.Mat4) -> bool {
+    let .Some(t) = m.around(points, camera) else { return false }
+    for y in t[1]..t[3] {
+        for x in t[0]..t[2] { if m.bits[y * m.across + x] { return true } }
+    }
+    false
+}
+
+/// The marked tiles as rectangles in bands of `rows`, which two tiles fill. Runs with one clean tile between them are one.
+/// The clean tiles that a rectangle takes in are marked too, as all of it is drawn again.
+pub fn Mask.areas(mut m: Mask, rows: u64) -> Region {
+    let bands: Vec<Vec<[i64; 4]>> = []
+    for band in 0..(m.h + rows - 1) / rows {
+        let top = band * rows / TILE
+        let end = std.num.min((band + 1) * rows / TILE + (if (band + 1) * rows % TILE > 0 { 1 } else { 0 }), m.down)
+        let out: Vec<[i64; 4]> = []
+        let open = false
+        let run: [u64; 4] = [0, 0, 0, 0]
+        for x in 0..m.across {
+            let low = end
+            let high = top
+            for y in top..end {
+                if m.bits[y * m.across + x] {
+                    low = std.num.min(low, y)
+                    high = y + 1
+                }
+            }
+            if low >= high { continue }
+            if open && x <= run[2] + 1 {
+                run = [run[0], std.num.min(run[1], low), x + 1, std.num.max(run[3], high)]
+                continue
+            }
+            if open { out.push(m.cover(run)) }
+            run = [x, low, x + 1, high]
+            open = true
+        }
+        if open { out.push(m.cover(run)) }
+        bands.push(move out)
+    }
+    Region { bands: move bands }
+}
+
+/// Marks tiles, from and up to and without, across and down, and gives back their pixels.
+priv fn Mask.cover(mut m: Mask, t: [u64; 4]) -> [i64; 4] {
+    for y in t[1]..t[3] { for x in t[0]..t[2] { m.bits[y * m.across + x] = true } }
+    [(t[0] * TILE).to_i64(), (t[1] * TILE).to_i64(), std.num.min(t[2] * TILE, m.w).to_i64(), std.num.min(t[3] * TILE, m.h).to_i64()]
+}
+
+priv fn same_place(a: clot.quad.Quad, b: clot.quad.Quad) -> bool {
+    for k in 0u64..4 { if a.corners[k].at != b.corners[k].at { return false } }
+    true
+}
+
+/// Whether two quads give the same pixels.
+priv fn same(a: clot.quad.Quad, b: clot.quad.Quad) -> bool {
+    if a.texture != b.texture || a.light != b.light || a.kind != b.kind || a.sun != b.sun { return false }
+    for k in 0u64..4 {
+        if a.corners[k].at != b.corners[k].at || a.corners[k].u != b.corners[k].u || a.corners[k].v != b.corners[k].v { return false }
+        if a.tones[k] != b.tones[k] { return false }
+    }
+    true
+}
+
+/// A list of quads, and for those that have one the block that each belongs to.
+pub struct List {
+    pub quads: Vec<clot.quad.Quad>
+    pub cells: Vec<[i64; 3]>
+}
+
+priv fn equal(a: List, i: u64, b: List, j: u64) -> bool {
+    (a.cells.len() == 0 || a.cells[i] == b.cells[j]) && same(a.quads[i], b.quads[j])
+}
+
+priv fn corners(q: clot.quad.Quad) -> [math.Vec3; 4] { [q.corners[0].at, q.corners[1].at, q.corners[2].at, q.corners[3].at] }
+
+/// Adds the corners of the quads that are only in one of two lists. Those that it doesn't add are in both in the same
+/// order, so that a tile which no added quad touches sees the same quads as before. It doesn't find the fewest, which
+/// only costs time.
+pub fn changed(old: List, new: List, mut out: Vec<[math.Vec3; 4]>) {
+    let n = old.quads.len()
+    let m = new.quads.len()
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < n && j < m {
+        if equal(old, i, new, j) {
+            i += 1
+            j += 1
+            continue
+        }
+        // The same face in another light: the next ones go on as before.
+        let gone: u64 = 1
+        let come: u64 = 1
+        if !same_place(old.quads[i], new.quads[j]) {
+            for k in 1..AHEAD {
+                if j + k < m && equal(old, i, new, j + k) {
+                    gone = 0
+                    come = k
+                    break
+                }
+                if i + k < n && equal(old, i + k, new, j) {
+                    gone = k
+                    come = 0
+                    break
+                }
+            }
+        }
+        for k in 0..gone { out.push(corners(old.quads[i + k])) }
+        for k in 0..come { out.push(corners(new.quads[j + k])) }
+        i += gone
+        j += come
+    }
+    for k in i..n { out.push(corners(old.quads[k])) }
+    for k in j..m { out.push(corners(new.quads[k])) }
+}

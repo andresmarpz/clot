@@ -84,3 +84,19 @@ yet. It was measured in a run of its own, the oldest version directly after it, 
 Since `a4559e5` only what is near an edit gets new shadows, and hidden faces are skipped early; since 0.1.0 an edit changes
 the build where it is instead of a copy. In the run of `c067d9c` Blockscope took 45 ms for the city at 768 x 512. After three
 edits, and after 12 harder ones with lamps, holes and roofs, the picture was that of a fresh process, pixel for pixel.
+
+## Drawing over the last picture, on the processor
+
+After an edit with the same camera and size only what may have changed is drawn again. On a busy Windows computer without
+the card, from the edit of a few blocks to the new picture, 768 x 512, in milliseconds, medians before and after:
+
+| Build | With light | `--flat` |
+|---|---|---|
+| house | 31 to 20 | 17 to 6 |
+| village-128 | 77 to 18 | 49 to 14 |
+| city-200 | 155 to 57 | 114 to 35 |
+
+The drawing alone went from 14 to 1 ms for the house and from 105 to 10 for the city; shrinking, from 3 to 4 ms down to
+half a millisecond. The first picture and new views took as long as before. It holds about 12 MB more at 768 x 512
+after one view and 30 MB after many, and 50 MB at 1600 x 900. Not measured on the Mac, and the tables above are from
+before this.

@@ -1,0 +1,205 @@
+/// The last pictures of the processor, so that after an edit only the part is drawn again that the edit can have changed.
+/// What a picture is like afterwards is what it would be if it were drawn from nothing.
+namespace clot.repaint
+
+/// Large pixels up to which one picture is kept, about 46 MB.
+const LARGEST: u64 = 6_000_000
+/// Large pixels up to which several are kept together, about 29 MB: two of 768x512, or one set of four views.
+const TOGETHER: u64 = 3_600_000
+/// Rows of a band of the renderer.
+pub const ROWS: u64 = 48
+/// Changes up to which they are followed; after more, little of a picture would stay as it was.
+const QUADS: u64 = 60_000
+const SPREADS: u64 = 3000
+/// The longest stretch along the sun that is looked at as one, in blocks.
+const STRETCH: f32 = 4.0
+
+/// A picture that was drawn: large with its depths, and as it was shrunk, before anything was written into it. `mask` is
+/// what changed since.
+pub struct Picture {
+    pub camera: math.Mat4
+    /// The size that was asked for, and how many times that it was drawn.
+    pub w: u64
+    pub h: u64
+    pub fine: u64
+    /// The colour of the water in which the eye was.
+    pub dive: Option<u32>
+    pub big: clot.raster.Sheet
+    pub small: clot.picture.Canvas
+    pub mask: clot.dirty.Mask
+}
+
+/// The pictures that are kept, the last one at the end.
+pub struct Pictures {
+    list: Vec<Picture>
+    /// Whether no picture is kept, as there will be no second one.
+    pub off: bool
+}
+
+pub fn none() -> Pictures { Pictures { list: [], off: false } }
+
+pub fn Pictures.any(p: Pictures) -> bool { p.list.len() > 0 }
+
+/// Whether a picture of this many large pixels is worth keeping.
+pub fn fits(w: u64, h: u64) -> bool { w * h <= LARGEST }
+
+/// Takes out the picture from this camera in this size, if there is one.
+pub fn Pictures.take(mut p: Pictures, camera: math.Mat4, w: u64, h: u64, fine: u64, dive: Option<u32>) -> Option<Picture> {
+    for i in 0..p.list.len() {
+        if p.list[i].camera == camera && p.list[i].w == w && p.list[i].h == h && p.list[i].fine == fine && p.list[i].dive == dive {
+            let found: Option<Picture> = try p.list.remove(i)
+            return found
+        }
+    }
+    .None
+}
+
+priv fn pixels(p: Picture) -> u64 { p.big.w * p.big.h }
+
+/// Takes out the oldest picture if it has the size of a new one and there is no room for both, so that the new one can be
+/// drawn into its memory: fresh memory costs time.
+pub fn Pictures.spare(mut p: Pictures, w: u64, h: u64, fine: u64) -> Option<Picture> {
+    let sum = w * h * fine * fine
+    for one in p.list { sum += pixels(one) }
+    if sum <= TOGETHER || p.list.len() == 0 || p.list[0].w != w || p.list[0].h != h || p.list[0].fine != fine { return .None }
+    let found: Option<Picture> = try p.list.remove(0)
+    let .Some(old) = found else { return .None }
+    old.mask.fill()
+    .Some(move old)
+}
+
+/// Keeps a picture, and lets go of old ones that there is no room for.
+pub fn Pictures.keep(mut p: Pictures, move picture: Picture) {
+    p.list.push(move picture)
+    let sum: u64 = 0
+    for one in p.list { sum += pixels(one) }
+    while sum > TOGETHER && p.list.len() > 1 {
+        sum -= pixels(p.list[0])
+        let _ = try p.list.remove(0)
+    }
+}
+
+priv fn cells(panes: Vec<clot.scene.Pane>) -> clot.dirty.List {
+    let out = clot.dirty.List { quads: Vec.with_capacity(panes.len()), cells: Vec.with_capacity(panes.len()) }
+    for p in panes {
+        out.quads.push(p.quad)
+        out.cells.push(p.cell)
+    }
+    out
+}
+
+/// The corners of the quads that came or went in the parts that were made anew. None if that can't be said.
+priv fn quads(d: clot.scene.Drawing) -> Option<Vec<[math.Vec3; 4]>> {
+    if d.anew { return .None }
+    let out: Vec<[math.Vec3; 4]> = []
+    for old in d.gone {
+        let before = clot.dirty.List { quads: old.quads.clone(), cells: [] }
+        let after = clot.dirty.List { quads: d.quads[old.part].clone(), cells: [] }
+        clot.dirty.changed(before, after, mut out)
+        clot.dirty.changed(cells(old.panes), cells(d.panes[old.part]), mut out)
+        if out.len() > QUADS { return .None }
+    }
+    .Some(move out)
+}
+
+/// The space in which a face may be in another light since the sun saw these pixels of its picture change. It is between
+/// what was there and what is there now.
+priv fn shaded(sun: clot.raster.Sun, spreads: Vec<clot.raster.Spread>, mut out: Vec<[math.Vec3; 8]>) {
+    let m = sun.matrix
+    let x = math.Vec3.new(m.x_axis.x, m.y_axis.x, m.z_axis.x)
+    let y = math.Vec3.new(m.x_axis.y, m.y_axis.y, m.z_axis.y)
+    let z = math.Vec3.new(m.x_axis.z, m.y_axis.z, m.z_axis.z)
+    let det = x.dot(y.cross(z))
+    let u = y.cross(z).scale(1.0 / det)
+    let v = z.cross(x).scale(1.0 / det)
+    let w = x.cross(y).scale(1.0 / det)
+    let side = sun.seen.w.to_f32()
+    // A face is asked a little off itself, and its neighbours in the sun's picture are asked too.
+    let off = 3.0 * sun.grain / sun.span
+    let slack = clot.raster.SLACK / sun.span
+    let stretch = STRETCH / sun.span
+    for s in spreads {
+        // Where the sun saw nothing, a face may lie as far as the box of the build reaches.
+        let low = std.f32.max(s.low, 0.9) - off - slack
+        let high = std.f32.min(s.high, 2.1) + off
+        let left = (s.area[0].to_f32() - 5.0) / side * 2.0 - 1.0
+        let right = (s.area[2].to_f32() + 5.0) / side * 2.0 - 1.0
+        let top = 1.0 - (s.area[1].to_f32() - 5.0) / side * 2.0
+        let bottom = 1.0 - (s.area[3].to_f32() + 5.0) / side * 2.0
+        let from = low
+        while from < high {
+            let to = std.f32.min(from + stretch, high)
+            let hull: [math.Vec3; 8] = [math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO]
+            for i in 0u64..8 {
+                let a = if i & 1 == 0 { left } else { right }
+                let b = if i & 2 == 0 { top } else { bottom }
+                let c = 2.0 - (if i & 4 == 0 { from } else { to })
+                hull[i] = u.scale(a - m.w_axis.x).add(v.scale(b - m.w_axis.y)).add(w.scale(c - m.w_axis.z))
+            }
+            out.push(hull)
+            from = to
+        }
+    }
+}
+
+/// Marks in the pictures what became of the drawing: the parts that were made anew, and the picture of the sun. `spreads`
+/// is what changed in that one, if it is known. What can't be followed lets go of all pictures.
+pub fn Pictures.follow(mut p: Pictures, d: clot.scene.Drawing, sun: clot.raster.Sun, spreads: Option<Vec<clot.raster.Spread>>) {
+    if p.list.len() == 0 { return }
+    let changed = quads(d)
+    if changed is .None || spreads is .None {
+        p.list.clear()
+        return
+    }
+    let faces = changed ?? []
+    let moved = spreads ?? []
+    if moved.len() > SPREADS {
+        p.list.clear()
+        return
+    }
+    let shadows: Vec<[math.Vec3; 8]> = []
+    if moved.len() > 0 { shaded(sun, moved, mut shadows) }
+    for i in 0..p.list.len() {
+        for f in faces { p.list[i].mask.mark(f, p.list[i].camera) }
+        for s in shadows { p.list[i].mask.mark(s, p.list[i].camera) }
+    }
+}
+
+/// The corners of a box of blocks, with the few blocks around it that its faces may reach into.
+priv fn around(low: [i64; 3], high: [i64; 3]) -> [math.Vec3; 8] {
+    let hull: [math.Vec3; 8] = [math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO]
+    for c in 0u64..8 {
+        let x = if c & 1 == 0 { low[0] - 3 } else { high[0] + 3 }
+        let y = if c & 2 == 0 { low[1] - 3 } else { high[1] + 3 }
+        let z = if c & 4 == 0 { low[2] - 3 } else { high[2] + 3 }
+        hull[c] = math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32())
+    }
+    hull
+}
+
+/// Which quads of each part can be in a marked tile, so that the others needn't be looked at.
+pub fn near(d: clot.scene.Drawing, mask: clot.dirty.Mask, camera: math.Mat4) -> clot.raster.Near {
+    let width = std.num.max((d.high[0] - d.low[0] + 63) / 64, 8)
+    let lists: Vec<u64> = []
+    for i in 0..d.quads.len() {
+        let (low, high) = d.boxes[i]
+        // Entities have no box.
+        if d.quads[i].len() == 0 || low[0] > high[0] {
+            lists.push(if d.quads[i].len() == 0 { 0u64 } else { std.u64.MAX })
+            continue
+        }
+        let bits: u64 = 0
+        // Most parts are nowhere near.
+        if mask.touches(around(low, high), camera) {
+            for k in 0u64..64 {
+                // A quad is counted by its first corner, which may be a block or two off its own.
+                let from = if k == 0 { low[0] } else { std.num.max(low[0], k.to_i64() * width) }
+                let to = if k == 63 { high[0] } else { std.num.min(high[0], (k.to_i64() + 1) * width) }
+                if from > to { continue }
+                if mask.touches(around([from, low[1], low[2]], [to, high[1], high[2]]), camera) { bits = bits | 1u64 << k.to_u32() }
+            }
+        }
+        lists.push(bits)
+    }
+    clot.raster.Near { lists: move lists, scale: 1.0 / width.to_f32() }
+}

@@ -11,12 +11,15 @@ priv fn jar() -> Vec<u8> fails { zip.Error, image.Error } {
     out.put("version.json", std.bytes.of_str("{\"world_version\":4242}"), .Stored)?
     out.put("assets/minecraft/textures/block/white.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [160, 128, 80, 255] })?, .Stored)?
     out.put("assets/minecraft/textures/block/water_still.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [160, 128, 80, 255] })?, .Stored)?
+    out.put("assets/minecraft/textures/block/clear.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [60, 90, 200, 120] })?, .Stored)?
     // Spaces alone, so that words on signs can be drawn: they stay blank.
     json(mut out, "font/default", "{'providers':[{'type':'space','advances':{' ':4}}]}")?
     let f = "{'texture':'#all'}"
     let all = "'faces':{'down':$f,'up':$f,'north':$f,'south':$f,'west':$f,'east':$f}"
     json(mut out, "models/block/full", "{'textures':{'all':'block/white'},'elements':[{'from':[0,0,0],'to':[16,16,16],$all}]}")?
     json(mut out, "models/block/low", "{'textures':{'all':'block/white'},'elements':[{'from':[0,0,0],'to':[16,8,16],$all}]}")?
+    json(mut out, "models/block/clear", "{'textures':{'all':'block/clear'},'elements':[{'from':[0,0,0],'to':[16,16,16],$all}]}")?
+    json(mut out, "blockstates/glass", "{'variants':{'':{'model':'block/clear'}}}")?
     json(mut out, "models/block/post", "{'textures':{'all':'block/white'},'elements':[{'from':[6,0,6],'to':[10,16,10],$all}]}")?
     json(mut out, "blockstates/water", "{'variants':{'':{'model':'block/water'}}}")?
     for b in ["stone", "oak_planks", "spruce_planks", "glowstone"] { json(mut out, "blockstates/$b", "{'variants':{'':{'model':'block/full'}}}")? }
@@ -315,6 +318,106 @@ test "after edits the shadows are still those of a build drawn from nothing" {
             t.change = 2
             assert s.look(args, mut steps)?.0.colour == t.look(args, mut steps)?.0.colour
         }
+    }
+}
+
+/// After an edit only the part of the last picture is drawn again that may have changed. Each way of looking has a studio
+/// of its own, as another time or cut draws all anew; the box of the build stays, so that the camera does too.
+test "after edits a picture drawn over the last one is the same as one drawn from nothing" {
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+        let steps = clot.steps.Steps.new()
+        let start = "fill 0..35,0,0..35 stone\nfill 0,14,0 stone\nfill 35,14,35 stone\nwalls 6..16,1..6,6..16 oak_planks\nfill 20..30,1,4..14 water\nfill 4..30,9,22 oak_slab\nfill 22..28,1..5,24 glass"
+        let ways: [str; 8] = [
+            "--size 200x150"
+            "--size 200x150 --time night --view north-west"
+            "--size 200x150 --flat --view south-west"
+            "--size 200x150 --cut 5 --dark --view top"
+            "--size 200x150 --from 40,16,44 --to 14,2,12"
+            // The eye is in the pool.
+            "--size 200x150 --from 21.5,1.5,6 --to 29,1.5,12"
+            "--size 320x200 --view south-east,top"
+            "--size 200x150 --view top --grid --label 20,1,20=HERE"
+        ]
+        let list: Vec<Studio> = []
+        let options: Vec<Vec<str>> = []
+        for way in ways {
+            let s = studio()?
+            s.edit(start)?
+            // Some that `undo` may take back.
+            for more in ["fill 3,1,3 stone", "fill 4,1,3 stone", "fill 5,1,3 stone", "fill 6,1,3 stone"] { s.edit(more)? }
+            let args: Vec<str> = []
+            for w in way.split(" ") { args.push(w.clone()) }
+            let _ = s.look(args, mut steps)?
+            list.push(move s)
+            options.push(move args)
+        }
+        let wrong: Vec<str> = []
+        let roll: u64 = 11
+        for turn in 0u64..24 {
+            let dice: Vec<u64> = []
+            for _ in 0u64..4 {
+                roll = (roll * 1103515245 + 12345) % 2147483648
+                dice.push(roll >> 8)
+            }
+            let x = 2 + dice[0] % 30
+            let y = 1 + dice[1] % 8
+            let z = 2 + dice[2] % 30
+            let line = match dice[3] % 9 {
+                0 => "undo"
+                1 => "fill $x,$y,$z glowstone"
+                2 => "fill $x..${x + 3},0..$y,$z..${z + 2} air"
+                3 => "fill $x,1..$y,$z oak_planks"
+                4 => "fill $x..${x + 2},1,$z..${z + 2} water"
+                5 => "fill $x,$y,$z glass"
+                6 => "fill $x..${x + 4},$y,$z oak_fence"
+                7 => "fill $x..${x + 3},1..$y,$z air"
+                _ => "fill $x,${y + 4},$z stone"
+            }
+            for i in 0..list.len() {
+                let _ = list[i].edit(line) catch { clot.Bad => "" }
+                let t = studio()?
+                t.build = list[i].build.clone()
+                t.change = 2
+                let mine = list[i].look(options[i], mut steps)?
+                let fresh = t.look(options[i], mut steps)?
+                if mine.0.colour != fresh.0.colour || mine.1 != fresh.1 { wrong.push("turn $turn, ${ways[i]}: $line") }
+            }
+        }
+        assert std.text.join(wrong, "\n") == ""
+    }
+}
+
+/// What is drawn again is rectangles, which take in clean tiles too: all the faces in those are wanted, not only the faces
+/// near a change. Here a tile is some twenty blocks wide, and two changes have a clean one between them.
+test "what lies between two changes is drawn again with them" {
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+        let steps = clot.steps.Steps.new()
+        let args: Vec<str> = ["--size", "100x100", "--fine", "1", "--view", "top", "--flat"]
+        let s = studio()?
+        s.edit("fill 0..89,0,0..89 stone\nfill 0,5,0 stone")?
+        let _ = s.look(args, mut steps)?
+        s.edit("fill 20,3,44 oak_planks\nfill 72,3,44 oak_planks")?
+        let t = studio()?
+        t.build = s.build.clone()
+        t.change = 2
+        assert s.look(args, mut steps)?.0.colour == t.look(args, mut steps)?.0.colour
+    }
+}
+
+/// A higher build has more parts, and then the drawing starts over: without light and with a fixed eye nothing else says
+/// that the picture before it is of no use.
+test "a build that grows under a fixed eye is drawn from nothing" {
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+        let steps = clot.steps.Steps.new()
+        let args: Vec<str> = ["--size", "200x150", "--flat", "--from", "60,3,10", "--to", "10,6,10"]
+        let s = studio()?
+        s.edit("fill 0..20,0,0..20 stone\nwalls 4..12,1..9,4..12 oak_planks")?
+        let _ = s.look(args, mut steps)?
+        s.edit("fill 4..12,1..9,4..12 air\nfill 16,18,16 stone")?
+        let t = studio()?
+        t.build = s.build.clone()
+        t.change = 2
+        assert s.look(args, mut steps)?.0.colour == t.look(args, mut steps)?.0.colour
     }
 }
 

@@ -15,14 +15,14 @@ those below. `tools/check_layers.py` checks that, in CI too; with `--graph` it p
 
 | Folder | What it knows | Files |
 |---|---|---|
-| `graphics` | Pixels and quads. Nothing of Minecraft | `picture`, `quad`; `raster`, the renderer on the processor; `camera`; `png` |
+| `graphics` | Pixels and quads. Nothing of Minecraft | `picture`, `quad`; `raster`, the renderer on the processor, with `dirty`, what of a picture to draw again; `camera`; `png` |
 | `platform` | The system | `win`, calls into Windows and COM; `launch`, the window as a process of its own |
 | `game` | The player's game and its data | `install`, where it is; `jar`; `nbt`; `state`, block states; `assets`, models and textures; `font` |
 | `models` | How a block or an entity looks, and what it does to light | `bake`, states as faces; `rig`, `shapes`, blocks that the game draws in code; `signs`; `beings`, entities; `glow`; `catalog`, which blocks there are |
 | `schematic` | A build and its file | `litematic` reads; `write`; `build`, blocks that can change; `area`, boxes as text |
 | `editor` | Changing and asking | `edit`, the steps; `join`, fences, stairs, doors; `turn`; `ask`, answers as text |
 | `world` | A build in its light | `scene`, all faces that can be seen; `light`; `hour`, colours of the time of day |
-| `render` | From a scene to a picture | `options`; `draw`; `gpu`, the renderer on the card; `grid`, `label`; `steps`, how long each took |
+| `render` | From a scene to a picture | `options`; `draw`, with `repaint`, the last pictures of the processor; `gpu`, the renderer on the card; `grid`, `label`; `steps`, how long each took |
 | `app` | What stays open | `studio`, the build with all that is kept; `mcp`, the server; `live`, the page for the player, with `wire`, its format, and `page`, made from `web/live.html`; `window` |
 | `cli` | The commands | `run`, `commands`, `inspect`, `usage`; `sample` and `bench`, builds to look at and to measure with |
 
@@ -56,7 +56,10 @@ without a change in those that use it.
    the build, all light is worked out anew and compared by `Field.changes`.
 4. `Scene.draw_over` makes new faces only for parts of the build, 16 rows of one layer each, that changed or have a
    change nearby. The others keep theirs.
-5. The picture from the sun is drawn, then that from the eye. The card gets only the parts that are new.
+5. The picture from the sun is drawn, then that from the eye. The card gets only the parts that are new. On the
+   processor, `clot.repaint` keeps the last large pictures: the faces that came or went, and the space along the sun
+   whose shadows changed, mark tiles of 24 pixels, and only these are drawn and shrunk again. Another camera or size,
+   time or cut, a build that grew, or water around the eye that changed draws all of it.
 6. `clot.png` packs the picture on all cores.
 
 Another view of the same build needs only the last picture and step 6.

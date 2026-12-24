@@ -201,16 +201,20 @@ priv fn gloom(o: clot.options.Options, dark: Vec<[i64; 3]>, cut: i64) -> str {
 
 /// The sun with what it sees of a drawing. The graphics card draws that by itself. `old` is the sun of the drawing before it,
 /// at the same time of day, if since then only blocks between `low` and `high` changed: then only their part is drawn again.
-priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, hour: clot.hour.Hour, card: bool, move old: clot.raster.Sun, near: Option<([i64; 3], [i64; 3])>) -> clot.raster.Sun needs { std.tasks.Tasks } {
-    if !hour.sunny() { return clot.raster.no_sun() }
+/// With `watch` it also says where its picture is another than the old one, or nothing if that isn't known.
+priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, hour: clot.hour.Hour, card: bool, move old: clot.raster.Sun, near: Option<([i64; 3], [i64; 3])>, watch: bool) -> (clot.raster.Sun, Option<Vec<clot.raster.Spread>>) needs { std.tasks.Tasks } {
+    if !hour.sunny() { return (clot.raster.no_sun(), .Some([])) }
     let (c, wide, deep) = clot.camera.from_sun(vec(d.low), vec(d.high), hour.sun)
     let side = if card { 0 } else { SUN }
     let now = clot.raster.Sun { seen: clot.raster.Sheet.dark(0, 0), matrix: c.matrix, beam: hour.beam, span: deep, grain: wide / SUN.to_f32() }
-    if card { return now }
+    if card { return (move now, .None) }
+    let same = old.seen.w == side && old.matrix == c.matrix
+    let was: Option<clot.raster.Patch> = .None
+    let whole: Option<clot.raster.Sheet> = .None
     let area: [i64; 4] = [0, 0, side.to_i64(), side.to_i64()]
     let some: Vec<u64> = []
-    if near is .Some(b) && old.seen.w == side && old.matrix == c.matrix {
-        if b.0 == b.1 { return old }
+    if near is .Some(b) && same {
+        if b.0 == b.1 { return (move old, .Some([])) }
         // The faces of the blocks beside a change come and go too, and a model may reach out of its block.
         area = c.covers(vec(b.0).sub(math.Vec3.splat(REACH)), vec(b.1).add(math.Vec3.splat(REACH)), side)
         for i in 0..d.quads.len() {
@@ -225,12 +229,17 @@ priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, hour: 
             if own[0] < area[2] && area[0] < own[2] && own[1] < area[3] && area[1] < own[3] { some.push(i) }
         }
         now.seen = std.mem.replace(mut old.seen, clot.raster.Sheet.dark(0, 0))
+        if watch { was = .Some(now.seen.patch(area)) }
     } else {
         for i in 0..d.quads.len() { some.push(i) }
         now.seen = clot.raster.Sheet.dark(side, side)
+        if watch && same { whole = .Some(std.mem.replace(mut old.seen, clot.raster.Sheet.dark(0, 0))) }
     }
     clot.raster.shade(mut now.seen, d.quads, some, textures, c.matrix, area)
-    now
+    let moved: Option<Vec<clot.raster.Spread>> = .None
+    if was is .Some(patch) { moved = .Some(now.seen.since(patch)) }
+    if whole is .Some(before) { moved = .Some(now.seen.unlike(before)) }
+    (move now, move moved)
 }
 
 /// Whether two lists have the same quads in the same places.
@@ -253,8 +262,9 @@ pub fn picture(given: clot.options.Options, jar: [u8], file: [u8]) -> (clot.pict
 pub fn show(given: clot.options.Options, move files: clot.jar.Jar, file: [u8], mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let (o, l, s, font) = staged(given, move files, file, mut steps)?
     let held = nothing_held()
+    held.pictures.off = true
     held.ready(o, mut l, mut s, false, mut steps)?
-    compose(o, s, l, held, font, mut steps)?
+    compose(o, s, l, mut held, font, mut steps)?
 }
 
 /// The same from the graphics card.
@@ -312,10 +322,12 @@ pub struct Held {
     dark: Vec<[i64; 3]>
     /// The box around the blocks that changed since the drawing before, up to and without its second corner, if that is known.
     pub touched: Option<([i64; 3], [i64; 3])>
+    /// The last pictures of the processor, to be drawn over.
+    pub pictures: clot.repaint.Pictures
 }
 
 pub fn nothing_held() -> Held {
-    Held { key: "", number: 0, drawing: clot.scene.nothing_drawn(), light: clot.light.none(), made: "", sun: clot.raster.no_sun(), dark: [], touched: .None }
+    Held { key: "", number: 0, drawing: clot.scene.nothing_drawn(), light: clot.light.none(), made: "", sun: clot.raster.no_sun(), dark: [], touched: .None, pictures: clot.repaint.none() }
 }
 
 pub fn hour_of(o: clot.options.Options) -> clot.hour.Hour { if o.flat { clot.hour.flat() } else { clot.hour.named(o.time ?? "day") ?? clot.hour.flat() } }
@@ -326,6 +338,11 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
     let key = "$cut ${o.time ?? "day"} ${o.flat} ${o.dark} $card"
     if h.key == key { return }
     h.key = ""
+    // They are let go if something fails.
+    let off = h.pictures.off
+    let pictures = std.mem.replace(mut h.pictures, clot.repaint.none())
+    pictures.off = off
+    h.drawing.gone.clear()
     s.cut = cut
     let hour = hour_of(o)
     let light = clot.light.none()
@@ -373,7 +390,11 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
     }
     steps.done("faces")
     let sun = std.mem.replace(mut h.sun, clot.raster.no_sun())
-    h.sun = shine(h.drawing, l.textures, hour, card, move sun, near)
+    let (shone, moved) = shine(h.drawing, l.textures, hour, card, move sun, near, pictures.any())
+    pictures.follow(h.drawing, shone, moved)
+    h.drawing.gone.clear()
+    h.sun = move shone
+    h.pictures = move pictures
     h.light = move light
     h.made = move made
     h.dark = move dark
@@ -382,8 +403,8 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
 }
 
 /// One picture of a scene from what is held of it.
-pub fn compose(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library, held: Held, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
-    paint(o, s, l, held.drawing, held.sun, held.dark, font, mut steps)?
+pub fn compose(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library, mut held: Held, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+    paint(o, s, l, held.drawing, held.sun, held.dark, mut held.pictures, font, mut steps)?
 }
 
 /// Where the eye is, and what the names and numbers of a picture need.
@@ -454,19 +475,55 @@ priv fn dived(s: clot.scene.Scene, l: clot.bake.Library, d: clot.scene.Drawing, 
     .None
 }
 
-priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library, d: clot.scene.Drawing, sun: clot.raster.Sun, dark: Vec<[i64; 3]>, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library, d: clot.scene.Drawing, sun: clot.raster.Sun, dark: Vec<[i64; 3]>, mut pictures: clot.repaint.Pictures, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let hour = hour_of(o)
     let a = aim(o, s, d, font)?
     let fine = o.fine ?? FINE
-    let big = clot.raster.Sheet.new(o.w * fine, o.h * fine, hour.backdrop)
-    if !hour.flat { big.back(hour.behind(a.camera, big.h)) }
-    clot.raster.draw_lists(mut big, d.quads, l.textures, a.camera.matrix, !hour.flat, sun, true)
+    let camera = a.camera.matrix
+    let w = o.w * fine
+    let h = o.h * fine
+    let panes = d.far_first(a.camera)
+    let dive = dived(s, l, d, a.camera)
+    // Names are found in the depths of the solid faces alone, which what one looks through writes over.
+    let named = o.labels.len() > 0 || o.grid && !a.ruled
+    let keep = !pictures.off && clot.repaint.fits(w, h) && !(named && panes.len() > 0)
+    let before: Option<clot.repaint.Picture> = .None
+    if keep { before = pictures.take(camera, o.w, o.h, fine, dive) }
+    // Else one that is about to go gives its memory, all of which is then drawn again.
+    if keep && before is .None { before = pictures.spare(o.w, o.h, fine) }
+    let within = clot.dirty.everything(w, h, clot.repaint.ROWS)
+    let near = clot.raster.all_near()
+    let big = clot.raster.Sheet.dark(0, 0)
+    let small = clot.picture.Canvas.new(0, 0, 0)
+    match before {
+    .Some(kept) => {
+        // With most of it changed, finding what is clean costs more than it saves.
+        if kept.mask.share() < 0.7 {
+            within = kept.mask.areas(clot.repaint.ROWS)
+            near = clot.repaint.near(d, kept.mask, camera)
+        }
+        big = std.mem.replace(mut kept.big, clot.raster.Sheet.dark(0, 0))
+        small = std.mem.replace(mut kept.small, clot.picture.Canvas.new(0, 0, 0))
+        big.wipe(within, if hour.flat { Vec.filled(h, hour.backdrop) } else { hour.behind(a.camera, h) })
+    }
+    .None => {
+        big = clot.raster.Sheet.new(w, h, hour.backdrop)
+        if !hour.flat { big.back(hour.behind(a.camera, big.h)) }
+    }
+    }
+    clot.raster.draw_in(mut big, d.quads, l.textures, camera, !hour.flat, sun, true, within, near)
     let n = names(o, s, d, a, big)
-    clot.raster.draw_lists(mut big, [d.far_first(a.camera)], l.textures, a.camera.matrix, !hour.flat, sun, false)
-    if dived(s, l, d, a.camera) is .Some(water) { clot.raster.dive(mut big, clot.raster.Lens.of(a.camera.matrix, !hour.flat), water) }
-    let blank = big.written() == 0
+    clot.raster.draw_in(mut big, [move panes], l.textures, camera, !hour.flat, sun, false, within, clot.raster.all_near())
+    if dive is .Some(water) { clot.raster.dive(mut big, clot.raster.Lens.of(camera, !hour.flat), water, within) }
+    let blank = big.empty()
     steps.done("draw")
-    let small = clot.raster.shrink(big, fine)
+    // A picture that is all new is made by the shrinking, which is quicker than to fill one first.
+    if small.w == 0 { small = clot.raster.shrink(big, fine) } else { clot.raster.shrink_into(big, fine, mut small, within) }
+    if keep {
+        // Names and numbers are written into a copy.
+        let clean = clot.picture.Canvas { w: small.w, h: small.h, colour: small.colour.clone() }
+        pictures.keep(clot.repaint.Picture { camera, w: o.w, h: o.h, fine, dive, big: move big, small: move clean, mask: clot.dirty.Mask.new(w, h) })
+    }
     steps.done("shrink")
     let out = tell(o, s, l, d, dark, a, n, font, blank, mut small)
     steps.done("names")

@@ -1,0 +1,44 @@
+/// What a redraw of a part of a picture stands on.
+namespace clot.dirty
+
+priv fn quad(x: f32) -> clot.quad.Quad {
+    let at = math.Vec3.new(x, 0.0, 0.0)
+    let corner = clot.quad.Corner { at, u: 0.0, v: 0.0 }
+    clot.quad.Quad { corners: [corner, corner, corner, corner], texture: 0, light: 256 }
+}
+
+priv fn list(xs: Vec<u64>) -> List {
+    let quads: Vec<clot.quad.Quad> = []
+    for x in xs { quads.push(quad(x.to_f32())) }
+    List { quads: move quads, cells: [] }
+}
+
+priv fn differ(a: Vec<u64>, b: Vec<u64>) -> Vec<u64> {
+    let out: Vec<[math.Vec3; 4]> = []
+    changed(list(a), list(b), mut out)
+    let xs: Vec<u64> = []
+    for q in out { xs.push(q[0].x.to_u64()) }
+    xs
+}
+
+test "only the quads that came or went are told of, and those that changed their place in the order" {
+    assert differ([1, 2, 3], [1, 2, 3]) == []
+    assert differ([1, 2, 3, 4], [1, 4]) == [2, 3]
+    assert differ([1, 4], [1, 2, 3, 4]) == [2, 3]
+    assert differ([1, 2], [1, 2, 3]) == [3]
+    // What is told of or not has to be in the same order in both.
+    let turned = differ([1, 2, 3], [3, 2, 1])
+    assert turned.len() >= 4
+}
+
+test "the rectangles of marked tiles don't overlap, and take in all of them" {
+    let m = Mask.new(100, 120)
+    let eye = math.Mat4.IDENTITY
+    // With nothing but the identity, x and y from -1 to 1 are the picture, y upwards.
+    m.mark([math.Vec3.new(-0.9, 0.9, 0.5)], eye)
+    m.mark([math.Vec3.new(0.9, -0.9, 0.5)], eye)
+    let areas = m.areas(48)
+    assert areas.bands.len() == 3 && areas.bands[0].len() == 1 && areas.bands[1].len() == 0 && areas.bands[2].len() == 1
+    assert areas.bands[0][0] == [0, 0, 24, 24]
+    assert areas.bands[2][0] == [72, 96, 100, 120]
+}

@@ -14,6 +14,12 @@
 - **Edits of a large build**: a city of 200 x 80 x 200, after each of three edits, by day, flat, by night, with a cut, and
   with dark places marked: the same pictures as from a new process that opens the saved file. A test compares the light
   that follows a change with the light that is worked out anew, level by level.
+- **Pictures drawn over the last one** (processor): after random edits, 700 and more pictures of a house, a village
+  and a city were compared with those of an unchanged program that draws each anew, among them by day, dusk and night,
+  flat, cut, with `--dark`, water and glass, free cameras inside the build and in water, several views, maps with a
+  grid and labels, and sizes up to 1600 x 900: the same, byte for byte. Tests do the same on a jar of their own. Planted
+  faults make them fail: shadows, faces, panes or their light not compared, no water or no sky in what is drawn again,
+  clean tiles left without their faces, and a build that grew not noticed.
 - **Two renderers**: eleven pictures of real builds and samples, drawn by both at twice the size: at most 0.04 % of the
   pixels differ by more than 16 of 255, and none by the order of glass and water. A test compares them on every run
   where there is a card.

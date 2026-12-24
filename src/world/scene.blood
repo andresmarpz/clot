@@ -55,6 +55,17 @@ pub struct Drawing {
     pub high: [i64; 3]
     /// Corners of blocks and entities: no part of the drawing lies outside of what they span, but for a rim of some models.
     pub outline: Vec<math.Vec3>
+    /// The parts that the last drawing over this one took out, so that it can be seen what changed, and whether it
+    /// began with no parts at all instead. Whoever has looked empties `gone`.
+    pub gone: Vec<Part>
+    pub anew: bool
+}
+
+/// The faces that a part had.
+pub struct Part {
+    pub part: u64
+    pub quads: Vec<clot.quad.Quad>
+    pub panes: Vec<Pane>
 }
 
 /// Rows of a part.
@@ -62,7 +73,7 @@ const DEEP: u64 = 16
 /// The box around nothing.
 const NO_BOX: ([i64; 3], [i64; 3]) = ([std.i64.MAX, std.i64.MAX, std.i64.MAX], [0, 0, 0])
 
-pub fn nothing_drawn() -> Drawing { Drawing { quads: [], panes: [], stamps: [], boxes: [], water: .None, low: [0, 0, 0], high: [0, 0, 0], outline: [] } }
+pub fn nothing_drawn() -> Drawing { Drawing { quads: [], panes: [], stamps: [], boxes: [], water: .None, low: [0, 0, 0], high: [0, 0, 0], outline: [], gone: [], anew: false } }
 
 /// How many faces there are.
 pub fn Drawing.count(d: Drawing) -> u64 {
@@ -556,6 +567,7 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
             d.boxes.push(NO_BOX)
         }
     }
+    d.anew = old.len() == 0
     let stale: Vec<u64> = []
     for i in 0..n {
         let hit = old.len() == 0
@@ -576,8 +588,9 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
         let .Some(p) = next else { break }
         d.stamps[p.part] = number
         d.boxes[p.part] = (p.low, p.high)
-        d.quads[p.part] = p.quads
-        d.panes[p.part] = p.panes
+        let quads = std.mem.replace(mut d.quads[p.part], p.quads)
+        let panes = std.mem.replace(mut d.panes[p.part], p.panes)
+        d.gone.push(Part { part: p.part, quads: move quads, panes: move panes })
     }
     let all = NO_BOX
     for b in d.boxes {

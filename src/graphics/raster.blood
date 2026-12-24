@@ -171,6 +171,117 @@ pub fn Sheet.clear(mut s: Sheet, sky: u32) needs { std.tasks.Tasks } {
     }
 }
 
+/// Paints the sky into a region again, a colour for each row, and forgets what was there.
+pub fn Sheet.wipe(mut s: Sheet, within: clot.dirty.Region, sky: Vec<u32>) needs { std.tasks.Tasks } {
+    let w = s.w
+    std.tasks.par_for_chunks_mut(mut s.bands, 1) { number, mut some =>
+        for band in mut some {
+            for r in within.bands[number] {
+                for y in r[1]..r[3] {
+                    let row = (y - band.top).to_u64() * w
+                    std.slice.fill(mut band.colour.slice_mut(row + r[0].to_u64(), row + r[2].to_u64()), sky[y.to_u64()])
+                    std.slice.fill(mut band.depth.slice_mut(row + r[0].to_u64(), row + r[2].to_u64()), 0.0)
+                }
+            }
+        }
+    }
+}
+
+/// Whether nothing at all was drawn.
+pub fn Sheet.empty(s: Sheet) -> bool {
+    for b in s.bands { for d in b.depth { if d != 0.0 { return false } } }
+    true
+}
+
+/// Pixels of a picture from the sun, each way, whose depths are compared as one.
+const SPREAD: u64 = 16
+
+/// Some of those pixels changed: the nearest and the farthest that any of them was or is now.
+@derive(Copy)
+pub struct Spread {
+    pub area: [u64; 4]
+    pub low: f32
+    pub high: f32
+}
+
+/// The depths of an area of a sheet as they are now, row after row.
+pub struct Patch {
+    area: [i64; 4]
+    depth: Vec<f32>
+}
+
+/// Keeps the depths of an area, from x and y up to and without x and y, to see later what changed.
+pub fn Sheet.patch(s: Sheet, area: [i64; 4]) -> Patch {
+    let out: Vec<f32> = Vec.with_capacity(std.num.max((area[2] - area[0]) * (area[3] - area[1]), 0).to_u64())
+    for y in area[1]..area[3] {
+        let row = y.to_u64() % ROWS * s.w
+        let depth = s.bands[y.to_u64() / ROWS].depth.view_of()
+        for d in depth[row + area[0].to_u64()..row + area[2].to_u64()] { out.push(d) }
+    }
+    Patch { area, depth: move out }
+}
+
+/// Where the depths are others than in the patch.
+pub fn Sheet.since(s: Sheet, was: Patch) -> Vec<Spread> {
+    let out: Vec<Spread> = []
+    let a = was.area
+    if a[0] >= a[2] || a[1] >= a[3] { return out }
+    let wide = (a[2] - a[0]).to_u64()
+    for ty in a[1].to_u64() / SPREAD..(a[3].to_u64() + SPREAD - 1) / SPREAD {
+        for tx in a[0].to_u64() / SPREAD..(a[2].to_u64() + SPREAD - 1) / SPREAD {
+            let part: [u64; 4] = [std.num.max(tx * SPREAD, a[0].to_u64()), std.num.max(ty * SPREAD, a[1].to_u64()), std.num.min((tx + 1) * SPREAD, a[2].to_u64()), std.num.min((ty + 1) * SPREAD, a[3].to_u64())]
+            let found = Spread { area: part, low: std.f32.MAX, high: 0.0 }
+            for y in part[1]..part[3] {
+                let row = y % ROWS * s.w
+                let depth = s.bands[y / ROWS].depth.view_of()
+                let now = depth[row + part[0]..row + part[2]]
+                let from = (y - a[1].to_u64()) * wide + part[0] - a[0].to_u64()
+                let then = was.depth.view_of()[from..from + now.len()]
+                if now == then { continue }
+                for i in 0..now.len() { found.take(then[i], now[i]) }
+            }
+            if found.low <= found.high { out.push(found) }
+        }
+    }
+    out
+}
+
+@inline
+priv fn Spread.take(mut s: Spread, old: f32, new: f32) {
+    if old == new { return }
+    s.low = std.f32.min(s.low, std.f32.min(old, new))
+    s.high = std.f32.max(s.high, std.f32.max(old, new))
+}
+
+/// The same for all of two sheets of one size.
+pub fn Sheet.unlike(s: Sheet, old: Sheet) -> Vec<Spread> needs { std.tasks.Tasks } {
+    let tops: Vec<u64> = []
+    for i in 0..s.bands.len() { tops.push(i) }
+    let found = std.tasks.par_map(tops) { n =>
+        let out: Vec<Spread> = []
+        let now = s.bands[n].depth.view_of()
+        let was = old.bands[n].depth.view_of()
+        let top = n * ROWS
+        let rows = now.len() / s.w
+        for tx in 0..(s.w + SPREAD - 1) / SPREAD {
+            let part: [u64; 4] = [tx * SPREAD, top, std.num.min((tx + 1) * SPREAD, s.w), top + rows]
+            let spread = Spread { area: part, low: std.f32.MAX, high: 0.0 }
+            for y in 0..rows {
+                let a = y * s.w + part[0]
+                let b = y * s.w + part[2]
+                // Nearly all of them are as they were.
+                if now[a..b] == was[a..b] { continue }
+                for i in a..b { spread.take(was[i], now[i]) }
+            }
+            if spread.low <= spread.high { out.push(spread) }
+        }
+        out
+    }
+    let out: Vec<Spread> = []
+    for f in found { out.append_cloned(f) }
+    out
+}
+
 /// A sheet that only knows depths, which were found elsewhere.
 pub fn sheet_of(w: u64, h: u64, depths: Vec<f32>) -> Sheet {
     let bands: Vec<Band> = []
@@ -354,27 +465,32 @@ priv fn step_of(way: f32) -> u64 {
 }
 
 /// The eye is in water: all that is seen is seen through it, up to the first face or the water's end.
-pub fn dive(mut s: Sheet, l: Lens, water: u32) needs { std.tasks.Tasks } {
+pub fn dive(mut s: Sheet, l: Lens, water: u32, within: clot.dirty.Region) needs { std.tasks.Tasks } {
     let w = s.w
     let h = s.h
-    std.tasks.par_for_chunks_mut(mut s.bands, 1) { _, mut some =>
+    std.tasks.par_for_chunks_mut(mut s.bands, 1) { number, mut some =>
         for b in mut some {
-            for i in 0..b.colour.len() {
-                let way = step_of(l.ahead(b.depth[i]) * l.aslant(w, h, (i % w).to_i64(), b.top + (i / w).to_i64()))
-                b.colour[i] = clot.picture.mix(b.colour[i], light_of(water, l.glow[way]), l.keep[way])
+            for r in within.bands[number] {
+                for y in r[1]..r[3] {
+                    for x in r[0]..r[2] {
+                        let i = (y - b.top).to_u64() * w + x.to_u64()
+                        let way = step_of(l.ahead(b.depth[i]) * l.aslant(w, h, x, y))
+                        b.colour[i] = clot.picture.mix(b.colour[i], light_of(water, l.glow[way]), l.keep[way])
+                    }
+                }
             }
         }
     }
 }
 
 /// Draws the part of a triangle that lies in a band of a picture of `w` by `h`.
-priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot, t: clot.picture.Texture, q: Skin, back: bool, lit: bool, sun: Sun, first: bool) {
+priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot, t: clot.picture.Texture, q: Skin, back: bool, lit: bool, sun: Sun, first: bool, clip: [i64; 4]) {
     let light = q.light
     let kind = q.kind
     let twice = edge(a, b, d.x, d.y)
     if twice <= 0 { return }
-    let top = std.num.max(floor_div(std.num.min(a.y, std.num.min(b.y, d.y)), SUB), c.top)
-    let end = std.num.min(floor_div(std.num.max(a.y, std.num.max(b.y, d.y)), SUB) + 1, c.top + (c.colour.len() / w).to_i64())
+    let top = std.num.max(floor_div(std.num.min(a.y, std.num.min(b.y, d.y)), SUB), clip[1])
+    let end = std.num.min(floor_div(std.num.max(a.y, std.num.max(b.y, d.y)), SUB) + 1, clip[3])
     let left = std.num.max(floor_div(std.num.min(a.x, std.num.min(b.x, d.x)), SUB), 0)
     let right = std.num.min(floor_div(std.num.max(a.x, std.num.max(b.x, d.x)), SUB) + 1, w.to_i64())
     if top >= end || left >= right { return }
@@ -406,10 +522,14 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
         narrow(edge(a, b, half, py) + bias(a, b), s0, mut from, mut to)
         narrow(edge(b, d, half, py) + bias(b, d), s1, mut from, mut to)
         narrow(edge(d, a, half, py) + bias(d, a), s2, mut from, mut to)
-        if from >= to { continue }
+        // As in `cover`, the numbers count from where the row begins without the clip, so that they are the same.
+        let first_x = std.num.max(from, clip[0])
+        let last = std.num.min(to, clip[2])
+        if first_x >= last { continue }
+        let skip = (first_x - from).to_u64()
         let row = (y - c.top).to_u64() * w
-        let begin = row + from.to_u64()
-        let stop = row + to.to_u64()
+        let begin = row + first_x.to_u64()
+        let stop = row + last.to_u64()
         let depth = c.depth.slice_mut(begin, stop)
         let colour = c.colour.slice_mut(begin, stop)
         let fy = y.to_f32()
@@ -423,7 +543,7 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
             for i in 0u64..6 { r0[i] = rest[i].base + rest[i].dy * fy + rest[i].dx * fx }
         }
         for i in 0..depth.len() {
-            let k = i.to_f32()
+            let k = (i + skip).to_f32()
             let f = f0 + front.dx * k
             // Of two faces in one place the later counts: the game lays coloured grass over the side of its block so. The
             // later one is drawn first if all go backwards.
@@ -451,7 +571,7 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
                     } else if kind == .Clear {
                         colour[i] = clot.picture.mix(colour[i], seen, 255 - alpha)
                     } else if !back {
-                        let way = step_of((l.ahead(depth[i]) - l.ahead(f)) * l.aslant(w, h, from + i.to_i64(), y))
+                        let way = step_of((l.ahead(depth[i]) - l.ahead(f)) * l.aslant(w, h, first_x + i.to_i64(), y))
                         colour[i] = clot.picture.mix(colour[i], light_of(seen, l.glow[way]), (255 - alpha) * l.keep[way] >> 8)
                     }
                 } else if kind == .Solid {
@@ -460,7 +580,7 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
                     colour[i] = clot.picture.mix(colour[i], light_of(texel, light), 255 - alpha)
                 } else if !back {
                     // What is behind the water's skin is where the water ends, or the first thing that lies in it.
-                    let way = step_of((l.ahead(depth[i]) - l.ahead(f)) * l.aslant(w, h, from + i.to_i64(), y))
+                    let way = step_of((l.ahead(depth[i]) - l.ahead(f)) * l.aslant(w, h, first_x + i.to_i64(), y))
                     colour[i] = clot.picture.mix(colour[i], light_of(texel, light * l.glow[way] >> 8), (255 - alpha) * l.keep[way] >> 8)
                 }
                 depth[i] = f
@@ -639,13 +759,15 @@ priv fn Screen.behind(v: Screen, q: clot.quad.Quad) -> bool {
 }
 
 /// Finds which quads of a list, from `first` up to `last`, lie in an area of the picture and look at the eye.
-priv fn prepare(lists: Vec<Vec<clot.quad.Quad>>, list: u64, first: u64, h: u64, screen: Screen, area: [i64; 4]) -> Batch {
+priv fn prepare(lists: Vec<Vec<clot.quad.Quad>>, list: u64, first: u64, h: u64, screen: Screen, area: [i64; 4], near_by: Near) -> Batch {
     let quads = lists[list].view_of()
     let last = std.num.min(first + BATCH, quads.len())
     let bands = (h + ROWS - 1) / ROWS
     let out = Batch { list, shards: Vec.with_capacity(last - first), order: [], begins: Vec.filled(bands + 1, 0) }
+    let near_of = if near_by.lists.len() > 0 { near_by.lists[list] } else { std.u64.MAX }
     for number in first..last {
         let q = quads[number]
+        if near_of != std.u64.MAX && ((near_of >> std.f32.clamp(q.corners[0].at.x * near_by.scale, 0.0, 63.0).to_u32()) & 1) == 0 { continue }
         if q.kind != .Water && screen.behind(q) { continue }
         let left = std.i64.MAX
         let right = std.i64.MIN
@@ -706,11 +828,20 @@ priv fn prepare(lists: Vec<Vec<clot.quad.Quad>>, list: u64, first: u64, h: u64, 
     out
 }
 
+/// Which quads of each list may be of use: a list is cut along x into 64 stretches, a bit each, and `scale` leads from x
+/// to the number of the stretch. Without lists, all are.
+pub struct Near {
+    pub lists: Vec<u64>
+    pub scale: f32
+}
+
+pub fn all_near() -> Near { Near { lists: [], scale: 0.0 } }
+
 /// The batches of some of the lists, in their order.
-priv fn batches(lists: Vec<Vec<clot.quad.Quad>>, some: Vec<u64>, h: u64, screen: Screen, area: [i64; 4]) -> Vec<Batch> needs { std.tasks.Tasks } {
+priv fn batches(lists: Vec<Vec<clot.quad.Quad>>, some: Vec<u64>, h: u64, screen: Screen, area: [i64; 4], near_by: Near) -> Vec<Batch> needs { std.tasks.Tasks } {
     let starts: Vec<(u64, u64)> = []
     for n in some { for i in 0..(lists[n].len() + BATCH - 1) / BATCH { starts.push((n, i * BATCH)) } }
-    std.tasks.par_map_dynamic(starts, 1) { p => prepare(lists, p.0, p.1, h, screen, area) }
+    std.tasks.par_map_dynamic(starts, 1) { p => prepare(lists, p.0, p.1, h, screen, area, near_by) }
 }
 
 /// The first band that a shard touches, and the one behind the last, of so many.
@@ -767,7 +898,7 @@ pub fn shade(mut s: Sheet, lists: Vec<Vec<clot.quad.Quad>>, some: Vec<u64>, text
     if area[0] >= area[2] || area[1] >= area[3] { return }
     let none = no_sun()
     let screen = Screen.of(camera, w, s.h)
-    let ready = batches(lists, some, s.h, screen, area)
+    let ready = batches(lists, some, s.h, screen, area, all_near())
     let whole: Vec<bool> = []
     for t in textures {
         let all = true
@@ -873,37 +1004,54 @@ priv fn cover(mut c: Band, w: u64, a: Spot, b: Spot, d: Spot, t: clot.picture.Te
 /// If all are solid, each band goes from the last to the first and keeps the first of two that are equally near, which
 /// gives the same picture. Those that were made last tend to lie high, and so in front, and hide the others.
 pub fn draw_lists(mut s: Sheet, lists: Vec<Vec<clot.quad.Quad>>, textures: [clot.picture.Texture], camera: math.Mat4, lit: bool, sun: Sun, solid: bool) needs { std.tasks.Tasks } {
+    let within = clot.dirty.everything(s.w, s.h, ROWS)
+    draw_in(mut s, lists, textures, camera, lit, sun, solid, within, all_near())
+}
+
+/// Draws only in a region, and there the same as `draw_lists` draws.
+pub fn draw_in(mut s: Sheet, lists: Vec<Vec<clot.quad.Quad>>, textures: [clot.picture.Texture], camera: math.Mat4, lit: bool, sun: Sun, solid: bool, within: clot.dirty.Region, near_by: Near) needs { std.tasks.Tasks } {
     let w = s.w
     let h = s.h
+    let any = false
+    for b in within.bands { any = any || b.len() > 0 }
+    if !any { return }
     let lens = Lens.of(camera, lit)
     let screen = Screen.of(camera, w, h)
     let all: Vec<u64> = []
-    for i in 0..lists.len() { all.push(i) }
-    let ready = batches(lists, all, h, screen, [0, 0, w.to_i64(), h.to_i64()])
+    for i in 0..lists.len() { if near_by.lists.len() == 0 || near_by.lists[i] != 0 { all.push(i) } }
+    let ready = batches(lists, all, h, screen, [0, 0, w.to_i64(), h.to_i64()], near_by)
     if ready.len() == 0 { return }
     std.tasks.par_for_chunks_mut(mut s.bands, 1) { number, mut some =>
         for band in mut some {
             let veil = Veil.new(w)
             let desk = Desk.new()
-            for turn in 0..ready.len() {
-                let b = ready[if solid { ready.len() - 1 - turn } else { turn }]
-                let from = b.begins[number].to_u64()
-                let to = b.begins[number + 1].to_u64()
-                for k in from..to {
-                    let shard = b.shards[b.order[if solid { to - 1 - (k - from) } else { k }].to_u64()]
-                    if solid && veil.hides(band, w, shard) { continue }
-                    let q = lists[b.list][shard.quad.to_u64()]
-                    desk.lay(q, screen, lit, sun)
-                    if desk.spots.len() < 3 { continue }
-                    let t = textures[q.texture]
-                    let skin = Skin { light: q.light, kind: q.kind, sun: q.sun }
-                    let before = band.written
-                    for i in 2..desk.spots.len() {
-                        triangle(mut band, w, h, lens, desk.spots[0], desk.spots[i - 1], desk.spots[i], t, skin, false, lit, sun, solid)
-                        // The far side of water is not seen, but it says where the water ends.
-                        if q.kind == .Water { triangle(mut band, w, h, lens, desk.spots[0], desk.spots[i], desk.spots[i - 1], t, skin, true, lit, sun, false) }
+            for clip in within.bands[number] {
+                for turn in 0..ready.len() {
+                    let b = ready[if solid { ready.len() - 1 - turn } else { turn }]
+                    let from = b.begins[number].to_u64()
+                    let to = b.begins[number + 1].to_u64()
+                    for k in from..to {
+                        let shard = b.shards[b.order[if solid { to - 1 - (k - from) } else { k }].to_u64()]
+                        if shard.right.to_i64() < clip[0] || shard.left.to_i64() >= clip[2] || shard.end.to_i64() < clip[1] || shard.top.to_i64() >= clip[3] { continue }
+                        // Only what is in the clip counts for what hides it.
+                        shard.left = std.num.max(shard.left, clip[0].to_i32())
+                        shard.right = std.num.min(shard.right, clip[2].to_i32() - 1)
+                        shard.top = std.num.max(shard.top, clip[1].to_i32())
+                        shard.end = std.num.min(shard.end, clip[3].to_i32() - 1)
+                        if solid && veil.hides(band, w, shard) { continue }
+                        let q = lists[b.list][shard.quad.to_u64()]
+                        desk.lay(q, screen, lit, sun)
+                        if desk.spots.len() < 3 { continue }
+                        let t = textures[q.texture]
+                        let skin = Skin { light: q.light, kind: q.kind, sun: q.sun }
+                        let before = band.written
+                        for i in 2..desk.spots.len() {
+                            triangle(mut band, w, h, lens, desk.spots[0], desk.spots[i - 1], desk.spots[i], t, skin, false, lit, sun, solid, clip)
+                            // The far side of water is not seen, but it says where the water ends.
+                            if q.kind == .Water { triangle(mut band, w, h, lens, desk.spots[0], desk.spots[i], desk.spots[i - 1], t, skin, true, lit, sun, false, clip) }
+                        }
+                        if solid { veil.drew(band, shard, band.written - before) }
                     }
-                    if solid { veil.drew(band, shard, band.written - before) }
                 }
             }
         }
@@ -913,31 +1061,41 @@ pub fn draw_lists(mut s: Sheet, lists: Vec<Vec<clot.quad.Quad>>, textures: [clot
 /// A picture `n` times smaller each way. Colours are mixed as light, not as the numbers in the file. `ROWS` can be divided by
 /// `n`.
 pub fn shrink(s: Sheet, n: u64) -> clot.picture.Canvas needs { std.tasks.Tasks } {
+    let out = clot.picture.Canvas.new(s.w / n, s.h / n, 0)
+    shrink_into(s, n, mut out, clot.dirty.everything(s.w, s.h, ROWS))
+    out
+}
+
+/// The same for a region only, into a picture that has the rest. The rectangles have to begin and end at multiples of `n`.
+pub fn shrink_into(s: Sheet, n: u64, mut out: clot.picture.Canvas, within: clot.dirty.Region) needs { std.tasks.Tasks } {
     let light: Vec<f32> = []
     for i in 0u64..256 { light.push(color.from_srgb_u8(i.to_u8())) }
     let back: Vec<u32> = []
     for i in 0u64..=4096 { back.push(color.to_srgb_u8(i.to_f32() / 4096.0).to_u32()) }
-    let out = clot.picture.Canvas.new(s.w / n, s.h / n, 0)
     let scale = 4096.0 / (n * n).to_f32()
     let wide = out.w
     std.tasks.par_for_chunks_mut(mut out.colour, wide * (ROWS / n)) { number, mut part =>
         let from = s.bands[number].colour.view_of()
-        for y in 0..part.len() / wide {
-            for x in 0..wide {
-                let r: f32 = 0.0
-                let g: f32 = 0.0
-                let b: f32 = 0.0
-                for j in 0..n {
-                    for i in 0..n {
-                        let p = from[(y * n + j) * s.w + x * n + i]
-                        r += light[(p & 255).to_u64()]
-                        g += light[((p >> 8) & 255).to_u64()]
-                        b += light[((p >> 16) & 255).to_u64()]
+        let top = number * (ROWS / n)
+        for part_of in within.bands[number] {
+            let left = part_of[0].to_u64() / n
+            let right = part_of[2].to_u64() / n
+            for y in part_of[1].to_u64() / n - top..part_of[3].to_u64() / n - top {
+                for x in left..right {
+                    let r: f32 = 0.0
+                    let g: f32 = 0.0
+                    let b: f32 = 0.0
+                    for j in 0..n {
+                        for i in 0..n {
+                            let p = from[(y * n + j) * s.w + x * n + i]
+                            r += light[(p & 255).to_u64()]
+                            g += light[((p >> 8) & 255).to_u64()]
+                            b += light[((p >> 16) & 255).to_u64()]
+                        }
                     }
+                    part[y * wide + x] = 0xff000000 | back[(r * scale + 0.5).to_u64()] | back[(g * scale + 0.5).to_u64()] << 8 | back[(b * scale + 0.5).to_u64()] << 16
                 }
-                part[y * wide + x] = 0xff000000 | back[(r * scale + 0.5).to_u64()] | back[(g * scale + 0.5).to_u64()] << 8 | back[(b * scale + 0.5).to_u64()] << 16
             }
         }
     }
-    out
 }
