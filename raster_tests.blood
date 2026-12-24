@@ -1,5 +1,5 @@
 /// The rasteriser on small canvases, with a camera that maps -1..1 straight onto the picture unless a test needs depth.
-namespace render.raster
+namespace clot.raster
 
 const RED: u32 = 0xff0000ff
 const BLUE: u32 = 0xffff0000

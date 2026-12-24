@@ -16,7 +16,7 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * Asks the game itself what each block state does to light and to monsters, for `render states`, which compares it with
+ * Asks the game itself what each block state does to light and to monsters, for `clot states`, which compares it with
  * the lists in glow.blood. No game window: java -cp MINECRAFT.jar;ITS_LIBRARIES States.java OUT.tsv
  */
 public final class States {

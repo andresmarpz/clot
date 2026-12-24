@@ -1,5 +1,5 @@
 /// Block states: their text, and the models that the game's blockstate files choose for them.
-namespace render.state
+namespace clot.state
 
 /// `oak_door` and its properties. `minecraft:` is left out of the name, that of another mod is not.
 pub struct State {

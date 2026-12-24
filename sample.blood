@@ -1,6 +1,6 @@
 /// A schematic with one of every shape in a known order, to look at after a change. It has no symmetry, so that a mirrored
 /// picture shows at once.
-namespace render.sample
+namespace clot.sample
 
 /// Rows from north to south, blocks from west to east, one cell between them. `~` is a gap.
 const ROWS: [[str; 8]; 12] = [
@@ -152,7 +152,7 @@ pub fn put_region_with(mut b: std.bytes.Bytes, name: str, at: [i64; 3], size: [i
         }
         numbers.push(n)
     }
-    let bits = render.litematic.bits_for(palette.len())
+    let bits = clot.litematic.bits_for(palette.len())
     let longs: Vec<u64> = Vec.filled((cells.len() * bits + 63) / 64, 0)
     for i in 0..numbers.len() {
         let bit = i * bits
@@ -166,7 +166,7 @@ pub fn put_region_with(mut b: std.bytes.Bytes, name: str, at: [i64; 3], size: [i
     b.push_byte(10)
     b.push_u32_be(palette.len().to_u32())
     for p in palette {
-        let s = render.state.parse(p)
+        let s = clot.state.parse(p)
         text(mut b, "Name", if s.id.contains(":") { s.id } else { "minecraft:${s.id}" })
         if s.props.len() > 0 {
             head(mut b, 10, "Properties")
@@ -312,7 +312,7 @@ priv fn Stage.live(mut s: Stage, x: u64, y: str, z: u64, id: str, yaw: str, more
     s.extras.entities.push("{'id':'${if id.contains(":") { id.clone() } else { "minecraft:$id" }}','Pos':[$x.5,$y,$z.5],'Rotation':[$yaw,0.0]${if more.len() > 0 { "," } else { "" }}$more}")
 }
 
-/// A frame at the side of a block that lies behind it, in the cell x, y, z. `facing` counts as `render.assets.SIDES`.
+/// A frame at the side of a block that lies behind it, in the cell x, y, z. `facing` counts as `clot.assets.SIDES`.
 priv fn Stage.hang(mut s: Stage, x: u64, y: u64, z: u64, facing: u64, id: str, more: str) {
     let near = ["96875", "03125"][facing % 2]
     let at: [str; 3] = ["$x.5", "$y.5", "$z.5"]

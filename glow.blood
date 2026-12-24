@@ -1,7 +1,7 @@
 /// What a block does to light: how much it gives off and stops, and whether a monster can stand on it or in it. The game
 /// has this in its code, not in the jar's data. Most of it follows from the model; the lists here are the rest, for 26.4.1.
-/// `render states` compares both with what the game itself says.
-namespace render.glow
+/// `clot states` compares both with what the game itself says.
+namespace clot.glow
 
 /// The game lets no monster appear on what is as bright as this.
 const BRIGHT: u64 = 14
@@ -52,10 +52,10 @@ pub fn nothing() -> Body {
     }
 }
 
-priv fn count(s: render.state.State, key: str) -> u64 { std.num.parse_u64(s.value(key) ?? "0") ?? 0 }
+priv fn count(s: clot.state.State, key: str) -> u64 { std.num.parse_u64(s.value(key) ?? "0") ?? 0 }
 
 /// The light that a block gives off.
-pub fn gives(s: render.state.State) -> u64 {
+pub fn gives(s: clot.state.State) -> u64 {
     let id = s.id
     let lit = s.has("lit", "true")
     if id.ends_with("candle") { return if lit { 3 * count(s, "candles") } else { 0 } }
@@ -88,7 +88,7 @@ pub fn gives(s: render.state.State) -> u64 {
     if id == "sea_pickle" { return if s.has("waterlogged", "true") { 3 + 3 * std.num.max(count(s, "pickles"), 1) } else { 0 } }
     if id == "respawn_anchor" { return [0u64, 3, 7, 11, 15][std.num.min(count(s, "charges"), 4)] }
     if id == "glow_lichen" {
-        for side in render.assets.SIDES {
+        for side in clot.assets.SIDES {
             if s.has(side, "true") { return 7 }
         }
         return 0
@@ -130,7 +130,7 @@ priv fn shunned(id: str) -> bool {
 }
 
 /// What one walks through although it has a shape.
-priv fn airy(s: render.state.State) -> bool {
+priv fn airy(s: clot.state.State) -> bool {
     let id = s.id
     if id.starts_with("potted_") || id == "shelf_mushroom" || id.ends_with("_wall_hanging_sign") { return false }
     for end in ["torch", "_sign", "_banner", "_sapling", "_propagule", "_tulip", "_orchid", "_mushroom", "_shrub", "_coral", "_coral_fan", "_coral_wall_fan", "_fungus", "_petals", "_vines", "_vines_plant", "_eyeblossom", "_grass", "_fern", "melon_stem", "pumpkin_stem", "_bluet", "_daisy", "_bush", "_vein"] {
@@ -151,7 +151,7 @@ priv fn airy(s: render.state.State) -> bool {
 }
 
 /// The 256th parts of a side that a face covers, a bit for each.
-priv fn cover(f: render.bake.Face, mut bits: [u64; 4]) {
+priv fn cover(f: clot.bake.Face, mut bits: [u64; 4]) {
     let low = f.corners[0].at
     let high = low
     for i in 1u64..4 {
@@ -181,7 +181,7 @@ pub fn between(a: Body, b: Body, side: u64) -> bool {
 }
 
 /// Whether anything of the model is where the legs of a monster would be.
-priv fn in_the_way(s: render.bake.Shape) -> bool {
+priv fn in_the_way(s: clot.bake.Shape) -> bool {
     let low = math.Vec3.splat(9.0)
     let high = math.Vec3.splat(-9.0)
     for part in s.parts {
@@ -196,7 +196,7 @@ priv fn in_the_way(s: render.bake.Shape) -> bool {
 }
 
 /// All of it, for a state with its properties and what its model fills.
-pub fn body(s: render.state.State, shape: render.bake.Shape) -> Body {
+pub fn body(s: clot.state.State, shape: clot.bake.Shape) -> Body {
     let out = nothing()
     if shape.known is .Air { return out }
     let id = s.id
@@ -233,7 +233,7 @@ pub fn body(s: render.state.State, shape: render.bake.Shape) -> Body {
         out.shaped = true
         for part in shape.parts {
             for f in part[0].faces {
-                if f.edge != render.bake.INSIDE { cover(f, mut out.sides[f.edge]) }
+                if f.edge != clot.bake.INSIDE { cover(f, mut out.sides[f.edge]) }
             }
         }
     }
@@ -247,7 +247,7 @@ pub fn body(s: render.state.State, shape: render.bake.Shape) -> Body {
     out
 }
 
-/// The parts of a side as text, for `render states`: 64 digits, or nothing for none.
+/// The parts of a side as text, for `clot states`: 64 digits, or nothing for none.
 pub fn written(b: Body, side: u64) -> str {
     let s = b.sides[side]
     if !b.shaped || s[0] | s[1] | s[2] | s[3] == 0 { return "-" }

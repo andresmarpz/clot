@@ -1,6 +1,6 @@
 /// Light in small builds. Every level that is expected here was reckoned by hand from the rules of the game: a torch gives 14,
 /// glowstone 15, a step takes 1, and nothing passes where the facing sides of two blocks close the border together.
-namespace render.light
+namespace clot.light
 
 priv fn json(mut jar: zip.Archive, path: str, text: str) fails { zip.Error } {
     jar.put("assets/minecraft/$path.json", std.bytes.of_str(text.replace("'", "\"")), .Deflated)?
@@ -66,14 +66,14 @@ priv fn file(layers: Vec<str>) -> Vec<u8> {
             for i in 0..r.len() { cells.push(meaning(r[i..i + 1].clone())) }
         }
     }
-    let b = render.sample.begin()
-    render.sample.put_region(mut b, "one", [0, 0, 0], [wide.to_i64(), layers.len().to_i64(), deep.to_i64()], cells)
-    render.sample.close(mut b)
+    let b = clot.sample.begin()
+    clot.sample.put_region(mut b, "one", [0, 0, 0], [wide.to_i64(), layers.len().to_i64(), deep.to_i64()], cells)
+    clot.sample.close(mut b)
 }
 
-priv fn field(layers: Vec<str>, cut: i64) -> Field fails { render.assets.Error, render.litematic.Error, zip.Error, image.Error } {
-    let l = render.bake.Library.new(render.assets.open(jar()?)?)
-    let s = render.scene.build(mut l, render.litematic.read(file(layers))?, cut)?
+priv fn field(layers: Vec<str>, cut: i64) -> Field fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+    let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+    let s = clot.scene.build(mut l, clot.litematic.read(file(layers))?, cut)?
     let f = lamps(s)
     f.open(cut)
     f
@@ -113,7 +113,7 @@ test "light goes around a corner, step by step" {
 }
 
 /// Lamp light in a closed passage to the east with a torch at its west end: what the cells 2 to 5 have.
-priv fn passage(cells: str) -> [u64; 4] fails { render.assets.Error, render.litematic.Error, zip.Error, image.Error } {
+priv fn passage(cells: str) -> [u64; 4] fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let shut = "#######/#######/#######"
     let f = field([shut.clone(), "#######/#t$cells#/#######", shut.clone()], 99)?
     [lamp(f, 2, 1, 1), lamp(f, 3, 1, 1), lamp(f, 4, 1, 1), lamp(f, 5, 1, 1)]
@@ -167,9 +167,9 @@ test "the sky shines through glass at full strength, weaker through leaves, and 
 priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.001 }
 
 /// The shade at the four corners of the top of the middle block, north-west, north-east, south-west, south-east.
-priv fn shades(above: str) -> [f32; 4] fails { render.assets.Error, render.litematic.Error, zip.Error, image.Error } {
+priv fn shades(above: str) -> [f32; 4] fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let f = field(["###/###/###", above.clone(), ".../.../..."], 99)?
-    let top = render.bake.cuboid(math.Vec3.ZERO, math.Vec3.ONE, 1, 0)
+    let top = clot.bake.cuboid(math.Vec3.ZERO, math.Vec3.ONE, 1, 0)
     let on = f.on(1, 0, 1, top)
     let out: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
     for i in 0u64..4 {
@@ -193,13 +193,13 @@ test "the corners of a face are darker beside blocks, a fifth for each that touc
 }
 
 /// A map in the light of a time, 16 pixels for each block.
-priv fn seen(layers: Vec<str>, time: str, size: str) -> (render.raster.Canvas, str) fails { render.Bad, render.assets.Error, zip.Error, image.Error } {
-    let o = render.draw.options(["g.jar", "a.litematic", "a.png", "--view", "top", "--size", size.clone(), "--time", time.clone()])?
-    render.draw.picture(o, jar()?, file(layers))?
+priv fn seen(layers: Vec<str>, time: str, size: str) -> (clot.raster.Canvas, str) fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
+    let o = clot.draw.options(["g.jar", "a.litematic", "a.png", "--view", "top", "--size", size.clone(), "--time", time.clone()])?
+    clot.draw.picture(o, jar()?, file(layers))?
 }
 
 /// Red, green and blue in the middle of a block of the map.
-priv fn at(c: render.raster.Canvas, x: u64, z: u64) -> [i64; 3] {
+priv fn at(c: clot.raster.Canvas, x: u64, z: u64) -> [i64; 3] {
     let p = c.colour[(z * 16 + 8) * c.w + x * 16 + 8]
     [(p & 255).to_i64(), ((p >> 8) & 255).to_i64(), ((p >> 16) & 255).to_i64()]
 }
@@ -229,22 +229,22 @@ test "monsters appear on closed ground without light of lamps and with room abov
     // The torch has 14 at its place, so 1 at x 13 and 0 from x 14 on. There: stone; a lower slab, which is not closed above;
     // an upper one, which is; glass; leaves; stone under a block at head height; stone under water; stone.
     let f: Vec<str> = ["###############_-gL####", "t....................w.", "...................#..."]
-    let l = render.bake.Library.new(render.assets.open(jar()?)?)
-    let s = render.scene.build(mut l, render.litematic.read(file(f))?, 99)?
+    let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+    let s = clot.scene.build(mut l, clot.litematic.read(file(f))?, 99)?
     let dark = lamps(s).dark()
     let found: Vec<i64> = []
     for d in dark { if d[1] == 0 { found.push(d[0]) } }
     assert found == [14, 16, 20, 22]
     // And upon the block at head height.
     assert dark.len() == 5 && dark[4] == [19, 2, 0]
-    let (_, said) = render.draw.picture(render.draw.options(["g.jar", "a.litematic", "a.png", "--dark"])?, jar()?, file(f))?
+    let (_, said) = clot.draw.picture(clot.draw.options(["g.jar", "a.litematic", "a.png", "--dark"])?, jar()?, file(f))?
     assert said.contains("monsters can appear on 5 blocks") && said.contains("They are: 14,0,0; 16,0,0; 20,0,0; 22,0,0; 19,2,0")
 }
 
 test "blocks that no list knows are named with what was taken for them" {
-    let b = render.sample.begin()
-    render.sample.put_region(mut b, "one", [0, 0, 0], [2, 1, 1], ["stone", "other:lamp"])
-    let o = render.draw.options(["g.jar", "a.litematic", "a.png", "--size", "64x64"])?
-    let (_, said) = render.draw.picture(o, jar()?, render.sample.close(mut b))?
+    let b = clot.sample.begin()
+    clot.sample.put_region(mut b, "one", [0, 0, 0], [2, 1, 1], ["stone", "other:lamp"])
+    let o = clot.draw.options(["g.jar", "a.litematic", "a.png", "--size", "64x64"])?
+    let (_, said) = clot.draw.picture(o, jar()?, clot.sample.close(mut b))?
     assert said.contains("light: ") && said.contains("other:lamp")
 }

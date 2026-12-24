@@ -1,10 +1,10 @@
-/// `render draw`: its options, the picture, and what it says about it.
-namespace render.draw
+/// `clot draw`: its options, the picture, and what it says about it.
+namespace clot.draw
 
 /// Drawn at this many times the size and then shrunk, for smooth edges.
 const FINE: u64 = 2
 const MAX_SIDE: u64 = 4096
-const WORLD: i64 = render.litematic.WORLD
+const WORLD: i64 = clot.litematic.WORLD
 /// The longest name of a label, in bytes.
 const LONGEST: u64 = 60
 /// How many dark places the output names.
@@ -38,20 +38,20 @@ pub struct Options {
     /// If left out, `picture` takes it from the file.
     pub origin: Option<[i64; 3]> = Option.None
     /// Names at blocks, in the coordinates of the player.
-    pub labels: Vec<render.label.Label> = Vec.new()
+    pub labels: Vec<clot.label.Label> = Vec.new()
     /// A file with more of them; whoever reads files adds them with `more_labels`.
     pub label_file: Option<str> = Option.None
 }
 
-priv fn bad(why: str) -> render.Bad { render.Bad { why: why.clone() } }
+priv fn bad(why: str) -> clot.Bad { clot.Bad { why: why.clone() } }
 
-priv fn number(text: str, name: str, low: f32, high: f32) -> f32 fails { render.Bad } {
+priv fn number(text: str, name: str, low: f32, high: f32) -> f32 fails { clot.Bad } {
     let v = std.num.parse_f32(text) ?? std.f32.NAN
     if !(v >= low && v <= high) { fail bad("$name takes a number from $low to $high, not \"$text\"") }
     v
 }
 
-priv fn point(text: str, name: str) -> [f64; 3] fails { render.Bad } {
+priv fn point(text: str, name: str) -> [f64; 3] fails { clot.Bad } {
     let p = text.split(",")
     let out: [f64; 3] = [0.0, 0.0, 0.0]
     let good = p.len() == 3
@@ -66,7 +66,7 @@ priv fn point(text: str, name: str) -> [f64; 3] fails { render.Bad } {
 }
 
 /// The coordinates of a block.
-priv fn block(text: str, name: str) -> [i64; 3] fails { render.Bad } {
+priv fn block(text: str, name: str) -> [i64; 3] fails { clot.Bad } {
     let p = text.split(",")
     let out: [i64; 3] = [0, 0, 0]
     let good = p.len() == 3
@@ -81,15 +81,15 @@ priv fn block(text: str, name: str) -> [i64; 3] fails { render.Bad } {
 }
 
 /// A name at a block, written as x,y,z=text.
-priv fn label(text: str, name: str) -> render.label.Label fails { render.Bad } {
+priv fn label(text: str, name: str) -> clot.label.Label fails { clot.Bad } {
     let at = text.find("=") catch { _ => fail bad("$name takes a block and a name for it as x,y,z=text, such as 12,3,8=FORGE, not \"$text\"") }
     let words = text[at + 1..].trim().clone()
     if words.len() == 0 || words.len() > LONGEST { fail bad("the name in $name \"$text\" is empty or longer than $LONGEST letters") }
-    render.label.Label { at: block(text[..at].clone(), name)?, text: move words }
+    clot.label.Label { at: block(text[..at].clone(), name)?, text: move words }
 }
 
 /// Adds the labels of a file: one in each line. Empty lines and those that begin with # are left out.
-pub fn more_labels(mut o: Options, path: str, file: [u8]) fails { render.Bad } {
+pub fn more_labels(mut o: Options, path: str, file: [u8]) fails { clot.Bad } {
     // Some editors on Windows begin a file with this mark.
     let start: u64 = if file.len() >= 3 && file[0] == 0xef && file[1] == 0xbb && file[2] == 0xbf { 3 } else { 0 }
     let text = std.text.from_utf8_slice(file[start..]) catch { _ => fail bad("$path is no text in UTF-8") }
@@ -103,7 +103,7 @@ pub fn more_labels(mut o: Options, path: str, file: [u8]) fails { render.Bad } {
 }
 
 /// Reads what follows `draw` on the command line.
-pub fn options(args: Vec<str>) -> Options fails { render.Bad } {
+pub fn options(args: Vec<str>) -> Options fails { clot.Bad } {
     let names: Vec<str> = []
     let o = Options { jar: "", file: "", out: "" }
     let viewed = false
@@ -141,19 +141,19 @@ pub fn options(args: Vec<str>) -> Options fails { render.Bad } {
             continue
         }
         if !(a is "--view" | "--from" | "--to" | "--size" | "--cut" | "--fov" | "--pitch" | "--origin" | "--label" | "--labels" | "--time") {
-            fail bad("there is no option $a; `render help` lists them all")
+            fail bad("there is no option $a; `clot help` lists them all")
         }
-        if i == args.len() { fail bad("$a needs a value after it; see `render help`") }
+        if i == args.len() { fail bad("$a needs a value after it; see `clot help`") }
         let v = args[i].clone()
         i += 1
         if a == "--view" {
-            if v != "top" && render.camera.direction(v, 0.0) is .None {
+            if v != "top" && clot.camera.direction(v, 0.0) is .None {
                 fail bad("--view is top, north, south, west, east, north-west, north-east, south-west or south-east, not \"$v\"")
             }
             o.view = move v
             viewed = true
         } else if a == "--time" {
-            if render.hour.named(v) is .None { fail bad("--time is day, dusk or night, not \"$v\"") }
+            if clot.hour.named(v) is .None { fail bad("--time is day, dusk or night, not \"$v\"") }
             o.time = .Some(move v)
         } else if a == "--from" {
             o.from = .Some(point(v, a)?)
@@ -186,7 +186,7 @@ pub fn options(args: Vec<str>) -> Options fails { render.Bad } {
         }
     }
     if names.len() != 3 {
-        fail bad("draw takes three files, GAME.jar FILE.litematic OUT.png, and got ${names.len()}; see `render help`")
+        fail bad("draw takes three files, GAME.jar FILE.litematic OUT.png, and got ${names.len()}; see `clot help`")
     }
     if !names[2].ends_with(".png") { fail bad("the third file is the picture to write and has to end in .png, not \"${names[2]}\"") }
     if o.from.is_some() != o.to.is_some() { fail bad("--from and --to belong together: where the eye is, and the point that it looks at") }
@@ -234,7 +234,7 @@ priv fn spot(o: Options, v: math.Vec3) -> str {
 
 /// The camera that the options ask for, and a sentence about it. A map leaves `rim` free around it, as parts of the
 /// picture.
-pub fn camera(o: Options, d: render.scene.Drawing, rim: (f32, f32)) -> (render.camera.Camera, str) fails { render.Bad } {
+pub fn camera(o: Options, d: clot.scene.Drawing, rim: (f32, f32)) -> (clot.camera.Camera, str) fails { clot.Bad } {
     let aspect = o.w.to_f32() / o.h.to_f32()
     let low = vec(d.low)
     let high = vec(d.high)
@@ -243,20 +243,20 @@ pub fn camera(o: Options, d: render.scene.Drawing, rim: (f32, f32)) -> (render.c
         let to = inner(o, o.to ?? point)
         let ahead = to.sub(eye)
         if ahead.length() < 0.001 { fail bad("--from and --to are the same point, so there is no direction to look in") }
-        let c = render.camera.look(eye, ahead.normalize_or_zero(), o.fov ?? 70.0, aspect)
+        let c = clot.camera.look(eye, ahead.normalize_or_zero(), o.fov ?? 70.0, aspect)
         return (c, "view: from ${spot(o, eye)} to ${spot(o, to)}")
     }
-    if o.view == "top" { return (render.camera.above(low, high, aspect, rim.0, rim.1), "view: straight from above, without perspective") }
-    let pitch = o.pitch ?? render.camera.pitch_of(o.view)
-    let ahead = render.camera.direction(o.view, pitch) ?? math.Vec3.NEG_Y
-    let c = render.camera.fit(low, high, ahead, o.fov ?? 40.0, aspect)
+    if o.view == "top" { return (clot.camera.above(low, high, aspect, rim.0, rim.1), "view: straight from above, without perspective") }
+    let pitch = o.pitch ?? clot.camera.pitch_of(o.view)
+    let ahead = clot.camera.direction(o.view, pitch) ?? math.Vec3.NEG_Y
+    let c = clot.camera.fit(low, high, ahead, o.fov ?? 40.0, aspect)
     let place = if o.view.contains("-") { "corner" } else { "side" }
     let line = "view: from the ${o.view} $place, looking ${short(pitch.to_f64())} degrees down; the eye is at ${spot(o, c.eye)}"
     (c, line)
 }
 
 /// The blocks that aren't drawn as the game shows them, each kind with its number.
-priv fn list(s: render.scene.Scene, known: render.bake.Known) -> str {
+priv fn list(s: clot.scene.Scene, known: clot.bake.Known) -> str {
     let sums: Map<str, u64> = Map.new()
     for i in 0..s.shapes.len() {
         let shape = s.shapes[i]
@@ -268,7 +268,7 @@ priv fn list(s: render.scene.Scene, known: render.bake.Known) -> str {
 }
 
 /// What was not drawn as it is, or had to be assumed. Counted over the whole file, with or without a cut.
-priv fn doubts(s: render.scene.Scene, l: render.bake.Library, lit: bool) -> str {
+priv fn doubts(s: clot.scene.Scene, l: clot.bake.Library, lit: bool) -> str {
     let out = ""
     let boxes = list(s, .NoModel)
     if boxes.len() > 0 { out.push("plain boxes, as the jar has no model for them: $boxes\n") }
@@ -277,11 +277,11 @@ priv fn doubts(s: render.scene.Scene, l: render.bake.Library, lit: bool) -> str 
     let unseen = list(s, .Invisible)
     if unseen.len() > 0 { out.push("not drawn, as nobody sees them in the game: $unseen\n") }
     // How many there are of each, by what was done with them.
-    let sorts: [(render.bake.Known, str); 4] = [
-        (render.bake.Known.Model, "entities")
-        (render.bake.Known.NoModel, "entities as boxes of their size, as there is no shape for them here")
-        (render.bake.Known.Unknown, "entities that nobody knows here, as boxes of the size of a player")
-        (render.bake.Known.Invisible, "entities that are not drawn, as they have no body or are invisible")
+    let sorts: [(clot.bake.Known, str); 4] = [
+        (clot.bake.Known.Model, "entities")
+        (clot.bake.Known.NoModel, "entities as boxes of their size, as there is no shape for them here")
+        (clot.bake.Known.Unknown, "entities that nobody knows here, as boxes of the size of a player")
+        (clot.bake.Known.Invisible, "entities that are not drawn, as they have no body or are invisible")
     ]
     let lacking: Map<str, u64> = Map.new()
     for sort in sorts {
@@ -332,8 +332,8 @@ priv fn doubts(s: render.scene.Scene, l: render.bake.Library, lit: bool) -> str 
 }
 
 /// The top block of the ground at each corner of what is drawn, named with its coordinates.
-pub fn corners(o: Options, s: render.scene.Scene, d: render.scene.Drawing) -> Vec<render.label.Label> {
-    let out: Vec<render.label.Label> = []
+pub fn corners(o: Options, s: clot.scene.Scene, d: clot.scene.Drawing) -> Vec<clot.label.Label> {
+    let out: Vec<clot.label.Label> = []
     for z in [d.low[2], d.high[2] - 1] {
         for x in [d.low[0], d.high[0] - 1] {
             // The highest one that is closed above, or water: no leaf or lamp post, if there is ground below it.
@@ -348,19 +348,19 @@ pub fn corners(o: Options, s: render.scene.Scene, d: render.scene.Drawing) -> Ve
             let at: [i64; 3] = [x, ground ?? any ?? d.low[1], z]
             let known = false
             for l in out { known = known || l.at == at }
-            if !known { out.push(render.label.Label { at, text: triple(outer(o, at)) }) }
+            if !known { out.push(clot.label.Label { at, text: triple(outer(o, at)) }) }
         }
     }
     out
 }
 
 /// Where the map lies in the picture.
-priv fn map_box(c: render.camera.Camera, d: render.scene.Drawing, o: Options) -> render.font.Box {
+priv fn map_box(c: clot.camera.Camera, d: clot.scene.Drawing, o: Options) -> clot.font.Box {
     let a = c.project(vec(d.low)) ?? math.Vec3.ZERO
     let b = c.project(vec(d.high)) ?? math.Vec3.ONE
     let x = (a.x * o.w.to_f32()).round().to_i64()
     let y = (a.y * o.h.to_f32()).round().to_i64()
-    render.font.Box { x, y, w: (b.x * o.w.to_f32()).round().to_i64() - x, h: (b.y * o.h.to_f32()).round().to_i64() - y }
+    clot.font.Box { x, y, w: (b.x * o.w.to_f32()).round().to_i64() - x, h: (b.y * o.h.to_f32()).round().to_i64() - y }
 }
 
 /// What there is to say of the ground on which monsters can appear.
@@ -379,20 +379,20 @@ priv fn gloom(o: Options, dark: Vec<[i64; 3]>, cut: i64) -> str {
 }
 
 /// The sun with what it sees of a drawing.
-priv fn shine(d: render.scene.Drawing, textures: Vec<render.raster.Texture>, hour: render.hour.Hour) -> render.raster.Sun {
-    if !hour.sunny() { return render.raster.no_sun() }
-    let (c, wide, deep) = render.camera.from_sun(vec(d.low), vec(d.high), hour.sun)
-    let seen = render.raster.Canvas.new(SUN, SUN, 0)
-    render.raster.draw(mut seen, d.quads, textures, c.matrix)
-    render.raster.Sun { seen: move seen, matrix: c.matrix, beam: hour.beam, span: deep, grain: wide / SUN.to_f32() }
+priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.raster.Texture>, hour: clot.hour.Hour) -> clot.raster.Sun {
+    if !hour.sunny() { return clot.raster.no_sun() }
+    let (c, wide, deep) = clot.camera.from_sun(vec(d.low), vec(d.high), hour.sun)
+    let seen = clot.raster.Canvas.new(SUN, SUN, 0)
+    clot.raster.draw(mut seen, d.quads, textures, c.matrix)
+    clot.raster.Sun { seen: move seen, matrix: c.matrix, beam: hour.beam, span: deep, grain: wide / SUN.to_f32() }
 }
 
 /// Everything from the bytes of the files to the picture, with what there is to say about it.
-pub fn picture(given: Options, jar: [u8], file: [u8]) -> (render.raster.Canvas, str) fails { render.Bad, render.assets.Error } {
+pub fn picture(given: Options, jar: [u8], file: [u8]) -> (clot.raster.Canvas, str) fails { clot.Bad, clot.assets.Error } {
     let o = given.clone()
-    let read = render.litematic.open(file) catch { e => fail bad("${o.file}: ${render.litematic_error(e)}") }
+    let read = clot.litematic.open(file) catch { e => fail bad("${o.file}: ${clot.litematic_error(e)}") }
     if o.origin is .None && read.origin is .Some(p) {
-        let low = render.litematic.lowest(read.regions)
+        let low = clot.litematic.lowest(read.regions)
         o.origin = .Some([p[0] + low[0], p[1] + low[1], p[2] + low[2]])
     }
     let regions = move read.regions
@@ -407,18 +407,18 @@ pub fn picture(given: Options, jar: [u8], file: [u8]) -> (render.raster.Canvas, 
     if o.empty {
         for r in mut regions { r.entities.clear() }
     }
-    let files = render.assets.open(jar)?
-    let font: Option<render.font.Font> = .None
-    if o.grid || o.labels.len() > 0 { font = .Some(render.font.open(files)?) }
-    let l = render.bake.Library.new(move files)
+    let files = clot.assets.open(jar)?
+    let font: Option<clot.font.Font> = .None
+    if o.grid || o.labels.len() > 0 { font = .Some(clot.font.open(files)?) }
+    let l = clot.bake.Library.new(move files)
     let b = base(o)
-    let s = render.scene.build(mut l, move regions, if o.cut is .Some(y) { y - b[1] } else { std.i64.MAX })?
-    let hour = if o.flat { render.hour.flat() } else { render.hour.named(o.time ?? "day") ?? render.hour.flat() }
-    let light = render.light.none()
+    let s = clot.scene.build(mut l, move regions, if o.cut is .Some(y) { y - b[1] } else { std.i64.MAX })?
+    let hour = if o.flat { clot.hour.flat() } else { clot.hour.named(o.time ?? "day") ?? clot.hour.flat() }
+    let light = clot.light.none()
     let dark: Vec<[i64; 3]> = []
     if !hour.flat || o.dark {
-        if !render.light.fits(s.size) { fail bad("a build of ${s.size[0]} x ${s.size[1]} x ${s.size[2]} is too large to work out its light; --flat without --dark draws it without") }
-        light = render.light.lamps(s)
+        if !clot.light.fits(s.size) { fail bad("a build of ${s.size[0]} x ${s.size[1]} x ${s.size[2]} is too large to work out its light; --flat without --dark draws it without") }
+        light = clot.light.lamps(s)
         if o.dark { dark = light.dark() }
         light.open(s.cut)
     }
@@ -426,25 +426,25 @@ pub fn picture(given: Options, jar: [u8], file: [u8]) -> (render.raster.Canvas, 
     if o.dark {
         let drawn: Vec<[i64; 3]> = []
         for at in dark { if at[1] <= s.cut { drawn.push(at) } }
-        d.mark(drawn, render.bake.danger(mut l))
+        d.mark(drawn, clot.bake.danger(mut l))
     }
     if d.quads.len() + d.panes.len() == 0 {
         fail bad(if o.cut is .Some(y) { "there is nothing at or below layer $y; the build has layers ${b[1]} to ${b[1] + s.size[1].to_i64() - 1}" } else { "${o.file} has no block that can be seen" })
     }
-    let scale = render.font.scale_for(o.w, o.h)
-    let extent = render.grid.Extent { low: outer(o, d.low), high: outer(o, d.high) }
+    let scale = clot.font.scale_for(o.w, o.h)
+    let extent = clot.grid.Extent { low: outer(o, d.low), high: outer(o, d.high) }
     let ruled = o.grid && o.view == "top" && o.from.is_none()
     let rim: (f32, f32) = (0.0, 0.0)
     if ruled && font is .Some(letters) {
-        let (beside, over) = render.grid.rim(extent, letters, scale)
+        let (beside, over) = clot.grid.rim(extent, letters, scale)
         if beside * 3 > o.w.to_i64() || over * 3 > o.h.to_i64() { fail bad("a picture of ${o.w}x${o.h} has no room for the numbers of --grid; make --size larger") }
         rim = (beside.to_f32() / o.w.to_f32(), over.to_f32() / o.h.to_f32())
     }
     let (c, line) = camera(o, d, rim)?
-    let big = render.raster.Canvas.new(o.w * FINE, o.h * FINE, hour.backdrop)
+    let big = clot.raster.Canvas.new(o.w * FINE, o.h * FINE, hour.backdrop)
     let sun = shine(d, l.textures, hour)
-    if hour.flat { render.raster.draw(mut big, d.quads, l.textures, c.matrix) } else { render.raster.draw_lit(mut big, d.quads, l.textures, c.matrix, sun) }
-    let spots: Vec<render.label.Spot> = []
+    if hour.flat { clot.raster.draw(mut big, d.quads, l.textures, c.matrix) } else { clot.raster.draw_lit(mut big, d.quads, l.textures, c.matrix, sun) }
+    let spots: Vec<clot.label.Spot> = []
     let outside: Vec<str> = []
     let covered: Vec<str> = []
     let strange: Vec<str> = []
@@ -456,7 +456,7 @@ pub fn picture(given: Options, jar: [u8], file: [u8]) -> (render.raster.Canvas, 
                 break
             }
         }
-        if render.label.find(big, c, render.label.Label { at, text: name.text.clone() }) is .Some(found) {
+        if clot.label.find(big, c, clot.label.Label { at, text: name.text.clone() }) is .Some(found) {
             if found.hidden { covered.push(name.text.clone()) }
             spots.push(move found)
         } else {
@@ -465,13 +465,13 @@ pub fn picture(given: Options, jar: [u8], file: [u8]) -> (render.raster.Canvas, 
     }
     if o.grid && !ruled {
         for name in corners(o, s, d) {
-            if render.label.find(big, c, name) is .Some(at) { spots.push(move at) } else { outside.push(name.text.clone()) }
+            if clot.label.find(big, c, name) is .Some(at) { spots.push(move at) } else { outside.push(name.text.clone()) }
         }
     }
     let panes = d.far_first(c)
-    if hour.flat { render.raster.draw(mut big, panes, l.textures, c.matrix) } else { render.raster.draw_lit(mut big, panes, l.textures, c.matrix, sun) }
+    if hour.flat { clot.raster.draw(mut big, panes, l.textures, c.matrix) } else { clot.raster.draw_lit(mut big, panes, l.textures, c.matrix, sun) }
     if d.water is .Some(t) {
-        if s.wet(c.eye) { render.raster.dive(mut big, render.raster.Lens.of(c.matrix, !hour.flat), render.bake.mean(l.textures[t])) }
+        if s.wet(c.eye) { clot.raster.dive(mut big, clot.raster.Lens.of(c.matrix, !hour.flat), clot.bake.mean(l.textures[t])) }
     }
     let last = outer(o, [s.size[0].to_i64() - 1, s.size[1].to_i64() - 1, s.size[2].to_i64() - 1])
     let out = "build: ${s.size[0]} x ${s.size[1]} x ${s.size[2]}; its blocks are x ${b[0]} to ${last[0]} (east), y ${b[1]} to ${last[1]} (up), z ${b[2]} to ${last[2]} (south)\n"
@@ -492,17 +492,17 @@ pub fn picture(given: Options, jar: [u8], file: [u8]) -> (render.raster.Canvas, 
     }
     if o.dark { out.push(gloom(o, dark, s.cut)) }
     if big.written == 0 { out.push("careful: nothing of the build is in this picture; its blocks are from ${spot(o, vec(d.low))} to ${spot(o, vec(d.high))}\n") }
-    let small = render.raster.shrink(big, FINE)
+    let small = clot.raster.shrink(big, FINE)
     if font is .Some(letters) {
-        let taken: Vec<render.font.Box> = []
+        let taken: Vec<clot.font.Box> = []
         if ruled {
-            let (rulers, how) = render.grid.paint(mut small, letters, extent, map_box(c, d, o), scale, o.step)
+            let (rulers, how) = clot.grid.paint(mut small, letters, extent, map_box(c, d, o), scale, o.step)
             taken = move rulers
             out.push(how)
         } else if o.grid {
             out.push("corners: each name is the x,y,z of the top block of the ground at a corner of what is drawn\n")
         }
-        render.label.paint(mut small, letters, spots, taken, scale)
+        clot.label.paint(mut small, letters, spots, taken, scale)
     }
     if covered.len() > 0 { out.push("hidden behind other blocks, and marked so: ${std.text.join(covered, "; ")}\n") }
     if strange.len() > 0 { out.push("careful: labels outside of the build: ${std.text.join(strange, "; ")}\n") }

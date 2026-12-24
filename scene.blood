@@ -1,5 +1,5 @@
 /// A whole schematic as quads. Coordinates count from the lowest north-west corner of all its regions together.
-namespace render.scene
+namespace clot.scene
 
 /// The shape of what lies outside of every region, and of air.
 const NOTHING: u32 = 0
@@ -14,7 +14,7 @@ struct Part {
 }
 
 pub struct Scene {
-    pub shapes: Vec<render.bake.Shape>
+    pub shapes: Vec<clot.bake.Shape>
     /// How many blocks there are of each shape.
     pub counts: Vec<u64>
     priv parts: Vec<Part>
@@ -24,19 +24,19 @@ pub struct Scene {
     pub origin: [i64; 3]
     /// Blocks above this height are left out, and entities whose feet are above them.
     pub cut: i64
-    pub beings: Vec<render.beings.Being>
+    pub beings: Vec<clot.beings.Being>
 }
 
 /// A face that one can look through, and the block that it belongs to.
 @derive(Copy)
 pub struct Pane {
-    pub quad: render.raster.Quad
+    pub quad: clot.raster.Quad
     pub cell: [i64; 3]
 }
 
 /// The quads of a scene, and the box around all that is drawn, in blocks: `low` up to and without `high`.
 pub struct Drawing {
-    pub quads: Vec<render.raster.Quad>
+    pub quads: Vec<clot.raster.Quad>
     pub panes: Vec<Pane>
     /// The texture of its water, if it has some.
     pub water: Option<u64>
@@ -45,30 +45,30 @@ pub struct Drawing {
 }
 
 /// Puts the regions at their places and reads how each of their blocks looks.
-pub fn build(mut l: render.bake.Library, move regions: Vec<render.litematic.Region>, cut: i64) -> Scene fails { render.assets.Error } {
-    let low = render.litematic.lowest(regions)
+pub fn build(mut l: clot.bake.Library, move regions: Vec<clot.litematic.Region>, cut: i64) -> Scene fails { clot.assets.Error } {
+    let low = clot.litematic.lowest(regions)
     let high = low
     for r in regions {
         for i in 0u64..3 { high[i] = std.num.max(high[i], r.at[i] + r.size[i].to_i64()) }
     }
-    let shapes: Vec<render.bake.Shape> = []
+    let shapes: Vec<clot.bake.Shape> = []
     let counts: Vec<u64> = []
-    shapes.push(render.bake.shape(mut l, "air")?)
+    shapes.push(clot.bake.shape(mut l, "air")?)
     counts.push(0)
     let known: Map<str, u32> = Map.new()
     let parts: Vec<Part> = []
-    let beings: Vec<render.beings.Being> = []
+    let beings: Vec<clot.beings.Being> = []
     for r in regions {
         for e in r.entities {
             let at = math.Vec3.new((e.at[0] - low[0].to_f64()).to_f32(), (e.at[1] - low[1].to_f64()).to_f32(), (e.at[2] - low[2].to_f64()).to_f32())
-            beings.push(render.beings.look(mut l, e.data, at)?)
+            beings.push(clot.beings.look(mut l, e.data, at)?)
         }
         let numbers: Vec<u32> = []
         for name in r.palette {
             let n = match known.lookup(name) {
                 .Some(have) => have
                 .None => {
-                    let s = render.bake.shape(mut l, name)?
+                    let s = clot.bake.shape(mut l, name)?
                     let next = NOTHING
                     if s.known != .Air {
                         next = shapes.len().to_u32()
@@ -95,7 +95,7 @@ pub fn build(mut l: render.bake.Library, move regions: Vec<render.litematic.Regi
                 .Some(have) => have
                 .None => {
                     let next = shapes.len().to_u32()
-                    shapes.push(render.bake.shape_with(mut l, name, t.detail)?)
+                    shapes.push(clot.bake.shape_with(mut l, name, t.detail)?)
                     counts.push(0)
                     known.insert(move key, next)
                     next
@@ -171,7 +171,7 @@ priv fn scatter(x: i64, y: i64, z: i64) -> u64 {
 }
 
 /// The way that a part of a block looks at its place.
-priv fn pick(ways: Vec<render.bake.Way>, roll: u64) -> u64 {
+priv fn pick(ways: Vec<clot.bake.Way>, roll: u64) -> u64 {
     let sum: u64 = 0
     for w in ways { sum += w.weight }
     let left = roll % sum
@@ -182,16 +182,16 @@ priv fn pick(ways: Vec<render.bake.Way>, roll: u64) -> u64 {
     0
 }
 
-priv fn placed(f: render.bake.Face, at: math.Vec3, kind: render.raster.Kind) -> render.raster.Quad {
+priv fn placed(f: clot.bake.Face, at: math.Vec3, kind: clot.raster.Kind) -> clot.raster.Quad {
     let k = f.corners
     for i in 0u64..4 { k[i].at = k[i].at.add(at) }
-    render.raster.Quad { corners: k, texture: f.texture, light: f.light, kind }
+    clot.raster.Quad { corners: k, texture: f.texture, light: f.light, kind }
 }
 
 /// Lays a mark on the top of each of these blocks. It is as bright at night as by day.
 pub fn Drawing.mark(mut d: Drawing, blocks: Vec<[i64; 3]>, texture: u64) {
     for b in blocks {
-        let f = render.bake.cuboid(math.Vec3.ZERO, math.Vec3.new(1.0, 1.0 + ABOVE, 1.0), 1, texture)
+        let f = clot.bake.cuboid(math.Vec3.ZERO, math.Vec3.new(1.0, 1.0 + ABOVE, 1.0), 1, texture)
         d.panes.push(Pane { quad: placed(f, math.Vec3.new(b[0].to_f32(), b[1].to_f32(), b[2].to_f32()), .Clear), cell: [b[0], b[1] + 1, b[2]] })
     }
 }
@@ -199,7 +199,7 @@ pub fn Drawing.mark(mut d: Drawing, blocks: Vec<[i64; 3]>, texture: u64) {
 /// What can be looked through, from the farthest to the nearest. On its way a ray never comes back nearer to the eye along
 /// any axis, so the steps between the eye's block and another, all axes together, are an order without mistakes. In one
 /// block the far side of its water comes first, then the block itself, then the near side of the water.
-pub fn Drawing.far_first(d: Drawing, c: render.camera.Camera) -> Vec<render.raster.Quad> {
+pub fn Drawing.far_first(d: Drawing, c: clot.camera.Camera) -> Vec<clot.raster.Quad> {
     let eye: [i64; 3] = [c.eye.x.floor().to_i64(), c.eye.y.floor().to_i64(), c.eye.z.floor().to_i64()]
     let ahead: [f32; 3] = [c.ahead.x, c.ahead.y, c.ahead.z]
     let keys: Vec<u64> = Vec.with_capacity(d.panes.len())
@@ -227,7 +227,7 @@ pub fn Drawing.far_first(d: Drawing, c: render.camera.Camera) -> Vec<render.rast
         keys.push((0xfffff - far) << 44 | rank << 42 | near << 32 | n)
     }
     keys.sort_u64()
-    let out: Vec<render.raster.Quad> = Vec.with_capacity(keys.len())
+    let out: Vec<clot.raster.Quad> = Vec.with_capacity(keys.len())
     for k in keys { out.push(d.panes[k & 0xffffffff].quad) }
     out
 }
@@ -243,13 +243,13 @@ priv fn step(side: u64) -> (i64, i64, i64) {
     }
 }
 
-priv fn same_fluid(a: render.bake.Fluid, b: render.bake.Fluid) -> bool {
+priv fn same_fluid(a: clot.bake.Fluid, b: clot.bake.Fluid) -> bool {
     a is .Water && b is .Water || a is .Lava && b is .Lava
 }
 
 /// Water and lava, flat at the height of their cell: the game slopes them towards lower neighbours.
-priv fn pour(s: Scene, me: render.bake.Shape, x: i64, y: i64, z: i64, texture: u64, mut quads: Vec<render.raster.Quad>, mut panes: Vec<Pane>, light: render.light.Field, hour: render.hour.Hour) {
-    let glow = render.light.Sample { shade: 1.0, lamp: 15.0, sky: 15.0 }
+priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, texture: u64, mut quads: Vec<clot.raster.Quad>, mut panes: Vec<Pane>, light: clot.light.Field, hour: clot.hour.Hour) {
+    let glow = clot.light.Sample { shade: 1.0, lamp: 15.0, sky: 15.0 }
     if !hour.flat { glow = light.on_fluid(x, y, z) }
     let at = math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32())
     let deep = same_fluid(me.fluid, s.shapes[s.at(x, y + 1, z).to_u64()].fluid)
@@ -269,7 +269,7 @@ priv fn pour(s: Scene, me: render.bake.Shape, x: i64, y: i64, z: i64, texture: u
         if me.covers[side] { continue }
         // A little inside, so that it never fights with the side of a block in the same cell. Only inwards: a face that
         // is smaller than its cell leaves a seam to the next one.
-        let f = render.bake.cuboid(math.Vec3.new(0.0, from, 0.0), math.Vec3.new(1.0, top, 1.0), side, texture)
+        let f = clot.bake.cuboid(math.Vec3.new(0.0, from, 0.0), math.Vec3.new(1.0, top, 1.0), side, texture)
         let inwards = math.Vec3.new((0 - d.0).to_f32(), (0 - d.1).to_f32(), (0 - d.2).to_f32()).scale(0.001)
         let q = placed(f, at.add(inwards), if me.fluid is .Water { .Water } else { .Solid })
         if !hour.flat { q.tones = [hour.tone(glow, q.light, true), hour.tone(glow, q.light, true), hour.tone(glow, q.light, true), hour.tone(glow, q.light, true)] }
@@ -278,31 +278,31 @@ priv fn pour(s: Scene, me: render.bake.Shape, x: i64, y: i64, z: i64, texture: u
 }
 
 /// Gives a face of the block at a place its light.
-priv fn lighten(s: Scene, mut q: render.raster.Quad, f: render.bake.Face, x: i64, y: i64, z: i64, light: render.light.Field, hour: render.hour.Hour) {
+priv fn lighten(s: Scene, mut q: clot.raster.Quad, f: clot.bake.Face, x: i64, y: i64, z: i64, light: clot.light.Field, hour: clot.hour.Hour) {
     let on = light.on(x, y, z, f)
     let d = step(f.side)
     let wet = s.shapes[s.at(x, y, z).to_u64()].fluid is .Water
-    if f.edge != render.bake.INSIDE { wet = s.shapes[s.at(x + d.0, y + d.1, z + d.2).to_u64()].fluid is .Water }
+    if f.edge != clot.bake.INSIDE { wet = s.shapes[s.at(x + d.0, y + d.1, z + d.2).to_u64()].fluid is .Water }
     for i in 0u64..4 { q.tones[i] = hour.tone(on[i], f.light, wet) }
     if !wet { sunlit(mut q, hour) }
 }
 
 /// Whether an entity is drawn. One that stands on a block of the highest layer is not: it stands in the next one.
-pub fn Scene.shows(s: Scene, b: render.beings.Being) -> bool { b.at.y.floor().to_i64() <= s.cut }
+pub fn Scene.shows(s: Scene, b: clot.beings.Being) -> bool { b.at.y.floor().to_i64() <= s.cut }
 
 /// The faces of the entities, each lit as a whole from where its eyes are, as in the game.
-priv fn settle(s: Scene, clear: Vec<bool>, mut quads: Vec<render.raster.Quad>, mut panes: Vec<Pane>, light: render.light.Field, hour: render.hour.Hour) {
+priv fn settle(s: Scene, clear: Vec<bool>, mut quads: Vec<clot.raster.Quad>, mut panes: Vec<Pane>, light: clot.light.Field, hour: clot.hour.Hour) {
     for b in s.beings {
         if !s.shows(b) { continue }
         let eye = math.Vec3.new(b.at.x, b.at.y + b.eye, b.at.z)
         let cell: [i64; 3] = [eye.x.floor().to_i64(), eye.y.floor().to_i64(), eye.z.floor().to_i64()]
-        let on = render.light.Sample { shade: 1.0, lamp: 15.0, sky: 15.0 }
+        let on = clot.light.Sample { shade: 1.0, lamp: 15.0, sky: 15.0 }
         if !hour.flat { on = light.around(eye) }
         let wet = s.wet(eye)
         for f in b.faces {
             let q = placed(f, math.Vec3.ZERO, if clear[f.texture] { .Clear } else { .Solid })
             if !hour.flat {
-                let tone = hour.tone(render.light.Sample { shade: 1.0, lamp: std.f32.max(on.lamp, f.glow.to_f32()), sky: on.sky }, f.light, wet)
+                let tone = hour.tone(clot.light.Sample { shade: 1.0, lamp: std.f32.max(on.lamp, f.glow.to_f32()), sky: on.sky }, f.light, wet)
                 q.tones = [tone, tone, tone, tone]
                 if !wet { sunlit(mut q, hour) }
             }
@@ -311,20 +311,20 @@ priv fn settle(s: Scene, clear: Vec<bool>, mut quads: Vec<render.raster.Quad>, m
     }
 }
 
-priv fn sunlit(mut q: render.raster.Quad, hour: render.hour.Hour) {
+priv fn sunlit(mut q: clot.raster.Quad, hour: clot.hour.Hour) {
     if !hour.sunny() { return }
     let k = q.corners
     q.sun = std.f32.max(k[1].at.sub(k[0].at).cross(k[2].at.sub(k[0].at)).normalize_or_zero().dot(hour.sun), 0.0)
 }
 
 /// Every face that can be seen from somewhere, without light.
-pub fn Scene.draw(s: Scene, mut l: render.bake.Library) -> Drawing fails { render.assets.Error } {
-    s.draw_at(mut l, render.light.none(), render.hour.flat())?
+pub fn Scene.draw(s: Scene, mut l: clot.bake.Library) -> Drawing fails { clot.assets.Error } {
+    s.draw_at(mut l, clot.light.none(), clot.hour.flat())?
 }
 
 /// The same with the light of that time.
-pub fn Scene.draw_at(s: Scene, mut l: render.bake.Library, light: render.light.Field, hour: render.hour.Hour) -> Drawing fails { render.assets.Error } {
-    let out: Vec<render.raster.Quad> = []
+pub fn Scene.draw_at(s: Scene, mut l: clot.bake.Library, light: clot.light.Field, hour: clot.hour.Hour) -> Drawing fails { clot.assets.Error } {
+    let out: Vec<clot.raster.Quad> = []
     let panes: Vec<Pane> = []
     let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
     let high: [i64; 3] = [0, 0, 0]
@@ -349,11 +349,11 @@ pub fn Scene.draw_at(s: Scene, mut l: render.bake.Library, light: render.light.F
                     low = [std.num.min(low[0], x), std.num.min(low[1], y), std.num.min(low[2], z)]
                     high = [std.num.max(high[0], x + 1), std.num.max(high[1], y + 1), std.num.max(high[2], z + 1)]
                     if me.fluid is .Water {
-                        if water is .None { water = .Some(render.bake.fluid_texture(mut l, false)?) }
+                        if water is .None { water = .Some(clot.bake.fluid_texture(mut l, false)?) }
                         pour(s, me, x, y, z, water ?? 0, mut out, mut panes, light, hour)
                     }
                     if me.fluid is .Lava {
-                        if lava is .None { lava = .Some(render.bake.fluid_texture(mut l, true)?) }
+                        if lava is .None { lava = .Some(clot.bake.fluid_texture(mut l, true)?) }
                         pour(s, me, x, y, z, lava ?? 0, mut out, mut panes, light, hour)
                     }
                     if me.parts.len() == 0 { continue }

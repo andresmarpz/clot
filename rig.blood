@@ -1,13 +1,13 @@
 /// Boxes as the game's code builds them for all that has no block model: each lies in a pose of its own and has its six
 /// sides laid out in the texture round its front. Sizes are in sixteenths of a block, a pose is in blocks.
-namespace render.rig
+namespace clot.rig
 
 const RAD: f32 = 0.017_453_292
 
 /// Boxes that share a texture. `w` and `h` are the size that the texture has for the game's code; the picture itself may
 /// be larger.
 pub struct Rig {
-    pub faces: Vec<render.bake.Face>
+    pub faces: Vec<clot.bake.Face>
     pub texture: u64
     w: f32
     h: f32
@@ -53,7 +53,7 @@ pub fn Rig.cube_with(mut r: Rig, m: math.Mat4, at: [f32; 3], size: [f32; 3], uv:
     let (z0, z1) = (low.z, high.z)
     let (w, h, d) = (size[0], size[1], size[2])
     for side in 0u64..6 {
-        let name = render.assets.SIDES[side]
+        let name = clot.assets.SIDES[side]
         if without.contains(name) { continue }
         // In the texture: the first and last column, the first and last row. The models of the game stand on their heads, so
         // the first row is at the low end.
@@ -75,23 +75,23 @@ pub fn Rig.cube_with(mut r: Rig, m: math.Mat4, at: [f32; 3], size: [f32; 3], uv:
         }
         let u: [f32; 4] = [part[2], part[0], part[0], part[2]]
         let v: [f32; 4] = [part[1], part[1], part[3], part[3]]
-        let k: [render.raster.Corner; 4] = [
-            render.raster.Corner { at: p[0], u: 0.0, v: 0.0 }
-            render.raster.Corner { at: p[1], u: 0.0, v: 0.0 }
-            render.raster.Corner { at: p[2], u: 0.0, v: 0.0 }
-            render.raster.Corner { at: p[3], u: 0.0, v: 0.0 }
+        let k: [clot.raster.Corner; 4] = [
+            clot.raster.Corner { at: p[0], u: 0.0, v: 0.0 }
+            clot.raster.Corner { at: p[1], u: 0.0, v: 0.0 }
+            clot.raster.Corner { at: p[2], u: 0.0, v: 0.0 }
+            clot.raster.Corner { at: p[3], u: 0.0, v: 0.0 }
         ]
         for i in 0u64..4 {
             // Mirrored the corners run the other way round, so they are taken backwards.
             let j = if mirror { 3 - i } else { i }
-            k[i] = render.raster.Corner { at: m.transform_point3(p[j]), u: (uv[0] + u[j]) / r.w, v: (uv[1] + v[j]) / r.h }
+            k[i] = clot.raster.Corner { at: m.transform_point3(p[j]), u: (uv[0] + u[j]) / r.w, v: (uv[1] + v[j]) / r.h }
         }
         r.push(k)
     }
 }
 
 /// Takes over faces that were made for a block, moved by `m`, with the light of these boxes. `glow` is light of their own.
-pub fn Rig.adopt(mut r: Rig, faces: Vec<render.bake.Face>, m: math.Mat4, glow: u64) {
+pub fn Rig.adopt(mut r: Rig, faces: Vec<clot.bake.Face>, m: math.Mat4, glow: u64) {
     let own = r.texture
     for f in faces {
         let k = f.corners
@@ -105,15 +105,15 @@ pub fn Rig.adopt(mut r: Rig, faces: Vec<render.bake.Face>, m: math.Mat4, glow: u
 }
 
 /// Four corners as a face, if they have an area at all: flat boxes have only two sides.
-pub fn Rig.push(mut r: Rig, k: [render.raster.Corner; 4]) {
+pub fn Rig.push(mut r: Rig, k: [clot.raster.Corner; 4]) {
     let n = k[1].at.sub(k[0].at).cross(k[2].at.sub(k[0].at))
     if n.length() < 0.000_001 { return }
-    r.faces.push(render.bake.Face {
+    r.faces.push(clot.bake.Face {
         corners: k
         texture: r.texture
         light: shade(n.normalize_or_zero())
-        edge: render.bake.INSIDE
-        side: render.bake.facing([k[0].at, k[1].at, k[2].at, k[3].at])
+        edge: clot.bake.INSIDE
+        side: clot.bake.facing([k[0].at, k[1].at, k[2].at, k[3].at])
         soft: false
         glow: 0
     })

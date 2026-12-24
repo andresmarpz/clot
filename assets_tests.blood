@@ -1,5 +1,5 @@
 /// The jar reader, on a small jar that these tests make themselves.
-namespace render.assets
+namespace clot.assets
 
 priv fn small_jar() -> Vec<u8> fails { zip.Error, image.Error } {
     let jar = zip.Archive.new()

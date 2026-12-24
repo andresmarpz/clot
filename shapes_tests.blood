@@ -1,5 +1,5 @@
 /// The shapes of what the game draws in code: where they lie in their block, and which way their fronts look.
-namespace render.shapes
+namespace clot.shapes
 
 const AROUND: [str; 4] = ["south", "west", "north", "east"]
 
@@ -11,7 +11,7 @@ priv fn plain(mut jar: zip.Archive, name: str, size: u32, pixel: [u8; 4]) fails 
     jar.put("assets/minecraft/textures/$name.png", image.png_encode(image.Image { w: size, h: size, pixels: move pixels })?, .Stored)?
 }
 
-priv fn library() -> render.bake.Library fails { zip.Error, image.Error, render.assets.Error } {
+priv fn library() -> clot.bake.Library fails { zip.Error, image.Error, clot.assets.Error } {
     let jar = zip.Archive.new()
     for name in ["chest/normal", "chest/normal_left", "chest/normal_right", "skeleton/skeleton", "decorated_pot/decorated_pot_base"] {
         plain(mut jar, "entity/$name", 2, [90, 90, 90, 255])?
@@ -28,18 +28,18 @@ priv fn library() -> render.bake.Library fails { zip.Error, image.Error, render.
     for name in ["chest", "red_banner", "red_wall_banner", "skeleton_skull", "skeleton_wall_skull", "decorated_pot", "end_portal"] {
         jar.put("assets/minecraft/blockstates/$name.json", std.bytes.of_str("{\"variants\":{\"\":{\"model\":\"block/nothing\"}}}"), .Deflated)?
     }
-    render.bake.Library.new(render.assets.open(jar.to_bytes())?)
+    clot.bake.Library.new(clot.assets.open(jar.to_bytes())?)
 }
 
-priv fn faces(state: str, detail: str) -> Vec<render.bake.Face> fails { zip.Error, image.Error, render.assets.Error } {
+priv fn faces(state: str, detail: str) -> Vec<clot.bake.Face> fails { zip.Error, image.Error, clot.assets.Error } {
     let l = library()?
-    let s = render.bake.shape_with(mut l, state, detail)?
+    let s = clot.bake.shape_with(mut l, state, detail)?
     if s.known != .Model || s.parts.len() != 1 { return [] }
     s.parts[0][0].faces.clone()
 }
 
 /// The lowest and the highest corner of all faces.
-priv fn bounds(list: Vec<render.bake.Face>) -> (math.Vec3, math.Vec3) {
+priv fn bounds(list: Vec<clot.bake.Face>) -> (math.Vec3, math.Vec3) {
     let low = math.Vec3.splat(9.0)
     let high = math.Vec3.splat(-9.0)
     for f in list {
@@ -66,14 +66,14 @@ priv fn reach(b: (math.Vec3, math.Vec3), side: str) -> f32 {
 priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.001 }
 
 /// The side that a part of the texture looks to: of the first face that lies in this rectangle, in 64ths.
-priv fn looks(list: Vec<render.bake.Face>, box: [f32; 4]) -> str {
+priv fn looks(list: Vec<clot.bake.Face>, box: [f32; 4]) -> str {
     for f in list {
         let inside = true
         for i in 0u64..4 {
             let k = f.corners[i]
             inside = inside && k.u * 64.0 > box[0] - 0.01 && k.v * 64.0 > box[1] - 0.01 && k.u * 64.0 < box[2] + 0.01 && k.v * 64.0 < box[3] + 0.01
         }
-        if inside { return render.assets.SIDES[f.side].clone() }
+        if inside { return clot.assets.SIDES[f.side].clone() }
     }
     "none"
 }
@@ -96,8 +96,8 @@ test "the halves of a double chest touch each other: the left one reaches to its
         assert near(reach(left, to_right), 1.0) && near(reach(left, to_left), 0.9375)
         assert near(reach(right, to_left), 1.0) && near(reach(right, to_right), 0.9375)
         // Its lid, body and lock have no wall in the joint.
-        for f in faces("chest[facing=${AROUND[i]},type=left]", "")? { assert render.assets.SIDES[f.side] != to_right }
-        for f in faces("chest[facing=${AROUND[i]},type=right]", "")? { assert render.assets.SIDES[f.side] != to_left }
+        for f in faces("chest[facing=${AROUND[i]},type=left]", "")? { assert clot.assets.SIDES[f.side] != to_right }
+        for f in faces("chest[facing=${AROUND[i]},type=right]", "")? { assert clot.assets.SIDES[f.side] != to_left }
     }
 }
 
@@ -126,10 +126,10 @@ test "standing banners and heads turn clockwise from south and from north" {
 }
 
 /// The compound of a block as text, read from a whole file.
-priv fn told(data: str) -> str fails { render.litematic.Error } {
-    let b = render.sample.begin()
-    render.sample.put_region_with(mut b, "one", [0, 0, 0], [1, 1, 1], ["red_banner[rotation=0]"], render.sample.Extras { tiles: ["{'x':0,'y':0,'z':0,$data}"] })
-    let r = render.litematic.read(render.sample.close(mut b))?
+priv fn told(data: str) -> str fails { clot.litematic.Error } {
+    let b = clot.sample.begin()
+    clot.sample.put_region_with(mut b, "one", [0, 0, 0], [1, 1, 1], ["red_banner[rotation=0]"], clot.sample.Extras { tiles: ["{'x':0,'y':0,'z':0,$data}"] })
+    let r = clot.litematic.read(clot.sample.close(mut b))?
     if r[0].tiles.len() == 0 { "" } else { r[0].tiles[0].detail.clone() }
 }
 
@@ -151,14 +151,14 @@ test "the cloth of a banner is its colour with its patterns on it, one over the 
         ("banner\nstripe_top white\ngradient black", [0x8b, 0x8e, 0x8f])
     ]
     for x in looks_of {
-        let s = render.bake.shape_with(mut l, "red_banner[rotation=0]", x.0)?
+        let s = clot.bake.shape_with(mut l, "red_banner[rotation=0]", x.0)?
         let cloth = s.parts[0][0].faces[s.parts[0][0].faces.len() - 1].texture
         let p = l.textures[cloth].texels[0]
         assert l.textures[cloth].w == 4 && p >> 24 == 255
         for i in 0u64..3 { assert (((p >> (i.to_u32() * 8)) & 255).to_i64() - x.1[i].to_i64()).abs() <= 2 }
     }
     // One that the jar lacks is named, and the rest is there.
-    let s = render.bake.shape_with(mut l, "red_banner[rotation=0]", "banner\nnot_there white")?
+    let s = clot.bake.shape_with(mut l, "red_banner[rotation=0]", "banner\nnot_there white")?
     assert s.known == .Model && l.missing == ["assets/minecraft/textures/entity/banner/not_there.png"]
 }
 
@@ -167,33 +167,33 @@ test "a pot has each sherd at its own side" {
     let l = library()?
     let sides: [(str, str); 4] = [("pot\n\nheart_pottery_sherd\n\n", "west"), ("pot\n\n\nheart_pottery_sherd\n", "east"), ("pot\n\n\n\nheart_pottery_sherd", "south"), ("pot\nheart_pottery_sherd\n\n\n", "north")]
     for x in sides {
-        let s = render.bake.shape_with(mut l, "decorated_pot[facing=north]", x.0)?
-        let heart = render.bake.texture(mut l, "entity/decorated_pot/heart_pottery_pattern", WHITE)?
+        let s = clot.bake.shape_with(mut l, "decorated_pot[facing=north]", x.0)?
+        let heart = clot.bake.texture(mut l, "entity/decorated_pot/heart_pottery_pattern", WHITE)?
         let n: u64 = 0
         for f in s.parts[0][0].faces {
             if f.texture != heart { continue }
             n += 1
-            assert render.assets.SIDES[f.side] == x.1
+            assert clot.assets.SIDES[f.side] == x.1
         }
         assert n == 1
     }
 }
 
 test "only the block with the data gets its looks, also in a region with a negative size" {
-    let b = render.sample.begin()
+    let b = clot.sample.begin()
     let row: Vec<str> = ["red_banner[rotation=0]", "red_banner[rotation=0]", "red_banner[rotation=0]"]
-    render.sample.put_region_with(mut b, "one", [5, 0, 0], [-3, 1, 1], row, render.sample.Extras { tiles: ["{'x':2,'y':0,'z':0,'patterns':[{'pattern':'stripe_top','color':'blue'}]}", "{'x':9,'y':0,'z':0,'patterns':[{'pattern':'stripe_top','color':'blue'}]}"] })
+    clot.sample.put_region_with(mut b, "one", [5, 0, 0], [-3, 1, 1], row, clot.sample.Extras { tiles: ["{'x':2,'y':0,'z':0,'patterns':[{'pattern':'stripe_top','color':'blue'}]}", "{'x':9,'y':0,'z':0,'patterns':[{'pattern':'stripe_top','color':'blue'}]}"] })
     let l = library()?
-    let s = render.scene.build(mut l, render.litematic.read(render.sample.close(mut b))?, 99)?
+    let s = clot.scene.build(mut l, clot.litematic.read(clot.sample.close(mut b))?, 99)?
     assert s.at(0, 0, 0) == s.at(1, 0, 0) && s.at(2, 0, 0) != s.at(0, 0, 0)
     assert s.counts[s.at(0, 0, 0).to_u64()] == 2 && s.counts[s.at(2, 0, 0).to_u64()] == 1
 }
 
 test "what the file leaves out is assumed and told, and what has no shape stays a box" {
     let l = library()?
-    assert render.bake.shape(mut l, "chest")?.assumed == ["facing=north", "type=single"]
-    assert render.bake.shape(mut l, "chest[facing=west,type=left]")?.assumed.len() == 0
-    assert render.bake.shape(mut l, "end_portal")?.known == .NoModel
+    assert clot.bake.shape(mut l, "chest")?.assumed == ["facing=north", "type=single"]
+    assert clot.bake.shape(mut l, "chest[facing=west,type=left]")?.assumed.len() == 0
+    assert clot.bake.shape(mut l, "end_portal")?.known == .NoModel
 }
 
 test "a box is lit from above, more on its north and south than on its east and west" {
@@ -202,4 +202,4 @@ test "a box is lit from above, more on its north and south than on its east and 
     assert shade_of(0.0, 0.0, 1.0) > shade_of(1.0, 0.0, 0.0) + 40
 }
 
-priv fn shade_of(x: f32, y: f32, z: f32) -> u32 { render.rig.shade(math.Vec3.new(x, y, z)) }
+priv fn shade_of(x: f32, y: f32, z: f32) -> u32 { clot.rig.shade(math.Vec3.new(x, y, z)) }

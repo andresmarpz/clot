@@ -6,7 +6,7 @@
 *.exp
 *.o
 *.obj
-/render
+/clot
 # Pictures, schematics and jars of the player: never committed.
 *.png
 *.litematic

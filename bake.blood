@@ -1,5 +1,5 @@
 /// Turns a block state into faces, the way the game does: its models, their elements, and every turn of them.
-namespace render.bake
+namespace clot.bake
 
 /// No side: a face that lies inside its block, where no neighbour can hide it.
 pub const INSIDE: u64 = 6
@@ -18,7 +18,7 @@ const WATER: u32 = 0xe4763f
 const WHITE: u32 = 0xffffff
 
 pub struct Face {
-    pub corners: [render.raster.Corner; 4]
+    pub corners: [clot.raster.Corner; 4]
     pub texture: u64
     pub light: u32
     /// The side of the block that it lies on, or `INSIDE`.
@@ -73,22 +73,22 @@ pub struct Shape {
     /// What the picture doesn't show of it, though it has a shape. Mostly empty.
     pub lacks: str
     /// What it does to light.
-    pub body: render.glow.Body
+    pub body: clot.glow.Body
 }
 
 /// The jar, and all that was read from it so far.
 pub struct Library {
     priv jar: zip.Archive
-    pub textures: Vec<render.raster.Texture>
+    pub textures: Vec<clot.raster.Texture>
     priv solid: Vec<bool>
     /// Those with half-transparent pixels.
     pub clear: Vec<bool>
     priv by_name: Map<str, u64>
-    priv models: Map<str, render.assets.Model>
+    priv models: Map<str, clot.assets.Model>
     /// Models and textures that others name but that the jar doesn't have.
     pub missing: Vec<str>
     /// The letters for signs, read for the first one.
-    priv font: Option<render.font.Font>
+    priv font: Option<clot.font.Font>
 }
 
 pub fn Library.new(move jar: zip.Archive) -> Library {
@@ -99,7 +99,7 @@ priv fn channel(texel: u32, tint: u32, shift: u32) -> u32 {
     (((texel >> shift) & 255) * ((tint >> shift) & 255) / 255) << shift
 }
 
-priv fn keep(mut l: Library, move key: str, move t: render.raster.Texture) -> u64 {
+priv fn keep(mut l: Library, move key: str, move t: clot.raster.Texture) -> u64 {
     let whole = true
     let clear = false
     for p in t.texels {
@@ -117,16 +117,16 @@ priv fn keep(mut l: Library, move key: str, move t: render.raster.Texture) -> u6
 }
 
 /// Magenta and black, as the game shows a texture that isn't there.
-priv fn absent() -> render.raster.Texture {
-    render.raster.Texture { w: 2, h: 2, texels: [0xffff00ff, 0xff000000, 0xff000000, 0xffff00ff] }
+priv fn absent() -> clot.raster.Texture {
+    clot.raster.Texture { w: 2, h: 2, texels: [0xffff00ff, 0xff000000, 0xff000000, 0xffff00ff] }
 }
 
 /// The number of a texture in the library, read and coloured the first time it is asked for.
-pub fn texture(mut l: Library, name: str, tint: u32) -> u64 fails { render.assets.Error } {
+pub fn texture(mut l: Library, name: str, tint: u32) -> u64 fails { clot.assets.Error } {
     let key = "$name#$tint"
     if l.by_name.lookup(key) is .Some(n) { return n }
-    let t = render.assets.texture(l.jar, name) catch {
-        render.assets.Error.Missing { path } => {
+    let t = clot.assets.texture(l.jar, name) catch {
+        clot.assets.Error.Missing { path } => {
             if !l.missing.contains(path) { l.missing.push(path.clone()) }
             absent()
         }
@@ -146,7 +146,7 @@ pub struct Layer {
     pub bald: bool = false
 }
 
-pub fn hat(l: Library, texture: str) -> str fails { render.assets.Error } { render.assets.hat(l.jar, texture)? }
+pub fn hat(l: Library, texture: str) -> str fails { clot.assets.Error } { clot.assets.hat(l.jar, texture)? }
 
 /// An item as it hangs in a frame, in a block of its own.
 pub struct Item {
@@ -156,9 +156,9 @@ pub struct Item {
 }
 
 /// None: there is no shape for it here.
-pub fn item(mut l: Library, id: str) -> Option<Item> fails { render.assets.Error } {
-    let found = render.assets.item(l.jar, id) catch {
-        render.assets.Error.Missing { .. } => { return .None }
+pub fn item(mut l: Library, id: str) -> Option<Item> fails { clot.assets.Error } {
+    let found = clot.assets.item(l.jar, id) catch {
+        clot.assets.Error.Missing { .. } => { return .None }
         _ => ?
     }
     let .Some(named) = found else {
@@ -172,8 +172,8 @@ pub fn item(mut l: Library, id: str) -> Option<Item> fails { render.assets.Error
     let .Some(m) = model(mut l, named.0)? else { return .None }
     let faces: Vec<Face> = []
     if m.elements is .Some(elements) {
-        let as_is = render.state.Choice { model: "", x: 0, y: 0, z: 0, uvlock: false, weight: 1 }
-        let s = render.state.parse(id)
+        let as_is = clot.state.Choice { model: "", x: 0, y: 0, z: 0, uvlock: false, weight: 1 }
+        let s = clot.state.parse(id)
         for e in elements {
             for f in e.faces {
                 let tint = match f.tint {
@@ -202,24 +202,24 @@ pub fn item(mut l: Library, id: str) -> Option<Item> fails { render.assets.Error
 }
 
 /// The texture with the letters of one side of a sign.
-pub fn written(mut l: Library, page: render.signs.Page) -> u64 fails { render.assets.Error } {
+pub fn written(mut l: Library, page: clot.signs.Page) -> u64 fails { clot.assets.Error } {
     let key = page.key()
     if l.by_name.lookup(key) is .Some(n) { return n }
-    if l.font is .None { l.font = .Some(render.font.open(l.jar)?) }
+    if l.font is .None { l.font = .Some(clot.font.open(l.jar)?) }
     let out = absent()
     if l.font is .Some(f) { out = page.picture(f) }
     keep(mut l, move key, move out)
 }
 
 /// Several textures on top of each other as one, each with its colour. What the jar lacks is left out and named.
-pub fn layered(mut l: Library, layers: Vec<Layer>) -> u64 fails { render.assets.Error } {
+pub fn layered(mut l: Library, layers: Vec<Layer>) -> u64 fails { clot.assets.Error } {
     let key = "layers"
     for x in layers { key.push("#${x.name}#${x.tint}#${x.bald}") }
     if l.by_name.lookup(key) is .Some(n) { return n }
-    let out = render.raster.Texture { w: 0, h: 0, texels: [] }
+    let out = clot.raster.Texture { w: 0, h: 0, texels: [] }
     for x in layers {
-        let t = render.assets.texture(l.jar, x.name) catch {
-            render.assets.Error.Missing { path } => {
+        let t = clot.assets.texture(l.jar, x.name) catch {
+            clot.assets.Error.Missing { path } => {
                 if !l.missing.contains(path) { l.missing.push(path.clone()) }
                 continue
             }
@@ -242,11 +242,11 @@ pub fn layered(mut l: Library, layers: Vec<Layer>) -> u64 fails { render.assets.
                 } else if under >> 24 == 0 {
                     alpha << 24 | over
                 } else {
-                    std.num.max(alpha, under >> 24) << 24 | render.raster.mix(under, over, 256 - alpha - (alpha >> 7)) & 0xffffff
+                    std.num.max(alpha, under >> 24) << 24 | clot.raster.mix(under, over, 256 - alpha - (alpha >> 7)) & 0xffffff
                 })
             }
         }
-        out = render.raster.Texture { w, h, texels: move texels }
+        out = clot.raster.Texture { w, h, texels: move texels }
     }
     if out.w == 0 { out = absent() }
     keep(mut l, move key, move out)
@@ -265,7 +265,7 @@ pub fn crate(mut l: Library, colour: u32) -> u64 {
             texels.push(if line { dark } else { 0xff000000 | colour })
         }
     }
-    keep(mut l, move key, render.raster.Texture { w: 16, h: 16, texels: move texels })
+    keep(mut l, move key, clot.raster.Texture { w: 16, h: 16, texels: move texels })
 }
 
 /// The mark for ground on which monsters can appear: red stripes, so that the ground can still be told.
@@ -279,11 +279,11 @@ pub fn danger(mut l: Library) -> u64 {
             texels.push(if line { 0xe0201080 } else if (x + y) % 8 < 3 { 0xe82020ff } else { 0x402020ff })
         }
     }
-    keep(mut l, move key, render.raster.Texture { w: 16, h: 16, texels: move texels })
+    keep(mut l, move key, clot.raster.Texture { w: 16, h: 16, texels: move texels })
 }
 
 /// The colour of a texture from far away.
-pub fn mean(t: render.raster.Texture) -> u32 {
+pub fn mean(t: clot.raster.Texture) -> u32 {
     let sum: [u64; 3] = [0, 0, 0]
     let n: u64 = 0
     for p in t.texels {
@@ -299,7 +299,7 @@ pub fn mean(t: render.raster.Texture) -> u32 {
 }
 
 /// The colour of a face with a tint. In the game this is code too (`BlockColors`), not data.
-priv fn tint_of(s: render.state.State, index: u64) -> u32 {
+priv fn tint_of(s: clot.state.State, index: u64) -> u32 {
     let id = s.id
     if id == "pink_petals" || id == "wildflowers" { return if index == 0 { WHITE } else { GRASS } }
     for g in ["grass_block", "short_grass", "tall_grass", "fern", "large_fern", "potted_fern", "bush", "sugar_cane"] {
@@ -365,7 +365,7 @@ priv fn at_uv(side: u64, u: f32, v: f32) -> math.Vec3 {
 }
 
 /// A point after quarter turns about the middle of the block. Blockstates turn clockwise, seen from the end of the axis.
-priv fn quarter(p: math.Vec3, c: render.state.Choice) -> math.Vec3 {
+priv fn quarter(p: math.Vec3, c: clot.state.Choice) -> math.Vec3 {
     let q = p
     for _ in 0..c.x { q = math.Vec3.new(q.x, q.z, 16.0 - q.y) }
     for _ in 0..c.y { q = math.Vec3.new(16.0 - q.z, q.y, q.x) }
@@ -380,7 +380,7 @@ priv fn stretch(axis: math.Vec3) -> f32 {
 }
 
 /// The matrix of a turn. Blockbench and the game turn about x first, then y, then z.
-priv fn matrix(t: render.assets.Turn) -> math.Mat3 {
+priv fn matrix(t: clot.assets.Turn) -> math.Mat3 {
     let rad: f32 = 0.017_453_292
     let m = math.Mat3.from_rotation_z(t.degrees.z * rad)
         .mul(math.Mat3.from_rotation_y(t.degrees.y * rad))
@@ -435,7 +435,7 @@ priv fn fills(f: Face) -> bool {
 }
 
 /// One face of an element, turned with the element and then with the block.
-priv fn face(e: render.assets.Element, f: render.assets.Face, c: render.state.Choice, texture: u64, soft: bool) -> Face {
+priv fn face(e: clot.assets.Element, f: clot.assets.Face, c: clot.state.Choice, texture: u64, soft: bool) -> Face {
     let p = corners(f.side, e.from, e.to)
     let uv = match f.uv {
         .Some(q) => q
@@ -454,22 +454,22 @@ priv fn face(e: render.assets.Element, f: render.assets.Face, c: render.state.Ch
     let around: [(f32, f32); 4] = [(uv[0], uv[1]), (uv[0], uv[3]), (uv[2], uv[3]), (uv[2], uv[1])]
     // With uvlock the texture stays as it lies in the world while the block turns below it.
     let locked = turned_side(f.side, c)
-    let out: [render.raster.Corner; 4] = [
-        render.raster.Corner { at: p[0], u: 0.0, v: 0.0 }
-        render.raster.Corner { at: p[1], u: 0.0, v: 0.0 }
-        render.raster.Corner { at: p[2], u: 0.0, v: 0.0 }
-        render.raster.Corner { at: p[3], u: 0.0, v: 0.0 }
+    let out: [clot.raster.Corner; 4] = [
+        clot.raster.Corner { at: p[0], u: 0.0, v: 0.0 }
+        clot.raster.Corner { at: p[1], u: 0.0, v: 0.0 }
+        clot.raster.Corner { at: p[2], u: 0.0, v: 0.0 }
+        clot.raster.Corner { at: p[3], u: 0.0, v: 0.0 }
     ]
     for i in 0u64..4 {
         let at = around[(i + f.turn) % 4]
         if c.uvlock { at = uv_at(locked, quarter(at_uv(f.side, at.0, at.1), c)) }
-        out[i] = render.raster.Corner { at: p[i].scale(0.0625), u: at.0 / 16.0, v: at.1 / 16.0 }
+        out[i] = clot.raster.Corner { at: p[i].scale(0.0625), u: at.0 / 16.0, v: at.1 / 16.0 }
     }
     Face { corners: out, texture, light: SHADE[e.shade ?? to], edge: if on_side(p, to) { to } else { INSIDE }, side: to, soft, glow: e.glow }
 }
 
 /// Where a side of a block ends when the block is turned.
-priv fn turned_side(side: u64, c: render.state.Choice) -> u64 {
+priv fn turned_side(side: u64, c: clot.state.Choice) -> u64 {
     let p = quarter(at_uv(side, 8.0, 8.0), c)
     if p.y < 1.0 { 0 } else if p.y > 15.0 { 1 } else if p.z < 1.0 { 2 } else if p.z > 15.0 { 3 } else if p.x < 1.0 { 4 } else { 5 }
 }
@@ -477,13 +477,13 @@ priv fn turned_side(side: u64, c: render.state.Choice) -> u64 {
 /// A box in a block, from corner to corner in blocks, with the texture as it lies over the whole block.
 pub fn cuboid(a: math.Vec3, b: math.Vec3, side: u64, texture: u64) -> Face {
     let p = corners(side, a.scale(16.0), b.scale(16.0))
-    let out: [render.raster.Corner; 4] = [corner(side, p[0]), corner(side, p[1]), corner(side, p[2]), corner(side, p[3])]
+    let out: [clot.raster.Corner; 4] = [corner(side, p[0]), corner(side, p[1]), corner(side, p[2]), corner(side, p[3])]
     Face { corners: out, texture, light: SHADE[side], edge: INSIDE, side, soft: true, glow: 0 }
 }
 
-priv fn corner(side: u64, p: math.Vec3) -> render.raster.Corner {
+priv fn corner(side: u64, p: math.Vec3) -> clot.raster.Corner {
     let at = uv_at(side, p)
-    render.raster.Corner { at: p.scale(0.0625), u: at.0 / 16.0, v: at.1 / 16.0 }
+    clot.raster.Corner { at: p.scale(0.0625), u: at.0 / 16.0, v: at.1 / 16.0 }
 }
 
 /// A box for a block that has no model, a little smaller than a block so that it never hides a neighbour.
@@ -497,10 +497,10 @@ priv fn boxed(texture: u64) -> Vec<Vec<Way>> {
     parts
 }
 
-priv fn model(mut l: Library, name: str) -> Option<render.assets.Model> fails { render.assets.Error } {
+priv fn model(mut l: Library, name: str) -> Option<clot.assets.Model> fails { clot.assets.Error } {
     if l.models.lookup(name) is .Some(m) { return .Some(move m) }
-    let m = render.assets.whole(l.jar, name) catch {
-        render.assets.Error.Missing { path } => {
+    let m = clot.assets.whole(l.jar, name) catch {
+        clot.assets.Error.Missing { path } => {
             if !l.missing.contains(path) { l.missing.push(path.clone()) }
             return .None
         }
@@ -517,26 +517,26 @@ priv fn always_wet(id: str) -> bool {
 
 priv fn empty(move id: str, move known: Known) -> Shape {
     let none: [bool; 6] = [false, false, false, false, false, false]
-    Shape { id: move id, known, parts: [], covers: none, fills: none, fluid: .None, height: 0.0, assumed: [], lacks: "", body: render.glow.nothing() }
+    Shape { id: move id, known, parts: [], covers: none, fills: none, fluid: .None, height: 0.0, assumed: [], lacks: "", body: clot.glow.nothing() }
 }
 
 /// How a block state looks, whatever stands around it, and what it does to light.
-pub fn shape(mut l: Library, text: str) -> Shape fails { render.assets.Error } { shape_with(mut l, text, "")? }
+pub fn shape(mut l: Library, text: str) -> Shape fails { clot.assets.Error } { shape_with(mut l, text, "")? }
 
-/// The same for one with data of its own, such as the patterns of a banner, as `render.shapes.detail` writes them.
-pub fn shape_with(mut l: Library, text: str, detail: str) -> Shape fails { render.assets.Error } {
+/// The same for one with data of its own, such as the patterns of a banner, as `clot.shapes.detail` writes them.
+pub fn shape_with(mut l: Library, text: str, detail: str) -> Shape fails { clot.assets.Error } {
     let out = looks(mut l, text, detail)?
     // The light of a furnace depends on the properties too that its file left out.
-    let s = render.state.parse(text)
+    let s = clot.state.parse(text)
     for a in out.assumed {
-        for p in render.state.parse("x[$a]").props { s.props.push(p.clone()) }
+        for p in clot.state.parse("x[$a]").props { s.props.push(p.clone()) }
     }
-    out.body = render.glow.body(s, out)
+    out.body = clot.glow.body(s, out)
     out
 }
 
-priv fn looks(mut l: Library, text: str, detail: str) -> Shape fails { render.assets.Error } {
-    let s = render.state.parse(text)
+priv fn looks(mut l: Library, text: str, detail: str) -> Shape fails { clot.assets.Error } {
+    let s = clot.state.parse(text)
     let out = empty(s.id.clone(), .Model)
     // With `structure_void` a file says nothing of a cell, so there is nothing to draw, to count or to name.
     if s.id == "air" || s.id == "cave_air" || s.id == "void_air" || s.id == "structure_void" {
@@ -555,16 +555,16 @@ priv fn looks(mut l: Library, text: str, detail: str) -> Shape fails { render.as
         out.height = if flows { (8 - level).to_f32() / 9.0 } else { FULL_FLUID }
     }
     if s.id == "water" || s.id == "lava" || s.id == "bubble_column" { return out }
-    let path = render.assets.path_of("blockstates", s.id, "json")
-    let json = render.assets.bytes(l.jar, path) catch {
-        render.assets.Error.Missing { .. } => {
+    let path = clot.assets.path_of("blockstates", s.id, "json")
+    let json = clot.assets.bytes(l.jar, path) catch {
+        clot.assets.Error.Missing { .. } => {
             out.known = .Unknown
             out.parts = boxed(crate(mut l, 0xff00ff))
             return out
         }
         _ => ?
     }
-    let chosen = render.state.choose(json, s) catch { _ => fail render.assets.Error.Damaged { path: path.clone() } }
+    let chosen = clot.state.choose(json, s) catch { _ => fail clot.assets.Error.Damaged { path: path.clone() } }
     out.assumed = chosen.assumed.clone()
     let particle: Option<str> = .None
     let any = false
@@ -592,9 +592,9 @@ priv fn looks(mut l: Library, text: str, detail: str) -> Shape fails { render.as
         }
         out.parts.push(move ways)
     }
-    out.lacks = render.shapes.lack(s)
+    out.lacks = clot.shapes.lack(s)
     if chosen.parts.len() > 0 {
-        if render.shapes.special(mut l, s, detail, mut out.assumed)? is .Some(faces) {
+        if clot.shapes.special(mut l, s, detail, mut out.assumed)? is .Some(faces) {
             let ways: Vec<Way> = []
             ways.push(Way { weight: 1, faces: move faces })
             // Without a model the parts are empty, and light and the feet of monsters ask for the first.
@@ -640,6 +640,6 @@ priv fn looks(mut l: Library, text: str, detail: str) -> Shape fails { render.as
 }
 
 /// The texture of water or lava.
-pub fn fluid_texture(mut l: Library, lava: bool) -> u64 fails { render.assets.Error } {
+pub fn fluid_texture(mut l: Library, lava: bool) -> u64 fails { clot.assets.Error } {
     if lava { texture(mut l, "block/lava_still", WHITE)? } else { texture(mut l, "block/water_still", WATER)? }
 }

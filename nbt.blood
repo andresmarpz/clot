@@ -1,5 +1,5 @@
 /// Reads NBT, Minecraft's own tagged binary format: big-endian, one named compound at the root.
-namespace render.nbt
+namespace clot.nbt
 
 /// How deep compounds and lists may nest, the same as in the game.
 pub const MAX_DEPTH: u64 = 512

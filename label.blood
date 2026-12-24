@@ -1,5 +1,5 @@
 /// Names at blocks: where a block is in the picture, whether it can be seen, and a place for its name.
-namespace render.label
+namespace clot.label
 
 const GROUND: u32 = 0xff1c1815
 const WHITE: u32 = 0xffffffff
@@ -29,7 +29,7 @@ priv fn middle(b: [i64; 3]) -> math.Vec3 {
 
 /// Finds a block in the picture. It has to be asked after the solid blocks are drawn and before water and glass are, as
 /// what is behind those can be seen. None if the block lies outside of the picture.
-pub fn find(c: render.raster.Canvas, eye: render.camera.Camera, l: Label) -> Option<Spot> {
+pub fn find(c: clot.raster.Canvas, eye: clot.camera.Camera, l: Label) -> Option<Spot> {
     let centre = middle(l.at)
     let seen: Vec<(f32, f32)> = []
     let asked: u64 = 0
@@ -70,16 +70,16 @@ pub fn find(c: render.raster.Canvas, eye: render.camera.Camera, l: Label) -> Opt
 }
 
 /// Chooses a place near its point for a text, where it covers as little as can be of `taken`, and inside the picture.
-priv fn place(x: i64, y: i64, w: i64, h: i64, gap: i64, picture: render.font.Box, taken: Vec<render.font.Box>) -> render.font.Box {
+priv fn place(x: i64, y: i64, w: i64, h: i64, gap: i64, picture: clot.font.Box, taken: Vec<clot.font.Box>) -> clot.font.Box {
     let ways: [(i64, i64); 8] = [(0, -1), (0, 1), (1, 0), (-1, 0), (1, -1), (-1, -1), (1, 1), (-1, 1)]
-    let best = render.font.Box { x, y, w, h }
+    let best = clot.font.Box { x, y, w, h }
     let least: i64 = std.i64.MAX
     for ring in 0i64..12 {
         for way in ways {
             let far = gap + ring * (h / 2 + gap)
             let left = x - w / 2 + way.0 * (w / 2 + far)
             let top = y - h / 2 + way.1 * (h / 2 + far)
-            let b = render.font.Box {
+            let b = clot.font.Box {
                 x: std.num.max(std.num.min(left, picture.x + picture.w - w), picture.x)
                 y: std.num.max(std.num.min(top, picture.y + picture.h - h), picture.y)
                 w
@@ -99,23 +99,23 @@ priv fn place(x: i64, y: i64, w: i64, h: i64, gap: i64, picture: render.font.Box
 
 /// Writes the names with a mark at each point, and a line to it where the name had to move away. `taken` is where nothing
 /// may be written. A hidden one is grey, with a hollow mark, and says so. Gives back where the names are.
-pub fn paint(mut c: render.raster.Canvas, f: render.font.Font, spots: Vec<Spot>, taken: Vec<render.font.Box>, scale: i64) -> Vec<render.font.Box> {
+pub fn paint(mut c: clot.raster.Canvas, f: clot.font.Font, spots: Vec<Spot>, taken: Vec<clot.font.Box>, scale: i64) -> Vec<clot.font.Box> {
     let full = taken.clone()
     let r = 2 * scale
-    let picture = render.font.Box { x: 0, y: 0, w: c.w.to_i64(), h: c.h.to_i64() }
+    let picture = clot.font.Box { x: 0, y: 0, w: c.w.to_i64(), h: c.h.to_i64() }
     let points: Vec<(i64, i64)> = []
     for s in spots {
         let x = (s.x * c.w.to_f32()).to_i64()
         let y = (s.y * c.h.to_f32()).to_i64()
         points.push((x, y))
-        full.push(render.font.Box { x: x - r, y: y - r, w: 2 * r, h: 2 * r })
+        full.push(clot.font.Box { x: x - r, y: y - r, w: 2 * r, h: 2 * r })
     }
-    let boxes: Vec<render.font.Box> = []
+    let boxes: Vec<clot.font.Box> = []
     let texts: Vec<str> = []
     for i in 0..spots.len() {
         let text = if spots[i].hidden { "${spots[i].text} (hidden)" } else { spots[i].text.clone() }
         let w = f.width(text, scale) + 6 * scale
-        let h = render.font.HEIGHT * scale + f.rise(text, scale) + 3 * scale
+        let h = clot.font.HEIGHT * scale + f.rise(text, scale) + 3 * scale
         let b = place(points[i].0, points[i].1, w, h, r + scale, picture, full)
         full.push(b)
         boxes.push(b)
@@ -127,17 +127,17 @@ pub fn paint(mut c: render.raster.Canvas, f: render.font.Font, spots: Vec<Spot>,
         let b = boxes[i]
         let to_x = std.num.max(std.num.min(x, b.x + b.w), b.x)
         let to_y = std.num.max(std.num.min(y, b.y + b.h), b.y)
-        render.font.line(mut c, x, y, to_x, to_y, scale + 2, GROUND)
-        render.font.line(mut c, x, y, to_x, to_y, scale, if spots[i].hidden { GREY } else { GOLD })
+        clot.font.line(mut c, x, y, to_x, to_y, scale + 2, GROUND)
+        clot.font.line(mut c, x, y, to_x, to_y, scale, if spots[i].hidden { GREY } else { GOLD })
     }
     for i in 0..spots.len() {
         let (x, y) = points[i]
         let b = boxes[i]
         let hidden = spots[i].hidden
-        render.font.fill(mut c, render.font.Box { x: x - r - 1, y: y - r - 1, w: 2 * r + 2, h: 2 * r + 2 }, GROUND, 256)
-        render.font.fill(mut c, render.font.Box { x: x - r, y: y - r, w: 2 * r, h: 2 * r }, if hidden { GREY } else { GOLD }, 256)
-        if hidden { render.font.fill(mut c, render.font.Box { x: x - r + scale, y: y - r + scale, w: 2 * (r - scale), h: 2 * (r - scale) }, GROUND, 256) }
-        render.font.fill(mut c, b, GROUND, 225)
+        clot.font.fill(mut c, clot.font.Box { x: x - r - 1, y: y - r - 1, w: 2 * r + 2, h: 2 * r + 2 }, GROUND, 256)
+        clot.font.fill(mut c, clot.font.Box { x: x - r, y: y - r, w: 2 * r, h: 2 * r }, if hidden { GREY } else { GOLD }, 256)
+        if hidden { clot.font.fill(mut c, clot.font.Box { x: x - r + scale, y: y - r + scale, w: 2 * (r - scale), h: 2 * (r - scale) }, GROUND, 256) }
+        clot.font.fill(mut c, b, GROUND, 225)
         f.write(mut c, b.x + 3 * scale, b.y + 2 * scale + f.rise(texts[i], scale), texts[i], scale, if hidden { GREY } else { WHITE })
     }
     boxes

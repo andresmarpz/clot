@@ -1,10 +1,10 @@
 /// What is written on signs: on which side, how large, in which colour, and what files may say.
-namespace render.signs
+namespace clot.signs
 
 const AROUND: [str; 4] = ["south", "west", "north", "east"]
 
 /// A jar with one letter in its font, `a`, whose five columns are all ink, and spaces that are 4 wide.
-priv fn library() -> render.bake.Library fails { zip.Error, image.Error, render.assets.Error } {
+priv fn library() -> clot.bake.Library fails { zip.Error, image.Error, clot.assets.Error } {
     let jar = zip.Archive.new()
     let pixels: Vec<u8> = []
     for _ in 0u64..8 {
@@ -15,14 +15,14 @@ priv fn library() -> render.bake.Library fails { zip.Error, image.Error, render.
     jar.put("assets/minecraft/textures/font/tiny.png", image.png_encode(image.Image { w: 8, h: 8, pixels: move pixels })?, .Stored)?
     let font = "{'providers':[{'type':'space','advances':{' ':4}},{'type':'bitmap','file':'minecraft:font/tiny.png','ascent':7,'chars':['a']}]}"
     jar.put("assets/minecraft/font/default.json", std.bytes.of_str(font.replace("'", "\"")), .Deflated)?
-    render.bake.Library.new(render.assets.open(jar.to_bytes())?)
+    clot.bake.Library.new(clot.assets.open(jar.to_bytes())?)
 }
 
 /// What the reader keeps of the data of a sign.
-priv fn told(data: str) -> str fails { render.litematic.Error } {
-    let b = render.sample.begin()
-    render.sample.put_region_with(mut b, "one", [0, 0, 0], [1, 1, 1], ["oak_sign[rotation=0]"], render.sample.Extras { tiles: ["{'x':0,'y':0,'z':0,$data}"] })
-    let r = render.litematic.read(render.sample.close(mut b))?
+priv fn told(data: str) -> str fails { clot.litematic.Error } {
+    let b = clot.sample.begin()
+    clot.sample.put_region_with(mut b, "one", [0, 0, 0], [1, 1, 1], ["oak_sign[rotation=0]"], clot.sample.Extras { tiles: ["{'x':0,'y':0,'z':0,$data}"] })
+    let r = clot.litematic.read(clot.sample.close(mut b))?
     if r[0].tiles.len() == 0 { "" } else { r[0].tiles[0].detail.clone() }
 }
 
@@ -48,9 +48,9 @@ test "the front of a sign is written where it looks, the back behind it, both be
             let bare = id.split("[")[0].clone()
             let n = i.to_f32() * 90.0
             let f = faces(mut l, bare, n, front.split("\n").slice(1, 11))?
-            assert f.len() == 1 && render.assets.SIDES[f[0].side] == AROUND[i]
+            assert f.len() == 1 && clot.assets.SIDES[f[0].side] == AROUND[i]
             let b = faces(mut l, bare, n, back.split("\n").slice(1, 11))?
-            assert b.len() == 1 && render.assets.SIDES[b[0].side] == AROUND[(i + 2) % 4]
+            assert b.len() == 1 && clot.assets.SIDES[b[0].side] == AROUND[(i + 2) % 4]
             // The upper left corner of the picture is up, and to the left of who reads it.
             let k = f[0].corners
             assert k[0].at.y > k[1].at.y
@@ -64,7 +64,7 @@ test "the front of a sign is written where it looks, the back behind it, both be
 priv fn page(line: str, ink: u32, rim: u32) -> Page { Page { lines: [line.clone(), "", "", ""], step: 10, most: 90, ink, rim } }
 
 /// How many pixels have this colour.
-priv fn count(t: render.raster.Texture, colour: u32) -> u64 {
+priv fn count(t: clot.raster.Texture, colour: u32) -> u64 {
     let n: u64 = 0
     for p in t.texels {
         if p == colour { n += 1 }
@@ -73,7 +73,7 @@ priv fn count(t: render.raster.Texture, colour: u32) -> u64 {
 }
 
 test "a line ends at the last word that fits, and only letters that glow have a rim" {
-    let f = render.font.open(library()?.jar)?
+    let f = clot.font.open(library()?.jar)?
     // Fourteen letters of 6 and a space of 4 are 88 wide; one letter more is too much.
     assert f.fit("aaaaaaa aaaaaaa", 90) == "aaaaaaa aaaaaaa" && f.fit("aaaaaaa aaaaaaaa", 90) == "aaaaaaa"
     assert f.fit("aaaaaaaaaaaaaaaaaaaa", 90) == "aaaaaaaaaaaaaaa" && f.fit("", 90) == ""

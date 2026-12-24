@@ -1,5 +1,5 @@
 /// Reads .litematic files (Litematica's schematics): gzipped NBT with regions, each a palette and packed block states.
-namespace render.litematic
+namespace clot.litematic
 
 /// The most that a file may unpack to, and the most blocks in one region.
 pub const MAX_BYTES: u64 = 268_435_456
@@ -42,14 +42,14 @@ pub struct Region {
 pub struct Entity {
     /// Where its feet are, or the middle of what hangs on a wall: in blocks and parts of them, as `Region.at` counts.
     pub at: [f64; 3]
-    pub data: render.nbt.Tag
+    pub data: clot.nbt.Tag
 }
 
 /// A block with data of its own that changes its looks.
 pub struct Tile {
     /// Its number among the cells.
     pub cell: u64
-    /// As `render.shapes.detail` writes it.
+    /// As `clot.shapes.detail` writes it.
     pub detail: str
 }
 
@@ -78,12 +78,12 @@ pub fn unpack(longs: [u64], bits: u64, count: u64) -> Vec<u32> fails { Error } {
     out
 }
 
-priv fn need(t: render.nbt.Tag, name: str) -> view render.nbt.Tag from { t } fails { Error } {
+priv fn need(t: clot.nbt.Tag, name: str) -> view clot.nbt.Tag from { t } fails { Error } {
     let .Some(v) = t.get(name) else { fail Error.Missing { what: name.clone() } }
     v
 }
 
-priv fn number(t: render.nbt.Tag, name: str, axis: str) -> i64 fails { Error } {
+priv fn number(t: clot.nbt.Tag, name: str, axis: str) -> i64 fails { Error } {
     if need(need(t, name)?, axis)? is .Int(n) {
         // The format has 32 bits for it; more would overflow what is reckoned with it.
         if n >= -2_147_483_648 && n <= 2_147_483_647 { return n }
@@ -93,14 +93,14 @@ priv fn number(t: render.nbt.Tag, name: str, axis: str) -> i64 fails { Error } {
 
 /// The length of a region along an axis, and its lowest corner there. A region that was dragged the other way has a
 /// negative size: it reaches back from its position, which it includes.
-priv fn span(t: render.nbt.Tag, axis: str) -> (u64, i64) fails { Error } {
+priv fn span(t: clot.nbt.Tag, axis: str) -> (u64, i64) fails { Error } {
     let size = number(t, "Size", axis)?
     let at = number(t, "Position", axis)?
     if size < 0 { ((0 - size).to_u64(), at + size + 1) } else { (size.to_u64(), at) }
 }
 
 /// `minecraft:chest[facing=north,type=single]`, the properties in the order of the file.
-pub fn state_name(state: render.nbt.Tag) -> str fails { Error } {
+pub fn state_name(state: clot.nbt.Tag) -> str fails { Error } {
     let out = ""
     if need(state, "Name")? is .Text(name) { out.push(name) } else { fail Error.Missing { what: "Name" } }
     if state.get("Properties") is .Some(props) {
@@ -118,7 +118,7 @@ pub fn state_name(state: render.nbt.Tag) -> str fails { Error } {
 }
 
 /// A whole number of a compound, if it is there.
-priv fn whole(t: render.nbt.Tag, name: str) -> i64 {
+priv fn whole(t: clot.nbt.Tag, name: str) -> i64 {
     if t.get(name) is .Some(v) {
         if v is .Int(n) { return n }
     }
@@ -127,7 +127,7 @@ priv fn whole(t: render.nbt.Tag, name: str) -> i64 {
 
 /// The blocks with data that matters here. Their places count from the lowest corner of the region, also if its size is
 /// negative. What is damaged is left out: the block itself is there without it.
-priv fn read_tiles(t: render.nbt.Tag, size: [u64; 3]) -> Vec<Tile> {
+priv fn read_tiles(t: clot.nbt.Tag, size: [u64; 3]) -> Vec<Tile> {
     let out: Vec<Tile> = []
     let .Some(list) = t.get("TileEntities") else { return out }
     if list is .List(items) {
@@ -136,7 +136,7 @@ priv fn read_tiles(t: render.nbt.Tag, size: [u64; 3]) -> Vec<Tile> {
             let inside = true
             for k in 0u64..3 { inside = inside && at[k] >= 0 && at[k] < size[k].to_i64() }
             if !inside { continue }
-            let detail = render.shapes.detail(items[i])
+            let detail = clot.shapes.detail(items[i])
             if detail.len() > 0 { out.push(Tile { cell: (at[1].to_u64() * size[2] + at[2].to_u64()) * size[0] + at[0].to_u64(), detail: move detail }) }
         }
     }
@@ -145,7 +145,7 @@ priv fn read_tiles(t: render.nbt.Tag, size: [u64; 3]) -> Vec<Tile> {
 
 /// The entities with a place and a name. Their places count from the position of the region, not from its lowest corner,
 /// which is another one if its size is negative.
-priv fn read_entities(t: render.nbt.Tag) -> Vec<Entity> fails { Error } {
+priv fn read_entities(t: clot.nbt.Tag) -> Vec<Entity> fails { Error } {
     let out: Vec<Entity> = []
     let .Some(list) = t.get("Entities") else { return out }
     let from: [i64; 3] = [number(t, "Position", "x")?, number(t, "Position", "y")?, number(t, "Position", "z")?]
@@ -173,7 +173,7 @@ priv fn read_entities(t: render.nbt.Tag) -> Vec<Entity> fails { Error } {
     out
 }
 
-priv fn read_region(name: str, t: render.nbt.Tag) -> Region fails { Error } {
+priv fn read_region(name: str, t: clot.nbt.Tag) -> Region fails { Error } {
     let (x, left) = span(t, "x")?
     let (y, low) = span(t, "y")?
     let (z, north) = span(t, "z")?
@@ -200,7 +200,7 @@ priv fn read_region(name: str, t: render.nbt.Tag) -> Region fails { Error } {
 
 /// What the mod writes beside the regions. Without all three numbers, or with one outside of any world, the file
 /// doesn't say where it stood.
-priv fn stood(root: render.nbt.Tag) -> Option<[i64; 3]> {
+priv fn stood(root: clot.nbt.Tag) -> Option<[i64; 3]> {
     let .Some(ours) = root.get("Psychomode") else { return .None }
     let .Some(place) = ours.get("Origin") else { return .None }
     let at: [i64; 3] = [whole(place, "x"), whole(place, "y"), whole(place, "z")]
@@ -228,7 +228,7 @@ pub fn read(file: [u8]) -> Vec<Region> fails { Error } {
 /// The regions, and where they stood.
 pub fn open(file: [u8]) -> Schematic fails { Error } {
     let data = std.compress.gzip.decompress(file, MAX_BYTES) catch { _ => fail Error.Gzip }
-    let root = render.nbt.read(data) catch { _ => fail Error.Nbt }
+    let root = clot.nbt.read(data) catch { _ => fail Error.Nbt }
     let out: Vec<Region> = []
     if need(root, "Regions")? is .Compound(entries) {
         for i in 0..entries.len() { out.push(read_region(entries[i].name, entries[i].value)?) }

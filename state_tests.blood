@@ -1,5 +1,5 @@
 /// Which models a state gets, on small blockstate files.
-namespace render.state
+namespace clot.state
 
 const STAIRS: str = "{\"variants\":{\"facing=north,half=bottom\":{\"model\":\"a\"},\"facing=east,half=bottom\":{\"model\":\"a\",\"y\":90,\"uvlock\":true},\"facing=east,half=top\":[{\"model\":\"b\",\"x\":180,\"weight\":3},{\"model\":\"c\"}]}}"
 const FENCE: str = "{\"multipart\":[{\"apply\":{\"model\":\"post\"}},{\"when\":{\"north\":\"true\"},\"apply\":{\"model\":\"arm\"}},{\"when\":{\"OR\":[{\"east\":\"low|tall\"},{\"west\":\"true\",\"up\":\"true\"}]},\"apply\":{\"model\":\"side\",\"y\":270}},{\"when\":{\"AND\":[{\"north\":\"!true\"},{\"up\":\"true\"}]},\"apply\":{\"model\":\"cap\"}}]}"

@@ -1,6 +1,6 @@
 /// Draws textured quads on the processor: near and side clipping, a depth buffer, perspective-correct textures, and
 /// what one can look through.
-namespace render.raster
+namespace clot.raster
 
 /// Screen positions are whole 1/256 pixels, so that two faces that share an edge leave no gap and never overlap.
 const SUB: i64 = 256

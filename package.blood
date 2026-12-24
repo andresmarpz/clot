@@ -1,8 +1,8 @@
 Package {
-    name: "render"
+    name: "clot"
     version: "0.1.0"
-    toolchain: "0.0.21"
-    entry: "render.main"
+    toolchain: "0.0.22"
+    entry: "clot.main"
     deps: [
         Dep { name: "color", source: .Blood }
         Dep { name: "image", source: .Blood }

@@ -1,5 +1,5 @@
 /// Entities: where they stand among the blocks, where they look, and what is said of them.
-namespace render.beings
+namespace clot.beings
 
 const AROUND: [str; 4] = ["south", "west", "north", "east"]
 
@@ -57,14 +57,14 @@ priv fn jar() -> Vec<u8> fails { zip.Error, image.Error } {
 priv fn file(entities: Vec<str>) -> Vec<u8> {
     let cells: Vec<str> = Vec.filled(32, "air")
     for i in 0u64..16 { cells[i] = "stone" }
-    let b = render.sample.begin()
-    render.sample.put_region_with(mut b, "one", [0, 0, 0], [4, 2, 4], cells, render.sample.Extras { entities: entities.clone() })
-    render.sample.close(mut b)
+    let b = clot.sample.begin()
+    clot.sample.put_region_with(mut b, "one", [0, 0, 0], [4, 2, 4], cells, clot.sample.Extras { entities: entities.clone() })
+    clot.sample.close(mut b)
 }
 
-priv fn being(more: str) -> Being fails { render.assets.Error, render.litematic.Error, zip.Error, image.Error } {
-    let l = render.bake.Library.new(render.assets.open(jar()?)?)
-    let r = render.litematic.read(file(["{'Pos':[1.5,1.0,2.5],$more}"]))?
+priv fn being(more: str) -> Being fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+    let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+    let r = clot.litematic.read(file(["{'Pos':[1.5,1.0,2.5],$more}"]))?
     look(mut l, r[0].entities[0].data, math.Vec3.new(1.5, 1.0, 2.5))?
 }
 
@@ -90,7 +90,7 @@ priv fn side_of(b: Being, box: [f32; 4]) -> str {
             let k = f.corners[i]
             inside = inside && k.u * 64.0 > box[0] - 0.01 && k.v * 64.0 > box[1] - 0.01 && k.u * 64.0 < box[2] + 0.01 && k.v * 64.0 < box[3] + 0.01
         }
-        if inside { return render.assets.SIDES[f.side].clone() }
+        if inside { return clot.assets.SIDES[f.side].clone() }
     }
     "none"
 }
@@ -109,9 +109,9 @@ test "a villager stands on its feet at its place and looks where its angle says"
 }
 
 /// The colour of the head of a villager, and that of its body: s for skin, b for its biome, t for its trade.
-priv fn worn(biome: str, trade: str) -> str fails { render.assets.Error, render.litematic.Error, zip.Error, image.Error } {
-    let l = render.bake.Library.new(render.assets.open(jar()?)?)
-    let r = render.litematic.read(file(["{'id':'villager','Pos':[1.5,1.0,2.5],'VillagerData':{'type':'minecraft:$biome','profession':'minecraft:$trade','level':3}}"]))?
+priv fn worn(biome: str, trade: str) -> str fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+    let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+    let r = clot.litematic.read(file(["{'id':'villager','Pos':[1.5,1.0,2.5],'VillagerData':{'type':'minecraft:$biome','profession':'minecraft:$trade','level':3}}"]))?
     let b = look(mut l, r[0].entities[0].data, math.Vec3.ZERO)?
     let t = l.textures[b.faces[0].texture]
     let out = ""
@@ -133,11 +133,11 @@ test "of the hats of biome and trade the one of the trade counts, as the game ha
 }
 
 test "entities count from the position of their region, blocks from its lowest corner" {
-    let b = render.sample.begin()
+    let b = clot.sample.begin()
     // From 9 back to 7; the position itself is the highest corner.
-    render.sample.put_region_with(mut b, "one", [9, 0, 0], [-3, 1, 1], ["stone", "stone", "stone"], render.sample.Extras { entities: ["{'id':'cow','Pos':[-0.75,1.0,0.25]}"] })
-    let l = render.bake.Library.new(render.assets.open(jar()?)?)
-    let s = render.scene.build(mut l, render.litematic.read(render.sample.close(mut b))?, 99)?
+    clot.sample.put_region_with(mut b, "one", [9, 0, 0], [-3, 1, 1], ["stone", "stone", "stone"], clot.sample.Extras { entities: ["{'id':'cow','Pos':[-0.75,1.0,0.25]}"] })
+    let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+    let s = clot.scene.build(mut l, clot.litematic.read(clot.sample.close(mut b))?, 99)?
     let (low, high) = bounds(s.beings[0])
     // 8.25 in the file is 1.25 from the lowest corner. A cow is 0.9 wide and 1.4 high.
     assert near(low.x, 0.8) && near(high.x, 1.7) && near(low.z, -0.2) && near(high.z, 0.7) && near(low.y, 1.0) && near(high.y, 2.4)
@@ -146,9 +146,9 @@ test "entities count from the position of their region, blocks from its lowest c
 test "a frame hangs at the wall behind it, and its item is before it" {
     // Facing counts down, up, north, south, west, east; the middle of the frame is 1/32 from the wall.
     let places: [(u64, str); 6] = [(0, "1.5,1.96875,2.5"), (1, "1.5,1.03125,2.5"), (2, "1.5,1.5,2.96875"), (3, "1.5,1.5,2.03125"), (4, "1.96875,1.5,2.5"), (5, "1.03125,1.5,2.5")]
-    let l = render.bake.Library.new(render.assets.open(jar()?)?)
+    let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
     for p in places {
-        let r = render.litematic.read(file(["{'id':'item_frame','Facing':${p.0},'Pos':[${p.1}],'Item':{'id':'minecraft:thing','count':1}}"]))?
+        let r = clot.litematic.read(file(["{'id':'item_frame','Facing':${p.0},'Pos':[${p.1}],'Item':{'id':'minecraft:thing','count':1}}"]))?
         let e = r[0].entities[0].at
         let b = look(mut l, r[0].entities[0].data, math.Vec3.new(e[0].to_f32(), e[1].to_f32(), e[2].to_f32()))?
         assert b.known == .Model && b.lacks == ""
@@ -186,10 +186,10 @@ test "a boat lies along the way that it looks" {
     assert near(l.1.x - l.0.x, high.z - low.z)
 }
 
-priv fn draw(entities: Vec<str>, more: Vec<str>) -> (render.raster.Canvas, str) fails { render.Bad, render.assets.Error, zip.Error, image.Error } {
+priv fn draw(entities: Vec<str>, more: Vec<str>) -> (clot.raster.Canvas, str) fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
     let list: Vec<str> = ["g.jar", "a.litematic", "a.png", "--view", "top", "--size", "64x64"]
     list.append_cloned(more)
-    render.draw.picture(render.draw.options(list)?, jar()?, file(entities))?
+    clot.draw.picture(clot.draw.options(list)?, jar()?, file(entities))?
 }
 
 test "all entities are named, those without a shape apart, and --no-entities leaves them out" {
@@ -210,13 +210,13 @@ test "an entity is as bright as its place, and far outside of the build it does 
     let cells: Vec<str> = Vec.filled(14 * 2, "air")
     for i in 0u64..14 { cells[i] = "stone" }
     cells[14] = "glowstone"
-    let b = render.sample.begin()
-    render.sample.put_region_with(mut b, "one", [0, 0, 0], [14, 2, 1], cells, render.sample.Extras { entities: ["{'id':'cow','Pos':[1.5,1.0,0.5]}", "{'id':'cow','Pos':[13.5,1.0,0.5]}", "{'id':'cow','Pos':[9000.5,-700.0,0.5]}"] })
-    let l = render.bake.Library.new(render.assets.open(jar()?)?)
-    let s = render.scene.build(mut l, render.litematic.read(render.sample.close(mut b))?, 99)?
-    let light = render.light.lamps(s)
+    let b = clot.sample.begin()
+    clot.sample.put_region_with(mut b, "one", [0, 0, 0], [14, 2, 1], cells, clot.sample.Extras { entities: ["{'id':'cow','Pos':[1.5,1.0,0.5]}", "{'id':'cow','Pos':[13.5,1.0,0.5]}", "{'id':'cow','Pos':[9000.5,-700.0,0.5]}"] })
+    let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+    let s = clot.scene.build(mut l, clot.litematic.read(clot.sample.close(mut b))?, 99)?
+    let light = clot.light.lamps(s)
     light.open(99)
-    let hour = render.hour.named("night") ?? render.hour.flat()
+    let hour = clot.hour.named("night") ?? clot.hour.flat()
     let q = s.draw_at(mut l, light, hour)?.quads
     let first = q.len() - 18
     assert q[first].tones[0].x > q[first + 6].tones[0].x * 2.0

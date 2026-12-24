@@ -1,7 +1,7 @@
 # What is in the program besides our own code
 
-For `render.exe`, built as the README says with Blood 0.0.21. **Hand this file out with the program.** Our own code is
-MIT like all of Psychomode, see `LICENSE` at the root of the repository.
+For `clot.exe`, built as the README says with Blood 0.0.22. **Hand this file out with the program.** Our own code is
+MIT, see `LICENSE`.
 
 | Part | Licence | What of it is in the program |
 |---|---|---|
@@ -13,7 +13,7 @@ MIT like all of Psychomode, see `LICENSE` at the root of the repository.
 | [Dragonbox](https://github.com/jk-jeon/dragonbox) | Apache 2.0 with LLVM exceptions, chosen from two | The same |
 | Microsoft's C runtime, `libcmt.lib` and `libvcruntime.lib` | Microsoft's own terms | Start and end of the program, copying of memory |
 
-The list was made from the names of the functions in the linked program (`/MAP` of the linker), compared with Blood's
+The list was made with Blood 0.0.21 and not yet again for 0.0.22, from the names of the functions in the linked program (`/MAP` of the linker), compared with Blood's
 `THIRD-PARTY-NOTICES.md`. What else is named there is not in the program: no tables of Unicode, FDLIBM, musl or Brotli.
 Make it again when the version of Blood or the packages in `package.lock` change.
 

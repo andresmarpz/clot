@@ -1,5 +1,5 @@
 /// Where a picture is taken from, and what the axes of the world do in it.
-namespace render.camera
+namespace clot.camera
 
 /// Views by name, with the direction from the build to the eye: x is east, z is south.
 const VIEWS: [(str, f32, f32); 8] = [

@@ -1,5 +1,5 @@
 /// Times of day: what colour the levels of light have, and where the sun is.
-namespace render.hour
+namespace clot.hour
 
 /// How much brighter than its level a lamp is, and its colour, as the game has both.
 const LAMP: f32 = 1.4
@@ -82,7 +82,7 @@ pub fn Hour.colour(h: Hour, lamp: f32, sky: f32) -> math.Vec3 {
 
 /// What light at a corner makes of the colours of a face there, without the sun. `shade` of 256 is that of its direction. In
 /// water there are no shadows of the sun, so there it has all of the light.
-pub fn Hour.tone(h: Hour, s: render.light.Sample, shade: u32, wet: bool) -> math.Vec3 {
+pub fn Hour.tone(h: Hour, s: clot.light.Sample, shade: u32, wet: bool) -> math.Vec3 {
     let c = h.colour(s.lamp, s.sky)
     if !wet {
         // The light of a lamp is as strong in the shadow, but under a bright sky nobody sees it.

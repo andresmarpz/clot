@@ -1,6 +1,6 @@
 /// The light of the game: 0 to 15 for each cell, from the sky and from lamps; what of it falls on the corners of a face; and
 /// where it is dark enough for monsters. Nothing is known of what lies outside of the file, so there is open air.
-namespace render.light
+namespace clot.light
 
 /// Cells of air around the build, and around those a wall that ends every way.
 const RIM: u64 = 3
@@ -10,7 +10,7 @@ const MOST: u64 = 134_217_728
 const CORNER: f32 = 0.2
 
 pub struct Field {
-    priv bodies: Vec<render.glow.Body>
+    priv bodies: Vec<clot.glow.Body>
     /// The sizes with the rim, along x, y and z.
     priv size: [u64; 3]
     /// The number of a shape in each cell, as in the scene. The one after the last is the wall.
@@ -38,10 +38,10 @@ pub fn fits(size: [u64; 3]) -> bool {
 pub fn none() -> Field { Field { bodies: [], size: [0, 0, 0], cells: [], lamp: [], sky: [] } }
 
 /// Puts all blocks of a scene in one grid, also those above its cut, and lets its lamps shine. The sky comes with `open`.
-pub fn lamps(s: render.scene.Scene) -> Field {
+pub fn lamps(s: clot.scene.Scene) -> Field {
     let f = none()
     for shape in s.shapes { f.bodies.push(shape.body) }
-    let wall = render.glow.nothing()
+    let wall = clot.glow.nothing()
     wall.stops = 15
     f.bodies.push(wall)
     f.size = [s.size[0] + 2 * RIM, s.size[1] + 2 * RIM, s.size[2] + 2 * RIM]
@@ -93,7 +93,7 @@ pub fn Field.open(mut f: Field, cut: i64) {
             let i = y * layer + c
             let me = f.cells[i]
             if me == wall || f.bodies[me.to_u64()].stops > 0 { break }
-            if y + 2 < f.size[1] && render.glow.between(f.bodies[f.cells[i + layer].to_u64()], f.bodies[me.to_u64()], 0) { break }
+            if y + 2 < f.size[1] && clot.glow.between(f.bodies[f.cells[i + layer].to_u64()], f.bodies[me.to_u64()], 0) { break }
             level[i] = 15
             foot[c] = y
             y -= 1
@@ -145,7 +145,7 @@ priv fn Field.spread(f: Field, mut level: Vec<u8>, mut queue: Vec<u32>) {
             let next = f.cells[j].to_u64()
             let loss = std.num.max(f.bodies[next].stops, 1)
             if there + loss >= have { continue }
-            if render.glow.between(f.bodies[f.cells[i].to_u64()], f.bodies[next], side) { continue }
+            if clot.glow.between(f.bodies[f.cells[i].to_u64()], f.bodies[next], side) { continue }
             level[j] = (have - loss).to_u8()
             queue.push(j.to_u32())
         }
@@ -217,11 +217,11 @@ pub fn Field.around(f: Field, p: math.Vec3) -> Sample {
 
 /// The light at the four corners of a face of the block at a place, as the game has it with smooth lighting. A face at the
 /// side of its block has the light of the cell before it, one inside that of its own.
-pub fn Field.on(f: Field, x: i64, y: i64, z: i64, face: render.bake.Face) -> [Sample; 4] {
+pub fn Field.on(f: Field, x: i64, y: i64, z: i64, face: clot.bake.Face) -> [Sample; 4] {
     let me = f.place(x, y, z)
     let body = f.bodies[f.cells[me].to_u64()]
     let k = face.corners
-    let outer = face.edge != render.bake.INSIDE
+    let outer = face.edge != clot.bake.INSIDE
     if !outer && body.cube {
         let deep: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
         for i in 0u64..4 { deep[i] = if face.side < 2 { k[i].at.y } else if face.side < 4 { k[i].at.z } else { k[i].at.x } }

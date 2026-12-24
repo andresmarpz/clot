@@ -1,29 +1,29 @@
-# render
+# Clot
 
-A command-line program, beside the mod and not in its jar, that turns a .litematic into pictures, so that an agent sees
+A command-line program that turns a .litematic into pictures, so that an agent sees
 what it designs. It draws on the processor: no GPU, browser or window. It is written in
 [Blood](https://github.com/anomalyco/blood) and takes blockstates, models and textures from the player's own Minecraft
 jar.
 
 The one command to draw all of a build, from above its south-east corner:
 
-    render draw GAME.jar FILE.litematic OUT.png
+    clot draw GAME.jar FILE.litematic OUT.png
 
 `GAME.jar` is `.minecraft/versions/26.4.1/26.4.1.jar`. More of what it can do:
 
-    render draw GAME.jar FILE.litematic OUT.png --view top --cut 3 --grid    as a map with coordinates, without what is
+    clot draw GAME.jar FILE.litematic OUT.png --view top --cut 3 --grid    as a map with coordinates, without what is
                                                                       above layer 3
-    render draw GAME.jar FILE.litematic OUT.png --from 2.5,2.6,9.5 --to 8,2,3    from a point to a point
+    clot draw GAME.jar FILE.litematic OUT.png --from 2.5,2.6,9.5 --to 8,2,3    from a point to a point
 
-    render draw GAME.jar FILE.litematic OUT.png --time night --dark    by the light of its lamps, with red stripes where
+    clot draw GAME.jar FILE.litematic OUT.png --time night --dark    by the light of its lamps, with red stripes where
                                                                       monsters can appear
 
-`render help` has the rest: sides and corners, the angle, the size, names at blocks (`--label`), and commands to look
+`clot help` has the rest: sides and corners, the angle, the size, names at blocks (`--label`), and commands to look
 into files. All that it says about a picture, such as where the eye is and which names are hidden, it writes to its
 output.
 
-**Coordinates** are those of the world if the file says where it stood, in `Psychomode.Origin` as `docs/LITEMATIC.md`
-has it: files saved by the mod do. `--origin X,Y,Z` names the place of the lowest north-west corner instead and wins.
+**Coordinates** are those of the world if the file says where it stood, in `Psychomode.Origin` as [docs/LITEMATIC.md](docs/LITEMATIC.md)
+has it: files saved by [Psychomode](https://github.com/andresmarpz/psychomode) do. `--origin X,Y,Z` names the place of the lowest north-west corner instead and wins.
 With neither they count from that corner. The first lines of the output say which it is. Cells of `structure_void`, of
 which a file says nothing, are left out.
 
@@ -53,18 +53,18 @@ What it draws and what not:
 
 ## Build
 
-It needs Blood **0.0.21** exactly (`toolchain` in `package.blood`): the language changes with every release. On Windows
+It needs Blood **0.0.22** exactly (`toolchain` in `package.blood`): the language changes with every release. On Windows
 it also needs Clang 16 or newer with `lld-link.exe`, the Visual Studio Build Tools with C++, and a Windows SDK. Install
-Blood from its [release](https://github.com/anomalyco/blood/releases/tag/v0.0.21) with `install.ps1 -Version 0.0.21`;
+Blood from its [release](https://github.com/anomalyco/blood/releases/tag/v0.0.22) with `install.ps1 -Version 0.0.22`;
 `-InstallRoot` and `-NoPathUpdate` keep it apart from another version. Name Clang in `BLOOD_CC` if it isn't on the PATH.
 Then, in this folder, in PowerShell:
 
-    $env:LINK='libcmt.lib libvcruntime.lib /NODEFAULTLIB:libucrt.lib'; blood build render.main -o render.exe
+    $env:LINK='libcmt.lib libvcruntime.lib /NODEFAULTLIB:libucrt.lib'; blood build clot.main -o clot.exe
 
 `LINK` is read by the linker itself. It puts the part of Microsoft's C runtime into the program that Windows doesn't
 bring, `VCRUNTIME140.dll`; Blood has no setting for it and refuses such flags in `package.blood`. All else that the
 program loads is part of Windows 10 and 11. Without `LINK` the build works too, but its program runs only where that DLL
-is installed, so look before you hand one out: `llvm-readobj --coff-imports render.exe` must not name it. The variable
+is installed, so look before you hand one out: `llvm-readobj --coff-imports clot.exe` must not name it. The variable
 reaches every linker started from the same window, so close it afterwards.
 
 `blood test` runs the tests. Hand out `THIRD-PARTY.md` together with the program: it has the licences of all that is in
@@ -73,14 +73,14 @@ it.
 The first build fetches Blood's packages `color`, `image`, `math` and `zip` from GitHub, at the commits in
 `package.lock`.
 
-After a change to models or cameras, look at the result: `render sample OUT.litematic` writes a schematic with stairs,
+After a change to models or cameras, look at the result: `clot sample OUT.litematic` writes a schematic with stairs,
 fences, doors, rails and the like in a known order (`sample.blood` lists it). In its north-west corner five red blocks
-run east, two blue ones south and two green ones up, so a mirrored picture shows at once. `render sample OUT.litematic
-drawn` writes one with what the game draws in code, and `render sample OUT.litematic entities` one with entities: in
+run east, two blue ones south and two green ones up, so a mirrored picture shows at once. `clot sample OUT.litematic
+drawn` writes one with what the game draws in code, and `clot sample OUT.litematic entities` one with entities: in
 each row of four they look north, east, south and west.
 
 For a new version of the game, `States.java` asks the game itself about every block state, and
-`render states GAME.jar LIST.tsv` says where `glow.blood` differs. The list is not to be committed.
+`clot states GAME.jar LIST.tsv` says where `glow.blood` differs. The list is not to be committed.
 
 ## What was tried, and what wasn't
 
@@ -88,7 +88,7 @@ For a new version of the game, `States.java` asks the game itself about every bl
   picture, rulers one block off, swapped halves of chests, signs turned the wrong way, a wrong or ignored origin.
 - **By eye**, with the jar of 26.4.1: the three samples from several sides, and a real build of 295 states beside the
   pictures of an earlier renderer: every edge and all villagers in the same places.
-- **Files that the mod saved** in its live test: drawn at the place that they name, with their villager and frame.
+- **Files that Psychomode saved** in its live test: drawn at the place that they name, with their villager and frame.
 - **Light** against the game's own classes for all 37,840 states: 26 differ, none that matters.
 - **Shapes**: of the game's 1310 blocks only `end_portal`, `end_gateway`, `moving_piston` and the upper half of a young
   `pitcher_crop` are still boxes.

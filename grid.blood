@@ -1,5 +1,5 @@
 /// Coordinates to read off a map: thin lines over it, and rulers around it with a white field at each numbered block.
-namespace render.grid
+namespace clot.grid
 
 const GROUND: u32 = 0xff26221f
 const DIVIDE: u32 = 0xff6a625c
@@ -38,18 +38,18 @@ priv fn rounder(n: i64) -> i64 {
 
 
 /// The widest number on the rulers.
-priv fn widest(e: Extent, f: render.font.Font, scale: i64) -> i64 {
+priv fn widest(e: Extent, f: clot.font.Font, scale: i64) -> i64 {
     let most: i64 = 0
     for text in ["x${e.low[0]}", "x${e.high[0]}", "z${e.low[2]}", "z${e.high[2]}"] { most = std.num.max(most, f.width(text, scale)) }
     most
 }
 
 /// How much room the rulers need beside the map and above it, in pixels.
-pub fn rim(e: Extent, f: render.font.Font, scale: i64) -> (i64, i64) {
-    (widest(e, f, scale) + (FIELD + GAP * 3) * scale, (render.font.HEIGHT + FIELD + GAP * 3) * scale)
+pub fn rim(e: Extent, f: clot.font.Font, scale: i64) -> (i64, i64) {
+    (widest(e, f, scale) + (FIELD + GAP * 3) * scale, (clot.font.HEIGHT + FIELD + GAP * 3) * scale)
 }
 
-priv fn plan(e: Extent, f: render.font.Font, scale: i64, across: f32, step: Option<i64>) -> Plan {
+priv fn plan(e: Extent, f: clot.font.Font, scale: i64, across: f32, step: Option<i64>) -> Plan {
     let need = (widest(e, f, scale) + 4 * GAP * scale).to_f32()
     match step {
         .None => {
@@ -62,20 +62,20 @@ priv fn plan(e: Extent, f: render.font.Font, scale: i64, across: f32, step: Opti
 
 /// Paints the grid over a map, and says how to read it. `at` is where the map lies in the picture, the rulers that come
 /// back are where nothing else should be written.
-pub fn paint(mut c: render.raster.Canvas, f: render.font.Font, e: Extent, at: render.font.Box, scale: i64, step: Option<i64>) -> (Vec<render.font.Box>, str) {
+pub fn paint(mut c: clot.raster.Canvas, f: clot.font.Font, e: Extent, at: clot.font.Box, scale: i64, step: Option<i64>) -> (Vec<clot.font.Box>, str) {
     let across = at.w.to_f32() / (e.high[0] - e.low[0]).to_f32()
     let p = plan(e, f, scale, across, step)
     let field = FIELD * scale
     let (beside, above) = rim(e, f, scale)
     let wide = beside - GAP * scale
     let tall = above - GAP * scale
-    let rulers: Vec<render.font.Box> = [
-        render.font.Box { x: at.x - wide, y: at.y - tall, w: at.w + 2 * wide, h: tall }
-        render.font.Box { x: at.x - wide, y: at.y + at.h, w: at.w + 2 * wide, h: tall }
-        render.font.Box { x: at.x - wide, y: at.y, w: wide, h: at.h }
-        render.font.Box { x: at.x + at.w, y: at.y, w: wide, h: at.h }
+    let rulers: Vec<clot.font.Box> = [
+        clot.font.Box { x: at.x - wide, y: at.y - tall, w: at.w + 2 * wide, h: tall }
+        clot.font.Box { x: at.x - wide, y: at.y + at.h, w: at.w + 2 * wide, h: tall }
+        clot.font.Box { x: at.x - wide, y: at.y, w: wide, h: at.h }
+        clot.font.Box { x: at.x + at.w, y: at.y, w: wide, h: at.h }
     ]
-    for r in rulers { render.font.fill(mut c, r, GROUND, 256) }
+    for r in rulers { clot.font.fill(mut c, r, GROUND, 256) }
     for axis in [0u64, 2] {
         let from = e.low[axis]
         let start = if axis == 0 { at.x } else { at.y }
@@ -86,28 +86,28 @@ pub fn paint(mut c: render.raster.Canvas, f: render.font.Font, e: Extent, at: re
             let numbered = n % p.numbers == 0
             if lined && n > from {
                 // A dark line beside a light one: one of them shows on any block.
-                let dark = if axis == 0 { render.font.Box { x: a - 1, y: at.y, w: 1, h: at.h } } else { render.font.Box { x: at.x, y: a - 1, w: at.w, h: 1 } }
-                let light = if axis == 0 { render.font.Box { x: a, y: at.y, w: 1, h: at.h } } else { render.font.Box { x: at.x, y: a, w: at.w, h: 1 } }
-                render.font.fill(mut c, dark, BLACK, FAINT)
-                render.font.fill(mut c, light, WHITE, FAINT)
+                let dark = if axis == 0 { clot.font.Box { x: a - 1, y: at.y, w: 1, h: at.h } } else { clot.font.Box { x: at.x, y: a - 1, w: at.w, h: 1 } }
+                let light = if axis == 0 { clot.font.Box { x: a, y: at.y, w: 1, h: at.h } } else { clot.font.Box { x: at.x, y: a, w: at.w, h: 1 } }
+                clot.font.fill(mut c, dark, BLACK, FAINT)
+                clot.font.fill(mut c, light, WHITE, FAINT)
             }
             // The fields: white for a numbered block, else only the edge between it and the one before.
             let ends: [i64; 2] = if axis == 0 { [at.y - field, at.y + at.h] } else { [at.x - field, at.x + at.w] }
             for end in 0u64..2 {
                 let long = if numbered { std.num.max(b - a, 1) } else { 1 }
                 if !numbered && across < 5.0 && !lined { continue }
-                let mark = if axis == 0 { render.font.Box { x: a, y: ends[end], w: long, h: field } } else { render.font.Box { x: ends[end], y: a, w: field, h: long } }
-                render.font.fill(mut c, mark, if numbered { WHITE } else { DIVIDE }, 256)
+                let mark = if axis == 0 { clot.font.Box { x: a, y: ends[end], w: long, h: field } } else { clot.font.Box { x: ends[end], y: a, w: field, h: long } }
+                clot.font.fill(mut c, mark, if numbered { WHITE } else { DIVIDE }, 256)
             }
             if !numbered { continue }
             let text = if axis == 0 { "x$n" } else { "z$n" }
             let w = f.width(text, scale)
             let middle = (a + b) / 2
             if axis == 0 {
-                f.write(mut c, middle - w / 2, at.y - field - (GAP + render.font.HEIGHT) * scale, text, scale, WHITE)
+                f.write(mut c, middle - w / 2, at.y - field - (GAP + clot.font.HEIGHT) * scale, text, scale, WHITE)
                 f.write(mut c, middle - w / 2, at.y + at.h + field + GAP * scale, text, scale, WHITE)
             } else {
-                let y = middle - render.font.HEIGHT * scale / 2
+                let y = middle - clot.font.HEIGHT * scale / 2
                 f.write(mut c, at.x - field - GAP * scale - w, y, text, scale, WHITE)
                 f.write(mut c, at.x + at.w + field + GAP * scale, y, text, scale, WHITE)
             }

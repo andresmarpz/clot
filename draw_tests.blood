@@ -1,5 +1,5 @@
 /// Whole pictures of small schematics, with a jar that these tests make: every side of its blocks has a colour of its own.
-namespace render.draw
+namespace clot.draw
 
 const SKY: u32 = 0xfff0c99c
 const RED: u32 = 0xff0000ff
@@ -73,12 +73,12 @@ priv fn small_jar() -> Vec<u8> fails { zip.Error, image.Error } {
 }
 
 priv fn one(at: [i64; 3], size: [i64; 3], cells: Vec<str>) -> Vec<u8> {
-    let b = render.sample.begin()
-    render.sample.put_region(mut b, "one", at, size, cells)
-    render.sample.close(mut b)
+    let b = clot.sample.begin()
+    clot.sample.put_region(mut b, "one", at, size, cells)
+    clot.sample.close(mut b)
 }
 
-priv fn args(more: Vec<str>) -> Options fails { render.Bad } {
+priv fn args(more: Vec<str>) -> Options fails { clot.Bad } {
     let all: Vec<str> = ["game.jar", "a.litematic", "a.png", "--size", "64x64"]
     all.append_cloned(more)
     // Colours are compared here; light has tests of its own.
@@ -86,7 +86,7 @@ priv fn args(more: Vec<str>) -> Options fails { render.Bad } {
     options(all)?
 }
 
-priv fn pixel(c: render.raster.Canvas, x: u64, y: u64) -> u32 { c.colour[y * c.w + x] }
+priv fn pixel(c: clot.raster.Canvas, x: u64, y: u64) -> u32 { c.colour[y * c.w + x] }
 
 /// The colour of the middle, with the shade of the face taken out: which of the three channels are lit.
 priv fn hue(p: u32) -> str {
@@ -97,7 +97,7 @@ priv fn hue(p: u32) -> str {
     out
 }
 
-priv fn middle(state: str, view_name: str) -> str fails { render.Bad, render.assets.Error, zip.Error, image.Error } {
+priv fn middle(state: str, view_name: str) -> str fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
     let o = args(["--view", view_name.clone(), "--pitch", "0"])?
     let (c, _) = picture(o, small_jar()?, one([0, 0, 0], [1, 1, 1], [state.clone()]))?
     hue(pixel(c, 32, 32))
@@ -154,12 +154,12 @@ test "seen from the south, east is at the right; from the north, at the left" {
 }
 
 test "a region with a negative size reaches back from its position" {
-    let b = render.sample.begin()
-    render.sample.put_region(mut b, "a", [10, 5, 10], [1, 1, 1], ["die[facing=north]"])
+    let b = clot.sample.begin()
+    clot.sample.put_region(mut b, "a", [10, 5, 10], [1, 1, 1], ["die[facing=north]"])
     // From 12 back to 11, east of the first; its first cell is the one at 11.
-    render.sample.put_region(mut b, "b", [12, 5, 10], [-2, 1, -1], ["air", "slab"])
-    let l = render.bake.Library.new(render.assets.open(small_jar()?)?)
-    let s = render.scene.build(mut l, render.litematic.read(render.sample.close(mut b))?, 100)?
+    clot.sample.put_region(mut b, "b", [12, 5, 10], [-2, 1, -1], ["air", "slab"])
+    let l = clot.bake.Library.new(clot.assets.open(small_jar()?)?)
+    let s = clot.scene.build(mut l, clot.litematic.read(clot.sample.close(mut b))?, 100)?
     assert s.size[0] == 3 && s.size[1] == 1 && s.size[2] == 1
     assert s.origin[0] == 10 && s.origin[1] == 5 && s.origin[2] == 10
     assert s.shapes[s.at(0, 0, 0).to_u64()].id == "die"
@@ -167,9 +167,9 @@ test "a region with a negative size reaches back from its position" {
     assert s.shapes[s.at(2, 0, 0).to_u64()].id == "slab"
 }
 
-priv fn quads(size: [i64; 3], cells: Vec<str>, cut: i64) -> u64 fails { render.assets.Error, render.litematic.Error, zip.Error, image.Error } {
-    let l = render.bake.Library.new(render.assets.open(small_jar()?)?)
-    let s = render.scene.build(mut l, render.litematic.read(one([0, 0, 0], size, cells))?, cut)?
+priv fn quads(size: [i64; 3], cells: Vec<str>, cut: i64) -> u64 fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+    let l = clot.bake.Library.new(clot.assets.open(small_jar()?)?)
+    let s = clot.scene.build(mut l, clot.litematic.read(one([0, 0, 0], size, cells))?, cut)?
     let d = s.draw(mut l)?
     d.quads.len() + d.panes.len()
 }
@@ -209,7 +209,7 @@ test "of two glasses the nearer one gives the colour, from every side" {
 }
 
 /// The colour of the middle of a pool of 3 x 3 with this much water over a white floor, from above.
-priv fn pool(depth: i64) -> u32 fails { render.Bad, render.assets.Error, zip.Error, image.Error } {
+priv fn pool(depth: i64) -> u32 fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
     let cells: Vec<str> = Vec.filled(9, "die[facing=north]")
     for _ in 0..depth * 9 { cells.push("water") }
     let (c, _) = picture(args(["--view", "top", "--flat"])?, small_jar()?, one([0, 0, 0], [3, depth + 1, 3], cells))?
@@ -288,7 +288,7 @@ test "the eye can stand inside, and is told when it is in a block" {
 }
 
 test "letters are as wide as their ink, and a space as wide as its file says" {
-    let f = render.font.open(render.assets.open(small_jar()?)?)?
+    let f = clot.font.open(clot.assets.open(small_jar()?)?)?
     // 0 is one pixel wide, 1 two, 4 five; between two letters is one pixel.
     assert f.width("0", 1) == 1 && f.width("1", 1) == 2 && f.width("4", 1) == 5
     assert f.width("014", 1) == 1 + 1 + 2 + 1 + 5
@@ -307,15 +307,15 @@ priv fn stage() -> Vec<u8> {
 }
 
 /// What a name at a block points at, in the picture before it is shrunk: its colour, or none if it is hidden.
-priv fn pointed(view_name: str, at: [i64; 3]) -> str fails { render.Bad, render.assets.Error, render.litematic.Error, zip.Error, image.Error } {
+priv fn pointed(view_name: str, at: [i64; 3]) -> str fails { clot.Bad, clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let o = args(["--view", view_name.clone()])?
-    let l = render.bake.Library.new(render.assets.open(small_jar()?)?)
-    let s = render.scene.build(mut l, render.litematic.read(stage())?, 9)?
+    let l = clot.bake.Library.new(clot.assets.open(small_jar()?)?)
+    let s = clot.scene.build(mut l, clot.litematic.read(stage())?, 9)?
     let d = s.draw(mut l)?
     let (c, _) = camera(o, d, (0.0, 0.0))?
-    let big = render.raster.Canvas.new(400, 400, SKY)
-    render.raster.draw(mut big, d.quads, l.textures, c.matrix)
-    let .Some(p) = render.label.find(big, c, render.label.Label { at, text: "" }) else { return "outside" }
+    let big = clot.raster.Canvas.new(400, 400, SKY)
+    clot.raster.draw(mut big, d.quads, l.textures, c.matrix)
+    let .Some(p) = clot.label.find(big, c, clot.label.Label { at, text: "" }) else { return "outside" }
     if p.hidden { return "hidden" }
     hue(pixel(big, (p.x * 400.0).to_u64(), (p.y * 400.0).to_u64()))
 }
@@ -333,8 +333,8 @@ test "a name points at its own block in every view, not at its neighbour or its 
 test "the corners are named by the block on top of them, in the coordinates of the player" {
     for origin in [[0i64, 0, 0], [-120i64, 63, 300]] {
         let o = args(["--grid", "--origin", triple(origin)])?
-        let l = render.bake.Library.new(render.assets.open(small_jar()?)?)
-        let s = render.scene.build(mut l, render.litematic.read(stage())?, 9)?
+        let l = clot.bake.Library.new(clot.assets.open(small_jar()?)?)
+        let s = clot.scene.build(mut l, clot.litematic.read(stage())?, 9)?
         let named: Vec<str> = []
         for c in corners(o, s, s.draw(mut l)?) { named.push(c.text.clone()) }
         if origin[0] == 0 {
@@ -346,7 +346,7 @@ test "the corners are named by the block on top of them, in the coordinates of t
 }
 
 /// The rectangle of pixels with one channel lit: 8 is green, 16 blue. As left, top, right, bottom.
-priv fn patch(c: render.raster.Canvas, channel: u32) -> [u64; 4] {
+priv fn patch(c: clot.raster.Canvas, channel: u32) -> [u64; 4] {
     let out: [u64; 4] = [c.w, c.h, 0, 0]
     for y in 0..c.h {
         for x in 0..c.w {
@@ -401,10 +401,10 @@ test "with an origin the eye, its aim and the cut are given in the world" {
 
 /// Two regions, the lower one given from its far corner, so that the lowest corner of the build is at 8,2,-3 of the file.
 priv fn stood_there(more: str) -> Vec<u8> {
-    let b = render.sample.begin()
-    render.sample.put_region(mut b, "a", [10, 5, 1], [1, 1, 1], ["all_blue"])
-    render.sample.put_region(mut b, "b", [9, 2, -2], [-2, 1, -2], ["die[facing=north]", "die[facing=north]", "die[facing=north]", "all_green"])
-    render.sample.close_with(mut b, more)
+    let b = clot.sample.begin()
+    clot.sample.put_region(mut b, "a", [10, 5, 1], [1, 1, 1], ["all_blue"])
+    clot.sample.put_region(mut b, "b", [9, 2, -2], [-2, 1, -2], ["die[facing=north]", "die[facing=north]", "die[facing=north]", "all_green"])
+    clot.sample.close_with(mut b, more)
 }
 
 test "without --origin the place comes from the file, and --origin wins over it" {
@@ -435,11 +435,11 @@ test "of a cell with structure_void nothing is said, and what lies there in anot
     assert quads([2, 1, 1], ["die[facing=north]", "structure_void"], 9)? == 6
     let (_, said) = picture(args([])?, small_jar()?, one([0, 0, 0], [2, 1, 1], ["die[facing=north]", "structure_void"]))?
     assert !said.contains("structure_void") && !said.contains("not drawn")
-    let b = render.sample.begin()
-    render.sample.put_region(mut b, "a", [0, 0, 0], [1, 1, 1], ["die[facing=north]"])
-    render.sample.put_region(mut b, "b", [0, 0, 0], [1, 1, 1], ["structure_void"])
-    let l = render.bake.Library.new(render.assets.open(small_jar()?)?)
-    let s = render.scene.build(mut l, render.litematic.read(render.sample.close(mut b))?, 9)?
+    let b = clot.sample.begin()
+    clot.sample.put_region(mut b, "a", [0, 0, 0], [1, 1, 1], ["die[facing=north]"])
+    clot.sample.put_region(mut b, "b", [0, 0, 0], [1, 1, 1], ["structure_void"])
+    let l = clot.bake.Library.new(clot.assets.open(small_jar()?)?)
+    let s = clot.scene.build(mut l, clot.litematic.read(clot.sample.close(mut b))?, 9)?
     assert s.shapes[s.at(0, 0, 0).to_u64()].id == "die" && s.draw(mut l)?.quads.len() == 6
 }
 
@@ -461,14 +461,14 @@ test "what lies in water or behind glass is not hidden" {
 }
 
 test "names don't lie on each other, nor on a ruler, and stay in the picture" {
-    let f = render.font.open(render.assets.open(small_jar()?)?)?
-    let c = render.raster.Canvas.new(200, 120, SKY)
-    let ruler = render.font.Box { x: 0, y: 0, w: 200, h: 20 }
-    let spots: Vec<render.label.Spot> = []
+    let f = clot.font.open(clot.assets.open(small_jar()?)?)?
+    let c = clot.raster.Canvas.new(200, 120, SKY)
+    let ruler = clot.font.Box { x: 0, y: 0, w: 200, h: 20 }
+    let spots: Vec<clot.label.Spot> = []
     // Five at nearly one place, and one in a corner.
-    for i in 0u64..5 { spots.push(render.label.Spot { x: 0.5 + i.to_f32() * 0.01, y: 0.5, hidden: i == 2, text: "14141414" }) }
-    spots.push(render.label.Spot { x: 0.999, y: 0.999, hidden: false, text: "14141414" })
-    let boxes = render.label.paint(mut c, f, spots, [ruler], 1)
+    for i in 0u64..5 { spots.push(clot.label.Spot { x: 0.5 + i.to_f32() * 0.01, y: 0.5, hidden: i == 2, text: "14141414" }) }
+    spots.push(clot.label.Spot { x: 0.999, y: 0.999, hidden: false, text: "14141414" })
+    let boxes = clot.label.paint(mut c, f, spots, [ruler], 1)
     assert boxes.len() == 6
     for i in 0..boxes.len() {
         let b = boxes[i]
@@ -483,11 +483,11 @@ priv fn refused(list: Vec<str>) -> str {
     try {
         let _ = options(list)?
         ""
-    } catch { render.Bad { why } => why.clone() }
+    } catch { clot.Bad { why } => why.clone() }
 }
 
 /// What is said against a cut, which only the file can decide; more options may follow the height.
-priv fn cut_refused(cut: str, file: Vec<u8>) -> str fails { render.Bad, render.assets.Error, zip.Error, image.Error } {
+priv fn cut_refused(cut: str, file: Vec<u8>) -> str fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
     let list: Vec<str> = ["--cut"]
     for word in cut.split(" ") { list.push(word.clone()) }
     let o = args(list)?
@@ -496,7 +496,7 @@ priv fn cut_refused(cut: str, file: Vec<u8>) -> str fails { render.Bad, render.a
         let _ = picture(o, jar, file)?
         ""
     } catch {
-        render.Bad { why } => why.clone()
+        clot.Bad { why } => why.clone()
         _ => ?
     }
 }
@@ -528,7 +528,7 @@ test "wrong options are refused with what is right" {
 }
 
 test "the sample has every row, and its mark in the north-west corner" {
-    let regions = render.litematic.read(render.sample.file())?
+    let regions = clot.litematic.read(clot.sample.file())?
     assert regions.len() == 2
     // The mark is given from its far corner, with negative sizes, and lies on the floor of the rows.
     assert regions[1].at[0] == regions[0].at[0] && regions[1].at[1] == regions[0].at[1] + 1 && regions[1].at[2] == regions[0].at[2]

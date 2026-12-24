@@ -1,5 +1,5 @@
 /// Reads block models and textures from the player's own Minecraft jar. Nothing of them is kept or shipped here.
-namespace render.assets
+namespace clot.assets
 
 /// The sides of a block, in the order of the game: below, above, -z, +z, -x, +x. The opposite of `s` is `s ^ 1`.
 pub const SIDES: [str; 6] = ["down", "up", "north", "south", "west", "east"]
@@ -173,7 +173,7 @@ pub fn whole(jar: zip.Archive, name: str) -> Model fails { Error } {
     for _ in 0..MAX_PARENTS {
         let .Some(above) = next.clone() else { return out }
         // Flat items end with one that is in the game's code.
-        if render.state.bare(above.clone()).starts_with("builtin/") { return out }
+        if clot.state.bare(above.clone()).starts_with("builtin/") { return out }
         let m = model(jar, above)?
         for slot in m.textures {
             if out.slot(slot.0) is .None { out.textures.push(slot.clone()) }
@@ -210,7 +210,7 @@ pub fn Model.texture(m: Model, name: str) -> Option<str> {
 priv fn item_model(c: std.json.Cursor) -> Option<(str, Vec<u32>)> fails { std.json.Bad } {
     let at = c
     for _ in 0..MAX_PARENTS {
-        match render.state.bare(at.field("type")?.as_str()?) {
+        match clot.state.bare(at.field("type")?.as_str()?) {
             "model" => {
                 let colours: Vec<u32> = []
                 if at.opt_field("tints")? is .Some(list) {
@@ -270,7 +270,7 @@ priv fn frame(json: [u8], w: u64) -> Option<u64> fails { std.json.Bad } {
 }
 
 /// The texture of that name, such as `block/furnace_front`. Of an animated one the first picture.
-pub fn texture(jar: zip.Archive, name: str) -> render.raster.Texture fails { Error } {
+pub fn texture(jar: zip.Archive, name: str) -> clot.raster.Texture fails { Error } {
     let path = path_of("textures", name, "png")
     let png = bytes(jar, path)?
     let picture = image.decode(png, image.Caps {}) catch { _ => fail Error.Damaged { path: path.clone() } }
@@ -289,9 +289,9 @@ pub fn texture(jar: zip.Archive, name: str) -> render.raster.Texture fails { Err
     out
 }
 
-pub fn texture_of(picture: image.Image) -> render.raster.Texture {
+pub fn texture_of(picture: image.Image) -> clot.raster.Texture {
     let n = picture.w.to_u64() * picture.h.to_u64()
     let texels: Vec<u32> = Vec.with_capacity(n)
     for i in 0..n { texels.push(std.bytes.load_u32_le(picture.pixels, i * 4)) }
-    render.raster.Texture { w: picture.w.to_u64(), h: picture.h.to_u64(), texels: move texels }
+    clot.raster.Texture { w: picture.w.to_u64(), h: picture.h.to_u64(), texels: move texels }
 }

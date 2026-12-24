@@ -1,5 +1,5 @@
 /// An invented landscape with invented textures, to measure the drawing with.
-namespace render.bench
+namespace clot.bench
 
 const SIDE: u64 = 110
 
@@ -12,9 +12,9 @@ priv fn mix(x: u64) -> u64 {
 }
 
 /// Eight textures of 16 x 16, each a colour with grain.
-pub fn textures() -> Vec<render.raster.Texture> {
+pub fn textures() -> Vec<clot.raster.Texture> {
     let tints: [u32; 8] = [0x4c9a5b, 0x4a6a8c, 0x8a8a8a, 0x3a62a8, 0x6fb0d0, 0x50c0e0, 0x3f7fbf, 0x9a7a5a]
-    let out: Vec<render.raster.Texture> = []
+    let out: Vec<clot.raster.Texture> = []
     for t in 0u64..8 {
         let texels: Vec<u32> = []
         for i in 0u64..256 {
@@ -25,7 +25,7 @@ pub fn textures() -> Vec<render.raster.Texture> {
             let b = (((c >> 16) & 255) * grain) >> 8
             texels.push(0xff000000 | r | g << 8 | b << 16)
         }
-        out.push(render.raster.Texture { w: 16, h: 16, texels: move texels })
+        out.push(clot.raster.Texture { w: 16, h: 16, texels: move texels })
     }
     out
 }
@@ -36,14 +36,14 @@ priv fn height(x: u64, z: u64) -> i64 {
     hills.to_i64() + house
 }
 
-pub fn face(a: math.Vec3, right: math.Vec3, up: math.Vec3, texture: u64, light: u32) -> render.raster.Quad {
+pub fn face(a: math.Vec3, right: math.Vec3, up: math.Vec3, texture: u64, light: u32) -> clot.raster.Quad {
     let b = a.add(right)
-    render.raster.Quad {
+    clot.raster.Quad {
         corners: [
-            render.raster.Corner { at: a, u: 0.0, v: 1.0 }
-            render.raster.Corner { at: b, u: 1.0, v: 1.0 }
-            render.raster.Corner { at: b.add(up), u: 1.0, v: 0.0 }
-            render.raster.Corner { at: a.add(up), u: 0.0, v: 0.0 }
+            clot.raster.Corner { at: a, u: 0.0, v: 1.0 }
+            clot.raster.Corner { at: b, u: 1.0, v: 1.0 }
+            clot.raster.Corner { at: b.add(up), u: 1.0, v: 0.0 }
+            clot.raster.Corner { at: a.add(up), u: 0.0, v: 0.0 }
         ]
         texture
         light
@@ -51,8 +51,8 @@ pub fn face(a: math.Vec3, right: math.Vec3, up: math.Vec3, texture: u64, light: 
 }
 
 /// Every face of the landscape that the air touches, one quad for each side of a block: `limit` of them at most.
-pub fn landscape(limit: u64) -> Vec<render.raster.Quad> {
-    let out: Vec<render.raster.Quad> = []
+pub fn landscape(limit: u64) -> Vec<clot.raster.Quad> {
+    let out: Vec<clot.raster.Quad> = []
     let one: f32 = 1.0
     let x1 = math.Vec3.new(one, 0.0, 0.0)
     let y1 = math.Vec3.new(0.0, one, 0.0)
@@ -91,12 +91,12 @@ pub fn ms(ns: u64) -> str {
 }
 
 /// Draws `rounds` times over and says how long it took.
-priv fn time(mut c: render.raster.Canvas, quads: [render.raster.Quad], pictures: [render.raster.Texture], eye: math.Mat4, rounds: u64) -> str {
+priv fn time(mut c: clot.raster.Canvas, quads: [clot.raster.Quad], pictures: [clot.raster.Texture], eye: math.Mat4, rounds: u64) -> str {
     let times: Vec<u64> = []
     for _ in 0..rounds {
         c.clear(0xfff0c99c)
         let t = std.perf.now_ns()
-        render.raster.draw(mut c, quads, pictures, eye)
+        clot.raster.draw(mut c, quads, pictures, eye)
         times.push(std.perf.now_ns() - t)
     }
     times.sort()
@@ -104,11 +104,11 @@ priv fn time(mut c: render.raster.Canvas, quads: [render.raster.Quad], pictures:
 }
 
 /// Draws the landscape and says what each step took. `scale` 2 draws at twice the size and shrinks it.
-pub fn run(w: u64, h: u64, scale: u64, limit: u64, rounds: u64) -> (render.raster.Canvas, str) {
+pub fn run(w: u64, h: u64, scale: u64, limit: u64, rounds: u64) -> (clot.raster.Canvas, str) {
     let quads = landscape(limit)
     let pictures = textures()
     let eye = camera(w, h)
-    let c = render.raster.Canvas.new(w * scale, h * scale, 0xfff0c99c)
+    let c = clot.raster.Canvas.new(w * scale, h * scale, 0xfff0c99c)
     let out = "${quads.len()} quads at ${c.w} x ${c.h}\n"
     out.push("near ones first: ${time(mut c, quads, pictures, eye, rounds)}\n")
     // The other way round nearly everything hidden is drawn first, and then covered: the worst order there is.
@@ -116,7 +116,7 @@ pub fn run(w: u64, h: u64, scale: u64, limit: u64, rounds: u64) -> (render.raste
     out.push("far ones first: ${time(mut c, quads, pictures, eye, rounds)}\n")
     if scale == 1 { return (move c, move out) }
     let t = std.perf.now_ns()
-    let small = render.raster.shrink(c, scale)
+    let small = clot.raster.shrink(c, scale)
     out.push("shrink: ${ms(std.perf.now_ns() - t)}\n")
     (move small, move out)
 }
