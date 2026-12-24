@@ -15,9 +15,14 @@ priv fn jar() -> Vec<u8> fails { zip.Error, image.Error } {
     json(mut out, "models/block/full", "{'textures':{'all':'block/white'},'elements':[{'from':[0,0,0],'to':[16,16,16],$all}]}")?
     json(mut out, "models/block/low", "{'textures':{'all':'block/white'},'elements':[{'from':[0,0,0],'to':[16,8,16],$all}]}")?
     json(mut out, "models/block/post", "{'textures':{'all':'block/white'},'elements':[{'from':[6,0,6],'to':[10,16,10],$all}]}")?
-    for b in ["stone", "oak_planks", "spruce_planks", "glowstone", "chest"] { json(mut out, "blockstates/$b", "{'variants':{'':{'model':'block/full'}}}")? }
+    for b in ["stone", "oak_planks", "spruce_planks", "glowstone"] { json(mut out, "blockstates/$b", "{'variants':{'':{'model':'block/full'}}}")? }
     json(mut out, "blockstates/oak_log", "{'variants':{'axis=x':{'model':'block/full'},'axis=y':{'model':'block/full'},'axis=z':{'model':'block/full'}}}")?
     json(mut out, "blockstates/oak_sign", "{'variants':{'':{'model':'block/post'}}}")?
+    json(mut out, "blockstates/lantern", "{'variants':{'hanging=false':{'model':'block/post'},'hanging=true':{'model':'block/post'}}}")?
+    let chests: Vec<str> = []
+    for d in clot.turn.AROUND { for k in ["single", "left", "right"] { chests.push("'facing=$d,type=$k':{'model':'block/full'}") } }
+    json(mut out, "blockstates/chest", "{'variants':{${std.text.join(chests, ",")}}}")?
+    for b in ["spruce_sign", "cobblestone_wall"] { json(mut out, "blockstates/$b", "{'variants':{'':{'model':'block/post'}}}")? }
     for wood in ["oak", "spruce"] {
         let turns: Vec<str> = []
         for d in clot.turn.AROUND { for h in ["bottom", "top"] { for s in ["straight", "inner_left", "inner_right", "outer_left", "outer_right"] { turns.push("'facing=$d,half=$h,shape=$s':{'model':'block/low'}") } } }
@@ -253,7 +258,7 @@ test "the server answers calls, tells what went wrong, and is silent for notific
         assert wrong.contains("near: stone") && wrong.contains("\"isError\":true")
         assert clot.mcp.reply(mut s, std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}")) is .None
         assert (clot.mcp.reply(mut s, std.bytes.of_str("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"x\"}")) ?? "").contains("-32601")
-        assert (clot.mcp.reply(mut s, std.bytes.of_str("{nonsense")) ?? "").contains("-32600")
+        assert (clot.mcp.reply(mut s, std.bytes.of_str("{nonsense")) ?? "").contains("-32700")
         // The list of tools has to be sound JSON.
         let c = std.json.Cursor.new(std.bytes.of_str(clot.mcp.tools()))
         assert c.field("tools")?.index(5)?.field("name")?.as_str()? == "save"
@@ -295,4 +300,105 @@ test "the graphics card draws what the processor draws" {
             }
         }
     }
+}
+
+test "a new block leaves doors, chests and lanterns beside it alone" {
+    let s = studio()?
+    s.edit("fill 0..9,0,0 stone\nfill 1,1,0 oak_door[hinge=right]\nfill 4..5,1,0 chest[type=single]\nfill 7,3,0 stone\nfill 7,2,0 lantern[hanging=true]\nfill 7,1,0 stone")?
+    assert at(s, 1, 1, 0).contains("hinge=right") && at(s, 1, 2, 0).contains("hinge=right")
+    s.edit("fill 2,1,0 stone\nfill 6,1..2,0 stone\nfill 3,1,0 stone")?
+    assert at(s, 1, 1, 0).contains("hinge=right") && at(s, 7, 2, 0).contains("hanging=true")
+    assert at(s, 4, 1, 0).contains("type=single") && at(s, 5, 1, 0).contains("type=single")
+    s.edit("copy 1,1..2,0 0,1,5 flipx")?
+    assert at(s, 0, 1, 5).contains("hinge=left")
+    s.edit("replace oak_door spruce_door")?
+    assert at(s, 1, 1, 0).starts_with("spruce_door") && at(s, 1, 1, 0).contains("hinge=right")
+}
+
+test "a wall has a post under a lantern" {
+    let s = studio()?
+    s.edit("fill 0..3,0,0 cobblestone_wall\nfill 1,1,0 lantern")?
+    assert at(s, 1, 0, 0).contains("up=true") && at(s, 2, 0, 0).contains("up=false")
+}
+
+test "the words of a sign stay with its wood, go with a copy, and go away with one" {
+    let s = studio()?
+    s.edit("fill 0,0,0;2,0,0;4,0,0 oak_sign\nsign 0,0,0 FROM # 1\nsign 2,0,0 TO")?
+    s.edit("replace oak_* spruce_*")?
+    assert at(s, 0, 0, 0).starts_with("spruce_sign") && s.answer("at 0,0,0")?.contains("\"FROM # 1|||\"")
+    assert s.edit("copy 0,0,0 2,0,0")? == "done, no block changed\n" && s.answer("at 2,0,0")?.contains("FROM")
+    s.edit("copy 4,0,0 2,0,0")?
+    assert !s.answer("at 2,0,0")?.contains("FROM")
+    s.edit("undo")?
+    assert s.answer("at 2,0,0")?.contains("FROM")
+}
+
+test "strange steps are refused with a reason, and none ends the program" {
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+        let s = studio()?
+        s.edit("fill 0,5,0 stone # a remark")?
+        assert why(mut s, "move 5,5,5 0,0,0 air").contains("nothing at")
+        assert why(mut s, "replace *sto* *gra*").contains("takes one")
+        assert why(mut s, "fill -9223372036854775808,0,0 stone").contains("outside")
+        assert why(mut s, "map 0,0,0 #=stone\n#\u{e9}#\nend").contains("letter 2")
+        assert why(mut s, "fill 1,1,1 stone\nundo").contains("only step")
+        assert why(mut s, "replace stone[\u{e9} oak_planks") == ""
+        assert s.answer("at 100..30000000,100..30000000,100..30000000")?.contains("only air")
+        let steps = clot.steps.Steps.new()
+        let said = ""
+        let _ = s.look(["--cut", "-300", "--size", "64x64"], mut steps) catch {
+            clot.Bad { why } => {
+                said = why
+                (clot.raster.Canvas.new(1, 1, 0), "")
+            }
+            _ => ?
+        }
+        assert said.contains("nothing at or below layer -300")
+    }
+}
+
+test "a new build may begin far away, and undo brings back what was saved" {
+    let s = studio()?
+    assert s.edit("fill 1000,64,-2000 stone")?.contains("1x1x1 at 1000,64,-2000")
+    s.saved = s.at
+    s.edit("fill 1001,64,-2000 stone")?
+    assert s.at != s.saved
+    s.edit("undo")?
+    assert s.at == s.saved
+    s.edit("redo")?
+    assert s.at != s.saved
+}
+
+test "an entity outside of the box is no obstacle, and what it hangs on goes with it" {
+    let s = studio()?
+    s.edit("fill 0,0,0 stone")?
+    let raw = std.bytes.Bytes.new()
+    clot.write.text(mut raw, "id", "minecraft:item_frame")
+    clot.write.head(mut raw, 9, "Pos")
+    raw.push_byte(6)
+    raw.push_u32_be(3)
+    for v in [1.5f64, 0.5, -9.5] { raw.push_u64_be(std.f64.to_bits(v)) }
+    clot.write.head(mut raw, 11, "block_pos")
+    raw.push_u32_be(3)
+    for v in [1u32, 0, 7] { raw.push_u32_be(v) }
+    raw.push_byte(0)
+    let bytes = raw.into_vec()
+    s.build.entities.push(clot.litematic.Entity { at: [1.5, 0.5, -9.5], data: clot.nbt.Tag.Int(0), raw: bytes.clone() })
+    assert s.summary().contains("1 stone")
+    s.edit("fill -5,0,0 stone")?
+    let r = clot.litematic.open(s.bytes(1)?)?.regions[0].entities[0].clone()
+    assert r.at[0] == 6.5
+    let .Some(f) = clot.nbt.field(r.raw, 0, "block_pos")? else { fail clot.Bad { why: "no block_pos" } }
+    assert std.bytes.load_i32_be(r.raw, f.1 + 4) == 6
+}
+
+test "names with emoji are written as Java does, and read again" {
+    let b = std.bytes.Bytes.new()
+    clot.write.words(mut b, "Haus \u{1f3e0}!")
+    let raw = b.into_vec()
+    assert raw.len() == 14 && raw[7] == 0xed && raw[10] == 0xed
+    let s = studio()?
+    s.edit("fill 0,0,0 stone")?
+    s.build.name = "Haus \u{1f3e0}!"
+    assert clot.litematic.open(s.bytes(1)?)?.regions[0].name == "Haus \u{1f3e0}!"
 }

@@ -413,6 +413,16 @@ priv fn Card.frames(mut c: Card, w: u64, h: u64, fine: u64) needs { std.Unsafe, 
     if c.w != w * fine || c.h != h * fine {
         c.w = 0
         for it in [c.big_target, c.big_rw, c.big_view, c.big, c.deep_target, c.deep, c.far_rw, c.far_view, c.far, c.far_copy] { clot.win.release(it) }
+        // If one of the new ones fails nothing may be let go twice.
+        c.big_target = 0
+        c.big_rw = 0
+        c.big_view = 0
+        c.big = 0
+        c.deep_target = 0
+        c.deep = 0
+        c.far_rw = 0
+        c.far_view = 0
+        c.far = 0
         c.far_copy = 0
         c.big = c.resource(5, [bw, bh, 1, 1, 27, 1, 0, 0, 0xa8, 0, 0], "the picture")?
         c.big_target = c.look(9, c.big, [28, 4, 0, 0, 0])?
@@ -429,6 +439,9 @@ priv fn Card.frames(mut c: Card, w: u64, h: u64, fine: u64) needs { std.Unsafe, 
     if c.small_w != w || c.small_h != h {
         c.small_w = 0
         for it in [c.small_target, c.small, c.small_copy] { clot.win.release(it) }
+        c.small_target = 0
+        c.small = 0
+        c.small_copy = 0
         c.small = c.resource(5, [w.to_u32(), h.to_u32(), 1, 1, 28, 1, 0, 0, 0x20, 0, 0], "the picture")?
         c.small_target = c.look(9, c.small, [28, 4, 0, 0, 0])?
         c.small_copy = c.resource(5, [w.to_u32(), h.to_u32(), 1, 1, 28, 1, 0, 3, 0, 0x20000, 0], "the picture")?
@@ -471,16 +484,21 @@ pub fn Card.load(mut c: Card, key: str, d: clot.scene.Drawing, textures: Vec<clo
             list.append_cloned([all.len().to_u32(), t.w.to_u32(), t.h.to_u32()])
             all.append_cloned(t.texels)
         }
+        c.textures = 0
         let texels = c.texels
+        c.texels = nothing()
         c.store(mut texels, all)?
         c.texels = texels
         let sheet = c.sheet
+        c.sheet = nothing()
         c.store(mut sheet, list)?
         c.sheet = sheet
         c.textures = textures.len()
     }
     if c.key == key && key.len() > 0 { return }
     let quads = c.quads
+    c.quads = nothing()
+    c.key = ""
     c.store(mut quads, packed(d.quads))?
     c.quads = quads
     c.count = d.quads.len()
@@ -491,6 +509,7 @@ pub fn Card.load(mut c: Card, key: str, d: clot.scene.Drawing, textures: Vec<clo
 pub fn Card.paint(mut c: Card, j: Job, sun: clot.raster.Sun, panes: Vec<clot.raster.Quad>) needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.tasks.Tasks } fails { clot.Bad } {
     c.frames(j.w, j.h, j.fine)?
     let near = c.panes
+    c.panes = nothing()
     c.store(mut near, packed(panes))?
     c.panes = near
     let lens = clot.raster.Lens.of(j.camera.matrix, j.lit)

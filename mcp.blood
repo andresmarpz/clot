@@ -23,8 +23,8 @@ priv fn tool(name: str, words: str, fields: str, needed: str) -> str {
 
 pub fn tools() -> str {
     let list: Vec<str> = [
-        tool("open", "Opens a .litematic, or begins an empty build if there is no such file. Returns size and blocks.", "\"file\":{\"type\":\"string\"},\"origin\":{\"type\":\"string\",\"description\":\"x,y,z of its lowest corner in the world, if you want such coordinates\"},\"window\":{\"type\":\"boolean\",\"description\":\"also shows the player a window that follows each edit\"}", "\"file\"")
-        tool("edit", "Changes the open build. With view it also returns a picture (with the other options of the last look).\n${clot.edit.HELP}undo [N], redo [N]                   alone, without other steps", "\"steps\":{\"type\":\"string\"},\"view\":{\"type\":\"string\",\"description\":\"as in look, or same for the last views\"}", "\"steps\"")
+        tool("open", "Opens a .litematic, or begins an empty build if there is no such file. Returns size and blocks.", "\"file\":{\"type\":\"string\"},\"origin\":{\"type\":\"string\",\"description\":\"x,y,z of its lowest corner in the world, if you want such coordinates\"},\"discard\":{\"type\":\"boolean\",\"description\":\"drop unsaved changes of the build before\"},\"window\":{\"type\":\"boolean\",\"description\":\"also shows the player a window that follows each edit\"}", "\"file\"")
+        tool("edit", "Changes the open build. With view it also returns a picture (with the other options of the last look).\n${clot.edit.HELP.trim_end()}\nundo [N], redo [N]                   alone, without other steps", "\"steps\":{\"type\":\"string\"},\"view\":{\"type\":\"string\",\"description\":\"as in look, or same for the last views\"}", "\"steps\"")
         tool("look", "A picture of the open build, with light and shadows.", PICTURE, "")
         tool("ask", "Exact answers as text:\n${clot.ask.HELP}", "\"question\":{\"type\":\"string\"}", "\"question\"")
         tool("blocks", "Finds blocks of the game: by words (dark oak), pattern (*_stairs), exact name (gives its properties), or full cubes by colour (#a08050).", "\"query\":{\"type\":\"string\"}", "\"query\"")
@@ -92,7 +92,7 @@ priv fn live(s: clot.studio.Studio) needs { std.sys.Clock, std.sys.Fs } fails { 
 priv fn opened(mut s: clot.studio.Studio, c: std.json.Cursor) -> Answer needs { std.sys.Fs } fails { clot.Bad, clot.assets.Error, std.json.Bad, std.sys.IoError } {
     let file = c.field("file")?.as_str()?
     if !file.ends_with(".litematic") { fail bad("a build is a file that ends in .litematic, not $file") }
-    if s.change != s.saved { fail bad("the open build ${s.file} has changes that are not saved; save it first, or undo them") }
+    if s.at != s.saved && (word(c, "discard")? ?? "") != "true" { fail bad("${s.file} is still open and has changes that are not saved; save it, or open with discard") }
     if !std.sys.Fs.exists(file)? {
         s.begin(file)
         return only("new and empty; nothing is on the disk before save")
@@ -150,7 +150,7 @@ priv fn call(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> Answer
         let n = bytes.len()
         write(file, bytes)?
         s.file = file.clone()
-        s.saved = s.change
+        s.saved = s.at
         return only("wrote $file, $n bytes")
     }
     fail bad("there is no tool $name")
@@ -219,7 +219,7 @@ pub fn reply(mut s: clot.studio.Studio, line: [u8]) -> Option<str> needs { std.s
             return .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32601,\"message\":${quote("there is no method $method")}}}")
         }
     } catch {
-        std.json.Bad => { return .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32600,\"message\":\"no valid message\"}}") }
+        std.json.Bad => { return .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":${if id == "null" { "-32700" } else { "-32602" }},\"message\":\"no valid message\"}}") }
     }
     .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}")
 }

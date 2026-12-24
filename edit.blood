@@ -16,14 +16,15 @@ pub const HELP: str = """
     clear AREA
     replace [AREA] PATTERN BLOCK         keeps facing and the like; oak_* spruce_* changes the wood of everything
     line X,Y,Z X,Y,Z BLOCK
-    cyl|cone|ball|dome X,Y,Z RADIUS [HEIGHT] BLOCK [hollow]     X,Y,Z is the middle of the bottom; of the ball, its middle
+    cyl|cone X,Y,Z RADIUS HEIGHT BLOCK [hollow]                 X,Y,Z is the middle of the bottom
+    ball|dome X,Y,Z RADIUS BLOCK [hollow]                       of a ball X,Y,Z is the middle
     roof X..X,Y,Z..Z STAIRS [x|z|hip] [ends=BLOCK] [inset=N]    ridge along x or z; ends fills the gables, N blocks inside
     copy AREA X,Y,Z [rot90|rot180|rot270] [flipx|flipz] [air]   X,Y,Z is the lowest corner of the copy; air: also its air
     move AREA X,Y,Z [...]
     stack AREA N DX,DY,DZ                N more copies, each a step further
-    sign X,Y,Z LINE|LINE|LINE|LINE       words on a sign that stands there
-    map X,Y,Z K=BLOCK K=BLOCK ...        then rows of letters: rows go south, letters east; space or . changes nothing;
-                                         a line / goes one layer up; the line end closes it
+    sign X,Y,Z LINE|LINE|LINE|LINE       words on a sign that is there already
+    map X,Y,Z K=BLOCK K=BLOCK ...        the next lines are rows of letters, up to a line that says only: end
+                                         rows go south, letters east; space or . changes nothing; a line / goes a layer up
     face X,Y,Z x|z K=BLOCK ...           the same for an upright wall along x or z: the last row is at Y
     """
 
@@ -66,7 +67,7 @@ priv fn bad(why: str) -> clot.Bad { clot.Bad { why: why.clone() } }
 priv fn whole(text: str) -> i64 fails { clot.Bad } {
     let v: Option<i64> = try std.num.parse_i64(text)
     let .Some(n) = v else { fail bad("\"$text\" is no whole number") }
-    if n.abs() > clot.litematic.WORLD { fail bad("$n is outside of any world") }
+    if n > clot.litematic.WORLD || n < 0 - clot.litematic.WORLD { fail bad("$n is outside of any world") }
     n
 }
 
@@ -141,7 +142,9 @@ priv fn Work.reach(mut w: Work, a: Area) fails { clot.Bad } {
         if s > MOST / n { fail bad("${a.text()} is too large for one step") }
         n = n * s
     }
-    let all = whole_of(w.b).with(a)
+    // An empty new build is nowhere yet: its first block may be far away.
+    let blank = w.b.about.version == 0 && w.b.cells.len() == 1 && w.b.cells[0] == clot.build.AIR
+    let all = if blank { a } else { whole_of(w.b).with(a) }
     if all == whole_of(w.b) { return }
     let size = all.size()
     if !clot.build.fits([size[0].to_u64(), size[1].to_u64(), size[2].to_u64()]) { fail bad("${a.text()} would make the build ${size[0]} x ${size[1]} x ${size[2]}, which is too large to edit") }
@@ -183,6 +186,15 @@ priv fn shares(text: str) -> Vec<(u64, str)> fails { clot.Bad } {
 
 /// Whether the joints of a block were written out.
 priv fn is_fixed(state: str) -> bool { state.contains("[") && clot.join.chosen(clot.state.parse(state)) }
+
+/// Whether a state is of those that the game leaves as they are when something changes beside them, and says all of itself.
+priv fn is_settled(state: str) -> bool { clot.join.kind_of(clot.state.parse(state).id) is .Door | .Chest | .Lantern && is_fixed(state) }
+
+/// Whether two blocks keep the same data, as signs of all woods do.
+priv fn alike(a: str, b: str) -> bool {
+    for s in ["_hanging_sign", "_sign", "_banner", "shulker_box"] { if a.ends_with(s) || b.ends_with(s) { return a.ends_with(s) && b.ends_with(s) } }
+    a == b
+}
 
 priv fn mix(mut w: Work, mut c: clot.catalog.Catalog, l: clot.bake.Library, text: str) -> Mix fails { clot.Bad } {
     let m = Mix { shares: [], sum: 0 }
@@ -254,11 +266,16 @@ priv fn Work.fill(mut w: Work, a: Area, m: Mix, sides: u64) fails { clot.Bad } {
                 far.high[i] += h.2[i]
             }
             w.reach(far)?
+            let kept = is_fixed(h.0)
             for y in a.low[1]..a.high[1] + 1 {
                 for z in a.low[2]..a.high[2] + 1 {
                     for x in a.low[0]..a.high[0] + 1 {
                         w.put([x, y, z], one)
                         w.put([x + h.2[0], y + h.2[1], z + h.2[2]], two)
+                        if kept {
+                            w.fixed.push([x, y, z])
+                            w.fixed.push([x + h.2[0], y + h.2[1], z + h.2[2]])
+                        }
                     }
                 }
             }
@@ -291,6 +308,7 @@ priv fn replaced(mut c: clot.catalog.Catalog, l: clot.bake.Library, old: str, fr
         for one in from.split("|") {
             let id = clot.state.parse(one).id
             if done || !clot.catalog.fits(s.id, id) { continue }
+            if id.split("*").len() != 2 || !(to.starts_with("*") == id.starts_with("*") || to.ends_with("*") == id.ends_with("*")) { fail bad("a * in the new block stands for that of the pattern, which takes one then: oak_* birch_*, not $from $to") }
             let star = id.find("*") ?? 0
             let word = s.id[star..s.id.len() - (id.len() - star - 1)].clone()
             target = to.replace("*", word)
@@ -342,7 +360,15 @@ priv fn Work.replace(mut w: Work, mut c: clot.catalog.Catalog, l: clot.bake.Libr
                 let old = w.b.at(p).to_u64()
                 if old >= first { continue }
                 if mixes[old] is .Some(m) {
-                    w.put(p, m.at(p))
+                    let n = m.at(p)
+                    let data: Option<clot.litematic.Tile> = .None
+                    if w.b.tiles.len() > 0 { data = w.b.tiles.lookup(w.b.cell(p)) }
+                    w.put(p, n)
+                    if data is .Some(t) {
+                        // The words of a sign stay when its wood changes.
+                        if alike(clot.state.parse(w.b.palette[old]).id, clot.state.parse(w.b.palette[n.to_u64()]).id) { w.b.tiles.insert(t.cell, t.clone()) }
+                    }
+                    if is_settled(w.b.palette[n.to_u64()]) { w.fixed.push(p) }
                     hits += 1
                 }
             }
@@ -355,7 +381,9 @@ priv fn Work.replace(mut w: Work, mut c: clot.catalog.Catalog, l: clot.bake.Libr
 priv fn Work.carry(mut w: Work, a: Area, to: [i64; 3], t: clot.turn.Turn, air: bool, leave: bool) fails { clot.Bad } {
     let size = a.size()
     let turned = t.size(size)
-    w.reach(Area { low: to, high: [to[0] + turned[0] - 1, to[1] + turned[1] - 1, to[2] + turned[2] - 1] })?
+    let goal = Area { low: to, high: [to[0] + turned[0] - 1, to[1] + turned[1] - 1, to[2] + turned[2] - 1] }
+    if a.within(whole_of(w.b)) is .None { fail bad("there is nothing at ${a.text()}") }
+    w.reach(goal)?
     let numbers: Vec<Option<u32>> = Vec.filled(w.b.palette.len(), .None)
     // First all is read, as the copy may lie over the original.
     let held: Vec<([i64; 3], u32, Option<clot.litematic.Tile>)> = []
@@ -365,7 +393,7 @@ priv fn Work.carry(mut w: Work, a: Area, to: [i64; 3], t: clot.turn.Turn, air: b
             for x in inside.low[0]..inside.high[0] + 1 {
                 let p: [i64; 3] = [x, y, z]
                 let n = w.b.at(p)
-                if !w.b.solid(n) && !air { continue }
+                if !w.b.solid(n) { continue }
                 let now = n
                 if !t.none() {
                     if numbers[n.to_u64()] is .None {
@@ -385,8 +413,14 @@ priv fn Work.carry(mut w: Work, a: Area, to: [i64; 3], t: clot.turn.Turn, air: b
             }
         }
     }
+    if air {
+        for y in goal.low[1]..goal.high[1] + 1 { for z in goal.low[2]..goal.high[2] + 1 { for x in goal.low[0]..goal.high[0] + 1 { w.put([x, y, z], clot.build.AIR) } } }
+    }
     for h in held {
         w.put(h.0, h.1)
+        // It has the data of the original, and none if that has none.
+        if w.b.tiles.len() > 0 { let _ = w.b.tiles.remove(w.b.cell(h.0)) }
+        if is_settled(w.b.palette[h.1.to_u64()]) { w.fixed.push(h.0) }
         if h.2 is .Some(tile) {
             let cell = w.b.cell(h.0)
             w.b.tiles.insert(cell, clot.litematic.Tile { cell, detail: tile.detail.clone(), raw: tile.raw.clone() })
@@ -506,8 +540,7 @@ priv fn Work.sign(mut w: Work, p: [i64; 3], text: str) fails { clot.Bad } {
     b.push_u32_be(4)
     for i in 0u64..4 {
         let line = if i < lines.len() { lines[i].trim().clone() } else { "" }
-        b.push_u16_be(line.len().to_u16())
-        b.push_str(line)
+        clot.write.words(mut b, line)
     }
     b.push_byte(0)
     b.push_byte(0)
@@ -543,7 +576,7 @@ priv fn Work.row(mut w: Work, keys: Map<u64, Mix>, row: str, at: [i64; 3], south
         let known = keys.lookup(b[i].to_u64())
         if known is .None {
             if b[i] == ' ' || b[i] == '.' { continue }
-            fail bad("there is no key for \"${row[i..std.num.min(i + 1, b.len())]}\" in the row \"$row\"")
+            fail bad("there is no key for letter ${i + 1} of the row \"$row\"")
         }
         if known is .Some(m) {
             let p = at
@@ -678,6 +711,7 @@ priv fn Work.step(mut w: Work, mut c: clot.catalog.Catalog, l: clot.bake.Library
         }
         return
     }
+    if what is "undo" | "redo" { fail bad("$what has to be the only step of an edit") }
     fail bad("there is no step \"$what\"; there are fill, walls, box, clear, replace, line, cyl, cone, ball, dome, roof, copy, move, stack, sign, map and face")
 }
 
@@ -707,6 +741,17 @@ priv fn settle(mut w: Work, mut g: clot.join.Ground, mut l: clot.bake.Library, t
         for cell in list {
             if has(still, cell) { continue }
             let p = w.b.place(cell)
+            // The game never changes these for something that comes beside them; only a new chest joins an old one.
+            let k = g.looks[w.b.cells[cell].to_u64()]
+            if k.kind is .Door | .Lantern && !has(touched, cell) { continue }
+            if k.kind == .Chest && !has(touched, cell) && k.state.has("type", "single") {
+                let near = false
+                for d in [[1i64, 0], [-1, 0], [0, 1], [0, -1]] {
+                    let q: [i64; 3] = [p[0] + d[0], p[1], p[2] + d[1]]
+                    near = near || w.b.holds(q) && has(touched, w.b.cell(q)) && !has(still, w.b.cell(q)) && g.looks[w.b.at(q).to_u64()].kind == .Chest
+                }
+                if !near { continue }
+            }
             if g.settled(w.b, p) is .Some(state) {
                 let n = w.b.number(state)
                 if n != w.b.cells[cell] {
@@ -754,6 +799,11 @@ pub fn apply(old: clot.build.Build, mut g: clot.join.Ground, mut c: clot.catalog
         let line = lines[i].trim().clone()
         i += 1
         if line.len() == 0 || line.starts_with("#") { continue }
+        // Words of a sign may have a #, and so may the keys of a map.
+        if !line.starts_with("sign ") {
+            let remark: Option<u64> = try line.find(" # ")
+            if remark is .Some(n) { line = line[..n].trim().clone() }
+        }
         let words: Vec<str> = []
         for s in line.split(" ") { if s.len() > 0 { words.push(s.clone()) } }
         let rows: Vec<str> = []

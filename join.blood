@@ -154,7 +154,7 @@ pub fn Ground.settled(g: Ground, b: clot.build.Build, p: [i64; 3]) -> Option<str
             let post = !straight
             if straight && !(arms[0] == "tall" && arms[2] == "tall" || arms[1] == "tall" && arms[3] == "tall") {
                 let id = over.state.id
-                post = over.fills[0] || id.ends_with("torch") || id.ends_with("_sign") || id.ends_with("_banner") || id.ends_with("_pressure_plate") || over.kind == .Fence || over.kind == .Wall && (over.state.value("up") ?? "true") == "true"
+                post = over.fills[0] || id.ends_with("torch") || id.ends_with("_sign") || id.ends_with("_banner") || id.ends_with("_pressure_plate") || over.kind == .Fence || over.kind == .Lantern && !over.state.has("hanging", "true") || over.kind == .Wall && (over.state.value("up") ?? "true") == "true"
             }
             s.set("up", yes(post))
         }

@@ -239,11 +239,26 @@ priv fn find(b: clot.build.Build, words: Vec<str>) -> str fails { clot.Bad } {
     "$n blocks: ${std.text.join(out, "; ")}${if list.len() > PLACES { "; ${list.len() - PLACES} more areas" } else { "" }}\n"
 }
 
+/// The data of a block in a line. Of a sign its words, and more only if it isn't as every new one.
+priv fn told(detail: str) -> str {
+    let l = detail.split("\n")
+    if l[0] != "sign" || l.len() < 11 { return detail.replace("\n", "|") }
+    let out: Vec<str> = []
+    for from in [1u64, 6] {
+        let words = std.text.join(l.slice(from + 1, from + 5), "|")
+        if words == "|||" { continue }
+        out.push("${if from == 6 { "back " } else { "" }}\"$words\"${if l[from] == "black -" { "" } else { " ${l[from]}" }}")
+    }
+    std.text.join(out, " ")
+}
+
 priv fn at(b: clot.build.Build, words: Vec<str>) -> str fails { clot.Bad } {
     let a = clot.edit.area(words[1])?
     let out: Vec<str> = []
     let more: u64 = 0
-    let inside = a.within(clot.edit.whole_of(b)) ?? a
+    let within = a.within(clot.edit.whole_of(b))
+    if within is .None && a.low != a.high { return "only air there\n" }
+    let inside = within ?? a
     for y in inside.low[1]..inside.high[1] + 1 {
         for z in inside.low[2]..inside.high[2] + 1 {
             for x in inside.low[0]..inside.high[0] + 1 {
@@ -255,7 +270,7 @@ priv fn at(b: clot.build.Build, words: Vec<str>) -> str fails { clot.Bad } {
                 }
                 let line = "$x,$y,$z ${b.palette[n.to_u64()]}"
                 if b.holds([x, y, z]) {
-                    if b.tiles.lookup(b.cell([x, y, z])) is .Some(t) { if t.detail.len() > 0 { line.push(" ${t.detail.replace("\n", "|")}") } else { line.push(" (with data)") } }
+                    if b.tiles.lookup(b.cell([x, y, z])) is .Some(t) { if t.detail.len() > 0 { line.push(" ${told(t.detail)}") } else { line.push(" (with data)") } }
                 }
                 out.push(move line)
             }

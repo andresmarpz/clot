@@ -52,7 +52,7 @@ pub fn parse(text: str) -> State {
     let open = text.find("[") ?? text.len()
     let props: Vec<(str, str)> = []
     if open + 1 < text.len() {
-        let inner = text[open + 1..text.len() - 1].clone()
+        let inner = text[open + 1..if text.ends_with("]") { text.len() - 1 } else { text.len() }].clone()
         for pair in inner.split(",") {
             let eq = pair.find("=") ?? pair.len()
             if eq < pair.len() { props.push((pair[..eq].clone(), pair[eq + 1..].clone())) }

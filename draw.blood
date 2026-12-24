@@ -497,7 +497,7 @@ priv fn hour_of(o: Options) -> clot.hour.Hour { if o.flat { clot.hour.flat() } e
 
 /// Makes what the options need, unless it is held already. Whoever changes the scene has to empty the key.
 pub fn Held.ready(mut h: Held, o: Options, mut l: clot.bake.Library, mut s: clot.scene.Scene, card: bool, mut steps: clot.steps.Steps) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
-    let cut = if o.cut is .Some(y) { y - base(o)[1] } else { std.i64.MAX }
+    let cut = if o.cut is .Some(y) { std.num.max(y - base(o)[1], -1) } else { std.i64.MAX }
     let key = "$cut ${o.time ?? "day"} ${o.flat} ${o.dark} $card"
     if h.key == key { return }
     h.key = ""

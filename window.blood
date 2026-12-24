@@ -44,6 +44,14 @@ priv fn put_text(at: u64, text: str) needs { clot.win.Kernel } {
     clot.win.Kernel.put(at, words, words.len() * 4)
 }
 
+/// The same in the wide letters of Windows, for paths.
+priv fn put_wide(at: u64, text: str) needs { clot.win.Kernel } {
+    let b = std.sys.utf8_to_utf16_nul(text)
+    let words: Vec<u32> = Vec.filled(b.len() / 2 + 1, 0)
+    for i in 0..b.len() { words[i / 2] |= b[i].to_u32() << (16 * (i % 2)).to_u32() }
+    clot.win.Kernel.put(at, words, words.len() * 4)
+}
+
 /// A function that has to be there.
 priv fn user(name: str) -> u64 needs { clot.win.Kernel } fails { clot.Bad } {
     let f = clot.win.function("user32.dll", name)
@@ -235,10 +243,10 @@ pub fn run(mut s: clot.studio.Studio, file: str) needs { std.Unsafe, clot.win.Ke
 /// Starts this program again as a window for a file, apart from this process.
 pub fn start(file: str) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
     let s = clot.win.room(65_536)
-    let n = clot.win.Call.c3(clot.win.function("kernel32.dll", "GetModuleFileNameA"), 0, s, 4096) & 0xffffffff
-    let f = clot.win.function("shell32.dll", "ShellExecuteA")
+    let n = clot.win.Call.c3(clot.win.function("kernel32.dll", "GetModuleFileNameW"), 0, s, 2048) & 0xffffffff
+    let f = clot.win.function("shell32.dll", "ShellExecuteW")
     if n == 0 || f == 0 { fail bad("no window can be started here") }
-    put_text(s + 8192, "view \"$file\"")
+    put_wide(s + 8192, "view \"$file\"")
     // Above 32 it worked.
     if clot.win.Call.c6(f, 0, 0, s, s + 8192, 0, 1) & 0xffffffff <= 32 { fail bad("the window didn't start") }
 }

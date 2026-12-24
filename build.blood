@@ -170,7 +170,8 @@ pub fn Build.fit(mut b: Build, low: [i64; 3], high: [i64; 3]) {
     b.size = size
 }
 
-/// The corners of all that is there, blocks and entities. None if it is empty.
+/// The corners of all that is there, blocks and entities. An entity outside of the box counts where it is nearest to it. None
+/// if it is empty.
 pub fn Build.extent(b: Build) -> Option<([i64; 3], [i64; 3])> {
     let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
     let high: [i64; 3] = [std.i64.MIN, std.i64.MIN, std.i64.MIN]
@@ -192,10 +193,12 @@ pub fn Build.extent(b: Build) -> Option<([i64; 3], [i64; 3])> {
             }
         }
     }
+    let last = b.high()
     for e in b.entities {
         for i in 0u64..3 {
-            low[i] = std.num.min(low[i], e.at[i].floor().to_i64())
-            high[i] = std.num.max(high[i], e.at[i].floor().to_i64())
+            let n = std.f64.clamp(e.at[i].floor(), b.low[i].to_f64(), last[i].to_f64()).to_i64()
+            low[i] = std.num.min(low[i], n)
+            high[i] = std.num.max(high[i], n)
         }
     }
     if low[0] > high[0] { return .None }
