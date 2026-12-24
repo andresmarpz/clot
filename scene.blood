@@ -48,6 +48,8 @@ pub struct Drawing {
     pub water: Option<u64>
     pub low: [i64; 3]
     pub high: [i64; 3]
+    /// Corners of blocks and entities: no part of the drawing lies outside of what they span, but for a rim of some models.
+    pub outline: Vec<math.Vec3>
 }
 
 /// Whether there is room for a build of this size.
@@ -244,6 +246,30 @@ pub fn Drawing.far_first(d: Drawing, c: clot.camera.Camera) -> Vec<clot.raster.Q
     out
 }
 
+/// The corners of the lowest and the highest block of each column, and those of the entities. For the camera: a box around a
+/// house with a roof is mostly air.
+priv fn outline(s: Scene, low: [i64; 3], high: [i64; 3]) -> Vec<math.Vec3> {
+    let out: Vec<math.Vec3> = []
+    let seen: Vec<bool> = []
+    for shape in s.shapes { seen.push(!(shape.known is .Air | .Invisible) || !(shape.fluid is .None)) }
+    let top = std.num.min(s.size[1].to_i64() - 1, s.cut)
+    for z in 0..s.size[2].to_i64() {
+        for x in 0..s.size[0].to_i64() {
+            let a: i64 = 0
+            while a <= top && !seen[s.at(x, a, z).to_u64()] { a += 1 }
+            if a > top { continue }
+            let b = top
+            while !seen[s.at(x, b, z).to_u64()] { b -= 1 }
+            for y in [a, b + 1] { for i in [0i64, 1] { for k in [0i64, 1] { out.push(math.Vec3.new((x + i).to_f32(), y.to_f32(), (z + k).to_f32())) } } }
+        }
+    }
+    for b in s.beings {
+        if s.shows(b) { for f in b.faces { for i in 0u64..4 { out.push(f.corners[i].at) } } }
+    }
+    if out.len() == 0 { for p in [low, high] { out.push(math.Vec3.new(p[0].to_f32(), p[1].to_f32(), p[2].to_f32())) } }
+    out
+}
+
 priv fn step(side: u64) -> (i64, i64, i64) {
     match side {
         0 => (0, -1, 0)
@@ -425,5 +451,5 @@ pub fn Scene.draw_at(s: Scene, mut l: clot.bake.Library, light: clot.light.Field
         }
     }
     settle(s, clear, mut out, mut panes, light, hour)
-    Drawing { quads: move out, panes: move panes, water, low, high }
+    Drawing { quads: move out, panes: move panes, water, low, high, outline: outline(s, low, high) }
 }

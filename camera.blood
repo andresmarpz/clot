@@ -61,18 +61,20 @@ pub fn pitch_of(name: str) -> f32 {
 
 /// Looks along `ahead` from just as far away that the box fits the picture.
 pub fn fit(low: math.Vec3, high: math.Vec3, ahead: math.Vec3, fov: f32, aspect: f32) -> Camera {
+    let corners: Vec<math.Vec3> = []
+    for i in 0u64..8 { corners.push(math.Vec3.new(if i & 1 == 0 { low.x } else { high.x }, if i & 2 == 0 { low.y } else { high.y }, if i & 4 == 0 { low.z } else { high.z })) }
+    fit_to(corners, low.add(high).scale(0.5), ahead, fov, aspect)
+}
+
+/// The same for all of these points. `middle` is somewhere among them.
+pub fn fit_to(points: Vec<math.Vec3>, middle: math.Vec3, ahead: math.Vec3, fov: f32, aspect: f32) -> Camera {
     let (right, up) = basis(ahead)
-    let middle = low.add(high).scale(0.5)
     let tall = (radians(fov) * 0.5).tan() * FILL
     let wide = tall * aspect
     // For each edge of the picture the corner that asks for the most distance.
     let most: [f32; 4] = [-1.0e9, -1.0e9, -1.0e9, -1.0e9]
-    for i in 0u64..8 {
-        let corner = math.Vec3.new(
-            if i & 1 == 0 { low.x } else { high.x },
-            if i & 2 == 0 { low.y } else { high.y },
-            if i & 4 == 0 { low.z } else { high.z },
-        ).sub(middle)
+    for p in points {
+        let corner = p.sub(middle)
         let deep = corner.dot(ahead)
         let r = corner.dot(right) / wide
         let u = corner.dot(up) / tall

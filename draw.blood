@@ -284,7 +284,7 @@ pub fn camera(o: Options, d: clot.scene.Drawing, rim: (f32, f32)) -> (clot.camer
     if o.view == "top" { return (clot.camera.above(low, high, aspect, rim.0, rim.1), "view: straight from above, without perspective") }
     let pitch = o.pitch ?? clot.camera.pitch_of(o.view)
     let ahead = clot.camera.direction(o.view, pitch) ?? math.Vec3.NEG_Y
-    let c = clot.camera.fit(low, high, ahead, o.fov ?? 40.0, aspect)
+    let c = if o.focus.is_some() { clot.camera.fit(low, high, ahead, o.fov ?? 40.0, aspect) } else { clot.camera.fit_to(d.outline, low.add(high).scale(0.5), ahead, o.fov ?? 40.0, aspect) }
     let place = if o.view.contains("-") { "corner" } else { "side" }
     let line = "view: from the ${o.view} $place, looking ${short(pitch.to_f64())} degrees down; the eye is at ${spot(o, c.eye)}"
     (c, line)
@@ -490,7 +490,7 @@ pub struct Held {
 }
 
 pub fn nothing_held() -> Held {
-    Held { key: "", number: 0, drawing: clot.scene.Drawing { quads: [], panes: [], water: .None, low: [0, 0, 0], high: [0, 0, 0] }, sun: clot.raster.no_sun(), dark: [] }
+    Held { key: "", number: 0, drawing: clot.scene.Drawing { quads: [], panes: [], water: .None, low: [0, 0, 0], high: [0, 0, 0], outline: [] }, sun: clot.raster.no_sun(), dark: [] }
 }
 
 priv fn hour_of(o: Options) -> clot.hour.Hour { if o.flat { clot.hour.flat() } else { clot.hour.named(o.time ?? "day") ?? clot.hour.flat() } }
