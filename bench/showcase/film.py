@@ -19,7 +19,7 @@ W, H, FPS = 1920, 1080, 60
 SANS, LIGHT, MONO = (f"C:/Windows/Fonts/{n}.ttf" for n in ("segoeuib", "segoeui", "CascadiaMono"))
 WHITE, SOFT, GOLD, DARK = (255, 255, 255), (196, 206, 224), (255, 206, 92), (12, 16, 28)
 SCENES = [("angel", "Guardian"), ("falls", "Skyfalls"), ("dragon", "Dragon"), ("citadel", "Citadel"), ("nightcity", "Night harbour")]
-fonts, pictures = {}, {}
+fonts, pictures, pictures_dark = {}, {}, {}
 
 
 def font(face, size):
@@ -32,7 +32,7 @@ def ease(x):
 
 
 def text(im, xy, s, size, fill=WHITE, face=SANS, anchor="ls", alpha=1.0):
-    """Text with a soft edge, so that it reads on any picture."""
+    """Text with a thin shadow."""
     if alpha <= 0:
         return
     f = font(face, size)
@@ -40,9 +40,18 @@ def text(im, xy, s, size, fill=WHITE, face=SANS, anchor="ls", alpha=1.0):
     box = [max(box[0] - 8, 0), max(box[1] - 8, 0), min(box[2] + 8, W), min(box[3] + 8, H)]
     part = im.crop(box)
     d, at = ImageDraw.Draw(part), (xy[0] - box[0], xy[1] - box[1])
-    d.text((at[0] + 2, at[1] + 2), s, font=f, fill=DARK, anchor=anchor, stroke_width=2, stroke_fill=DARK)
+    d.text((at[0] + 2, at[1] + 2), s, font=f, fill=DARK, anchor=anchor)
     d.text(at, s, font=f, fill=fill, anchor=anchor)
     im.paste(Image.blend(im.crop(box), part, min(alpha, 1.0)), box[:2])
+
+
+def dusk(im, top, alpha=0.72):
+    """Darkens the upper or the lower part of a picture softly, so that text reads on any sky."""
+    if (top, alpha) not in pictures_dark:
+        line = Image.new("L", (1, 340))
+        line.putdata([round(255 * alpha * ease(1 - y / 339 if top else y / 339)) for y in range(340)])
+        pictures_dark[top, alpha] = line.resize((W, 340))
+    im.paste(DARK, (0, 0 if top else H - 340), pictures_dark[top, alpha])
 
 
 def shade(im, box, alpha):
@@ -87,6 +96,17 @@ def read(folder):
     return json.loads((folder / "times.json").read_text(encoding="utf-8"))
 
 
+def opening(film, folder, seconds):
+    """What this is, over the dragon."""
+    frames = sorted((folder / "dragon-fly").glob("*.png"))
+    for f in range(int(seconds * FPS)):
+        im = picture(frames[len(frames) * 3 // 10 + f // 2])
+        dusk(im, False, 0.85)
+        text(im, (W // 2, H - 122), "Let your AI agent see what it builds", 76, anchor="ms")
+        text(im, (W // 2, H - 58), "Clot draws Minecraft builds after every edit", 40, GOLD, LIGHT, "ms")
+        film.add(im)
+
+
 def castle_live(film, folder, clock):
     """In real time: each picture appears when it was there. The edits were written before, which the film says."""
     title = "75 edits, 75 pictures, in real time"
@@ -113,6 +133,7 @@ def blank(folder):
 
 
 def head(im, title, line, right="", colour=WHITE):
+    dusk(im, True)
     text(im, (70, 112), title, 58)
     text(im, (72, 164), line, 34, SOFT, LIGHT)
     if right:
@@ -153,6 +174,7 @@ def scene(film, folder, name, title, grow, fly):
 
 
 def label(im, title, line, right, alpha):
+    dusk(im, False)
     text(im, (70, H - 116), title, 64, alpha=alpha)
     text(im, (72, H - 62), line, 38, GOLD, LIGHT, alpha=alpha)
     text(im, (W - 70, H - 62), right, 34, SOFT, LIGHT, "rs", alpha)
@@ -205,7 +227,9 @@ def main():
     a.add_argument("--only", help="names of scenes with commas, to look at a part")
     o = a.parse_args()
     film = Film(o.out)
-    names = o.only.split(",") if o.only else ["castle"] + [n for n, _ in SCENES] + ["race", "card"]
+    names = o.only.split(",") if o.only else ["opening", "castle"] + [n for n, _ in SCENES] + ["race", "card"]
+    if "opening" in names:
+        opening(film, o.folder, 2.4)
     if "castle" in names:
         clock = json.loads(o.clock.read_text(encoding="utf-8")) if o.clock else read(o.folder / "castle")
         castle_live(film, o.folder / "castle", dict(clock, where=o.where))
