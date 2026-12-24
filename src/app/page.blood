@@ -1,5 +1,1830 @@
 /// The page of the live view, made from web/live.html by `tools/dev.py page`. Change it there.
 namespace clot.page
 
-pub const PAGE: str = r#"<!doctype html><title>clot</title>
-"#
+pub const PAGE: str = r##"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Clot live</title>
+<link rel="icon" href="data:,">
+<style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; }
+    html, body { height: 100%; overflow: hidden; }
+    body {
+        background: #9cc9f0; color: #eceef1; user-select: none; -webkit-user-select: none;
+        font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #over { touch-action: none; cursor: default; outline: none; }
+    #over:focus-visible { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .7); }
+    .glass {
+        background: rgba(20, 23, 28, .68); border: 1px solid rgba(255, 255, 255, .09); border-radius: 8px;
+        backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    }
+    button {
+        font: inherit; color: inherit; background: transparent; border: 0; border-radius: 6px; cursor: pointer;
+        min-height: 28px; padding: 3px 9px; white-space: nowrap;
+    }
+    button:hover { background: rgba(255, 255, 255, .11); }
+    button[aria-pressed="true"] { background: rgba(255, 255, 255, .2); }
+    button:focus-visible, input:focus-visible, #track:focus-visible { outline: 2px solid #ffd36b; outline-offset: 1px; }
+    #top {
+        position: fixed; top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 6px;
+        justify-content: space-between; align-items: flex-start; pointer-events: none;
+    }
+    #top > * { pointer-events: auto; }
+    #title { padding: 5px 10px; max-width: 100%; min-width: 0; }
+    #title div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #name { font-weight: 600; margin-right: 8px; }
+    #name:has(+ #info:empty) { margin-right: 0; }
+    #info, #status { color: #b9bec7; font-size: 12px; }
+    #status::before {
+        content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: #e0a458;
+        margin-right: 6px; vertical-align: 1px;
+    }
+    #tools { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; justify-content: flex-end; }
+    #tools > * { display: flex; padding: 2px; gap: 2px; }
+    #layer {
+        position: fixed; right: 8px; top: 50%; transform: translateY(-50%); width: 40px; padding: 7px 0 4px;
+        display: flex; flex-direction: column; align-items: center; gap: 5px;
+    }
+    #layerY { font-size: 12px; font-variant-numeric: tabular-nums; }
+    #cut { writing-mode: vertical-lr; direction: rtl; width: 24px; height: min(34vh, 260px); accent-color: #d9dde3; }
+    #layerAll { font-size: 11px; min-height: 22px; padding: 0 6px; }
+    #layerAll:disabled { opacity: .4; cursor: default; background: none; }
+    #note {
+        position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 7px 14px;
+        pointer-events: none; white-space: nowrap;
+    }
+    #bottom {
+        position: fixed; left: 8px; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 6px;
+        pointer-events: none;
+    }
+    #lines { display: flex; align-items: flex-end; gap: 6px; }
+    #bottom .glass { pointer-events: auto; }
+    #toast {
+        text-align: left; min-width: 0; max-width: min(520px, 100%); padding: 5px 10px; white-space: nowrap;
+        overflow: hidden; text-overflow: ellipsis; transition: opacity .4s;
+    }
+    #toast .more { display: none; color: #b9bec7; }
+    #toast:hover, #toast:focus-visible { white-space: normal; overflow-wrap: anywhere; }
+    #toast:hover .more, #toast:focus-visible .more { display: block; }
+    #toast:hover { background: rgba(20, 23, 28, .85); }
+    #coords {
+        margin-left: auto; padding: 5px 10px; font-variant-numeric: tabular-nums; white-space: pre;
+        pointer-events: none !important;
+    }
+    #line { display: flex; align-items: center; gap: 2px; padding: 2px; }
+    #line button { min-width: 28px; }
+    #prev, #next { font-size: 19px; line-height: 1; }
+    #line button:disabled { opacity: .35; cursor: default; background: none; }
+    #track { flex: 1; min-width: 0; height: 28px; display: flex; align-items: center;
+        cursor: pointer; touch-action: none; }
+    #track i { flex: 1 1 0; min-width: 0; height: 100%; position: relative; }
+    #track i::after {
+        content: ""; position: absolute; left: calc(50% - 1px); top: 9px; width: 2px; height: 10px; border-radius: 1px;
+        background: rgba(255, 255, 255, .38);
+    }
+    #track i.on::after { top: 5px; height: 18px; width: 3px; left: calc(50% - 1.5px); background: #ffd36b; }
+    #live { background: rgba(255, 255, 255, .16); font-weight: 600; }
+    #live.news { background: #ffd36b; color: #1b1d21; }
+    #bubble {
+        position: fixed; left: 0; top: 0; padding: 3px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px;
+        width: max-content; max-width: min(320px, calc(100% - 16px));
+    }
+    #selText { padding: 0 8px; font-variant-numeric: tabular-nums; user-select: text; -webkit-user-select: text; }
+    #said { flex-basis: 100%; padding: 2px 8px 4px; color: #b9bec7; font-size: 12px; }
+    #said:empty { display: none; }
+    #show { background: rgba(255, 255, 255, .14); }
+    @media (max-width: 520px) {
+        #info { display: block; }
+        #name { display: inline-block; max-width: 100%; }
+        #cut { height: min(28vh, 200px); }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="over" tabindex="0"
+    aria-label="The build in 3D. Drag to orbit, shift-drag to pan, wheel to zoom, F to frame."></canvas>
+<header id="top">
+    <div id="title" class="glass" hidden><div><span id="name"></span><span id="info"></span></div>
+        <div id="status" role="status" hidden>Agent not connected</div></div>
+    <div id="tools">
+        <div id="times" class="glass" role="group" aria-label="Time of day">
+            <button data-time="day" aria-pressed="true">Day</button>
+            <button data-time="dusk" aria-pressed="false">Dusk</button>
+            <button data-time="night" aria-pressed="false">Night</button>
+        </div>
+        <div class="glass">
+            <button id="point" aria-pressed="false" title="Drag to select a box of blocks">Point</button>
+            <button id="frame" title="Frame everything (F)">Frame</button>
+            <button id="follow" title="Let the view follow the build again" hidden>Follow</button>
+        </div>
+    </div>
+</header>
+<div id="layer" class="glass" hidden>
+    <output id="layerY" title="Highest layer shown"></output>
+    <input id="cut" type="range" step="1" aria-label="Highest layer shown">
+    <button id="layerAll" title="Show all layers">All</button>
+</div>
+<div id="note" class="glass" role="status">Connecting</div>
+<footer id="bottom">
+    <div id="lines">
+        <button id="toast" class="glass" hidden></button>
+        <output id="coords" class="glass" hidden></output>
+    </div>
+    <div id="line" class="glass" hidden>
+        <button id="prev" title="Older ( [ )" aria-label="Older">&#8249;</button>
+        <div id="track" role="slider" tabindex="0" aria-label="Changes"></div>
+        <button id="next" title="Newer ( ] )" aria-label="Newer">&#8250;</button>
+        <button id="live" hidden>Live</button>
+    </div>
+</footer>
+<div id="bubble" class="glass" hidden>
+    <span id="selText"></span><button id="show">Show agent</button><button id="clear">Clear</button>
+    <span id="said" role="status"></span>
+</div>
+<script type="module">
+const $ = id => document.getElementById(id);
+const glCanvas = $("gl"), over = $("over"), pen = over.getContext("2d");
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+const BLOCK = 64;               // quads that are given room together
+const HISTORY_BYTES = 256e6;    // of parts that are no longer shown
+const HISTORY_LENGTH = 500;
+const SUN = 2048;
+const FOV = 40 * Math.PI / 180;
+const CLASSES = [16, 32, 64, 128, 256, 512];    // sizes of the texture arrays
+
+/// For tests and for whoever wants to know how fast it is.
+const stats = { load: null, apply: null, frames: 0, draws: 0, shadows: 0, sorts: 0, uploads: 0, bytes: 0 };
+
+// ---------------------------------------------------------------- vectors and matrices
+
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = a => mul(a, 1 / (Math.hypot(...a) || 1));
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+/// Column-major, as WebGL takes them.
+function times(a, b) {
+    const out = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+        for (let r = 0; r < 4; r++) {
+            out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1]
+                + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+        }
+    }
+    return out;
+}
+
+const corners = (lo, hi) =>
+    Array.from({ length: 8 }, (_, i) => [i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]]);
+
+// ---------------------------------------------------------------- the answer of the server
+
+function parse(buffer) {
+    const view = new DataView(buffer);
+    if (view.getUint32(0, true) !== 0x544f4c43) throw new Error("not a scene");
+    const length = view.getUint32(4, true);
+    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 8, length)));
+    let at = 8 + length;
+    const textures = head.textures.sizes.map(([w, h]) => {
+        const data = new Uint8Array(buffer.slice(at, at += w * h * 4));
+        return { w, h, data };
+    });
+    const parts = head.parts.map(info => {
+        const n = info[1] + info[2];
+        // A copy, so that the answer as a whole can be let go.
+        const bytes = new Uint8Array(buffer.slice(at, at += n * 64));
+        return [info[0], n ? makePart(info, bytes) : undefined];
+    });
+    return { head, textures, parts };
+}
+
+/// A part never changes: a newer one takes its place, so older states of the build can simply keep it.
+function makePart([, solid, panes, cx, cy, cz, bx, by, bz], bytes) {
+    const n = solid + panes, v = new Uint16Array(bytes.buffer);
+    const origin = [cx, cy, cz], scale = [2 ** -bx, 2 ** -by, 2 ** -bz];
+    let x0 = 65535, y0 = 65535, z0 = 65535, x1 = 0, y1 = 0, z1 = 0;
+    for (let q = 0; q < n * 32; q += 32) {
+        for (let i = q; i < q + 16; i += 4) {
+            const x = v[i], y = v[i + 1], z = v[i + 2];
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+            if (z < z0) z0 = z;
+            if (z > z1) z1 = z;
+        }
+    }
+    const centres = new Float32Array(panes * 3);
+    let water = false;
+    for (let p = 0; p < panes; p++) {
+        const q = (solid + p) * 32;
+        if (v[q + 7] === 2) water = true;
+        for (let k = 0; k < 3; k++) centres[p * 3 + k] = origin[k] + (v[q + k] + v[q + 8 + k]) * 0.5 * scale[k];
+    }
+    const lo = [cx + x0 * scale[0], cy + y0 * scale[1], cz + z0 * scale[2]];
+    const hi = [cx + x1 * scale[0], cy + y1 * scale[1], cz + z1 * scale[2]];
+    return { solid, panes, n, origin, scale, bytes, centres, water, lo, hi, size: bytes.length + centres.byteLength };
+}
+
+// ---------------------------------------------------------------- the states of the build
+
+let textures = [];          // as they came: { w, h, data, made }
+let history = [];           // one state for each change seen, the oldest first
+let past = null;            // the state that the player looks at instead of the newest
+let news = 0;               // changes that arrived while looking at an older one
+const newest = () => history[history.length - 1];
+const shown = () => past ?? newest();
+
+function sameTexture(a, b) {
+    return a.w === b.w && a.h === b.h && a.data.every((v, i) => v === b.data[i]);
+}
+
+/// Takes the textures of an answer. Older states are lost if a number now means another texture.
+function takeTextures(from, list) {
+    const next = textures.slice(0, from).concat(list);
+    const broken = textures.some((t, i) => !next[i] || next[i] !== t && !sameTexture(t, next[i]));
+    if (broken) {
+        history = history.slice(-1);
+        past = null;
+        news = 0;
+        view.forget();
+    } else {
+        textures.forEach((t, i) => next[i] = t);
+    }
+    const changed = broken || next.length !== textures.length;
+    textures = next;
+    if (changed) view.textures();
+}
+
+function apply({ head, textures: added, parts: changed }) {
+    const before = newest();
+    takeTextures(head.textures.from, added);
+    let parts = head.all || !before ? [] : before.parts.slice(0, head.count);
+    parts.length = head.count;
+    for (const [i, part] of changed) parts[i] = part;
+    if (head.empty) parts = [];
+    const state = {
+        run: head.run, number: head.number, change: head.change, hour: head.hour, water: head.water, name: head.name,
+        base: head.base, size: head.size, blocks: head.blocks, empty: head.empty, low: head.low, high: head.high,
+        cut: head.cut, edits: head.edits, touched: head.touched, parts,
+    };
+    const again = before && before.run === state.run && before.change === state.change;
+    if (again) {
+        // The same build in another light or cut: it stays one tick.
+        state.edits = before.edits;
+        state.touched = before.touched;
+        history[history.length - 1] = state;
+    } else {
+        history.push(state);
+        if (past && before) news++;
+    }
+    forget();
+    // What was picked in one build means nothing in another.
+    if (before && before.name !== state.name && selection) clearSelection(false);
+    if (!before || before.run !== state.run) {
+        // Only this server knows whether its agent was told.
+        if (head.point?.low) select(head.point.low, head.point.high, true);
+        else if (selection) select(selection.low, selection.high, false);
+    }
+    if (past) {
+        updateLine();
+        return;
+    }
+    present(state, !before || before.name !== state.name);
+    if (before && !again) {
+        glow(state);
+        say(state);
+    }
+}
+
+/// Drops the oldest states until what only they hold fits.
+function forget() {
+    const seen = new Set(newest().parts);
+    let bytes = 0, first = history.length - 1;
+    while (first > 0 && history.length - first < HISTORY_LENGTH) {
+        for (const part of history[first - 1].parts) {
+            if (part && !seen.has(part)) {
+                seen.add(part);
+                bytes += part.size;
+            }
+        }
+        if (bytes > HISTORY_BYTES) break;
+        first--;
+    }
+    if (past) first = Math.min(first, history.indexOf(past));
+    if (first > 0) history.splice(0, first);
+}
+
+/// Puts a state before the player: the newest one or an older one.
+function present(state, first) {
+    view.show(state);
+    document.body.style.background = `rgb(${state.hour.sky})`;
+    $("title").hidden = false;
+    $("name").textContent = state.name;
+    const size = `${state.size.join(" × ")} · ${state.blocks.toLocaleString("en")} blocks`;
+    $("info").textContent = state.empty ? "" : size;
+    document.title = `${state.name} · Clot live`;
+    updateLayer(state);
+    updateLine();
+    updateNote();
+    camera.built(state, first);
+    hover.stale = true;
+    requestOverlay();
+}
+
+// ---------------------------------------------------------------- shaders
+
+const HEAD = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp usampler2D;
+precision highp sampler2DArray;
+`;
+
+/// One vertex of the quad `gl_VertexID / 4`, which it reads out of a texture: 64 bytes are four texels of it.
+const VERTEX = `
+uniform usampler2D uQuads;
+uniform sampler2D uBlocks;      // for each 64 quads: where their part begins and the size of one step
+uniform usampler2D uLookup;     // for each texture: array, layer, whether it is a cut-out
+uniform mat4 uClip, uView, uSun;
+uniform float uGrain;
+uniform bool uLit;
+out vec2 vUv;
+out vec3 vLight;
+out vec3 vSun;
+out vec3 vView;
+flat out float vShine;
+flat out float vShade;
+flat out uvec3 vTexture;
+flat out uint vKind;
+
+void main() {
+    int q = gl_VertexID >> 2;
+    ivec2 at = ivec2((q & 1023) * 4, q >> 10);
+    uvec4 a = texelFetch(uQuads, at, 0), b = texelFetch(uQuads, at + ivec2(1, 0), 0);
+    uvec4 uvs = texelFetch(uQuads, at + ivec2(2, 0), 0), lights = texelFetch(uQuads, at + ivec2(3, 0), 0);
+    ivec2 block = ivec2(((q >> 6) & 511) * 2, q >> 15);
+    vec3 origin = texelFetch(uBlocks, block, 0).xyz, scale = texelFetch(uBlocks, block + ivec2(1, 0), 0).xyz;
+
+    // The seam goes between the two opposite corners that are brighter in green: it runs from corner from to the one
+    // across. With equal ones, and without light, it is that of corners 1 and 3, as the processor's renderer has it.
+    uvec4 green = (lights >> 8u) & 255u;
+    int from = uLit && green.x + green.z > green.y + green.w ? 0 : 1;
+    int i = ((gl_VertexID & 3) + from) & 3;
+    uvec2 w[4] = uvec2[4](a.xy, a.zw, b.xy, b.zw);
+    vec3 corner[4];
+    for (int k = 0; k < 4; k++) corner[k] = origin + vec3(w[k].x & 65535u, w[k].x >> 16u, w[k].y & 65535u) * scale;
+    vec3 place = corner[i];
+
+    uint uv = uvs[i];
+    vUv = vec2(uv & 65535u, uv >> 16u) / 65535.0;
+    uint light = lights[i];
+    vLight = vec3(light & 255u, (light >> 8u) & 255u, (light >> 16u) & 255u) / 255.0;
+    int texture_ = int(w[0].y >> 16u);
+    vKind = w[1].y >> 16u;
+    vShine = float(w[2].y >> 16u) / 65535.0;
+    vShade = float(w[3].y >> 16u) / 256.0;
+    vTexture = texelFetch(uLookup, ivec2(texture_ & 255, texture_ >> 8), 0).xyz;
+
+#if PASS == 1
+    gl_Position = vec4((uSun * vec4(place, 1.0)).xyz * 2.0 - 1.0, 1.0);
+#else
+    gl_Position = uClip * vec4(place, 1.0);
+#endif
+#if PASS == 2
+    // Only the far sides of water.
+    if (vKind != 2u) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+#endif
+#if PASS == 0
+    vView = (uView * vec4(place, 1.0)).xyz;
+    vSun = vec3(0.0);
+    if (uLit && vShine > 0.0) {
+        vec3 out_ = cross(corner[1] - corner[0], corner[2] - corner[0]);
+        float n = length(out_);
+        // Off its face by 2.5 texels of the sun's picture, so that no face lies in its own shadow.
+        vSun = (uSun * vec4(place + (n > 0.0 ? out_ / n : out_) * uGrain * 2.5, 1.0)).xyz;
+    }
+#endif
+}
+`;
+
+const TEXEL = `
+in vec2 vUv;
+flat in uvec3 vTexture;
+uniform sampler2DArray uT0, uT1, uT2, uT3, uT4, uT5;
+vec4 texel() {
+    vec3 c = vec3(vUv, float(vTexture.y));
+    vec2 x = dFdx(vUv), y = dFdy(vUv);
+    switch (vTexture.x) {
+        case 0u: return textureGrad(uT0, c, x, y);
+        case 1u: return textureGrad(uT1, c, x, y);
+        case 2u: return textureGrad(uT2, c, x, y);
+        case 3u: return textureGrad(uT3, c, x, y);
+        case 4u: return textureGrad(uT4, c, x, y);
+        default: return textureGrad(uT5, c, x, y);
+    }
+}
+const float HOLE = 25.5 / 255.0;    // below 26 of 255
+`;
+
+const SHADED = `
+in vec3 vLight;
+in vec3 vSun;
+flat in float vShine;
+flat in float vShade;
+uniform bool uLit;
+uniform vec3 uBeam;
+uniform highp sampler2DShadow uShadow;
+uniform float uSlack;
+
+/// The mean over two texels each way of the sun's picture: four bilinear comparisons are the same as 3 x 3 taps.
+float reached() {
+    vec2 p = vSun.xy * ${SUN}.0;
+    if (p.x < 1.0 || p.y < 1.0 || p.x >= ${SUN - 1}.0 || p.y >= ${SUN - 1}.0) return 1.0;
+    float z = vSun.z - uSlack, texel_ = 1.0 / ${SUN}.0;
+    vec2 m = vSun.xy;
+    float h = 0.5 * texel_;
+    return 0.25 * (texture(uShadow, vec3(m + vec2(-h, -h), z)) + texture(uShadow, vec3(m + vec2(h, -h), z))
+        + texture(uShadow, vec3(m + vec2(-h, h), z)) + texture(uShadow, vec3(m + vec2(h, h), z)));
+}
+
+vec3 shaded(vec3 colour) {
+    if (!uLit) return colour * vShade;
+    float part = vShine > 0.0 ? vShine * reached() : 0.0;
+    return min(colour * (vLight + uBeam * part), 1.0);
+}
+`;
+
+const SOLID = `${TEXEL}${SHADED}
+out vec4 colour;
+void main() {
+    vec4 t = texel();
+    if (t.a < HOLE) discard;
+    colour = vec4(shaded(t.rgb), 1.0);
+}
+`;
+
+const DEPTH = `${TEXEL}
+void main() { if (texel().a < HOLE) discard; }
+`;
+
+/// Glass mixes by its alpha. Water mixes too, the more the longer the way through it.
+const PANE = `${TEXEL}${SHADED}
+in vec3 vView;
+flat in uint vKind;
+uniform highp sampler2D uFar, uBack;
+uniform vec2 uRange;            // near and far
+uniform vec3 uWater;            // murk, gloom, dim
+out vec4 colour;
+float ahead(float d) {
+    return 2.0 * uRange.x * uRange.y / (uRange.y + uRange.x - (d * 2.0 - 1.0) * (uRange.y - uRange.x));
+}
+void main() {
+    vec4 t = texel();
+    if (t.a < HOLE) discard;
+    float alpha = vTexture.z == 1u || vKind == 0u ? 1.0 : t.a;
+    vec3 c = shaded(t.rgb);
+    if (vKind == 2u) {
+        ivec2 at = ivec2(gl_FragCoord.xy);
+        float here = -vView.z;
+        float solid = texelFetch(uFar, at, 0).r, back = texelFetch(uBack, at, 0).r;
+        float behind = solid < 1.0 ? ahead(solid) : 1e5;
+        if (back < 1.0 && ahead(back) > here + 0.01) behind = min(behind, ahead(back));
+        float way = floor(clamp((behind - here) * length(vView) / here * 16.0, 0.0, 1023.0)) / 16.0;
+        c *= uWater.z + (1.0 - uWater.z) * exp(-uWater.y * way);
+        alpha = 1.0 - (1.0 - alpha) * exp(-uWater.x * way);
+    }
+    colour = vec4(c, alpha);
+}
+`;
+
+const COVER = `${HEAD}
+out float vUp;
+void main() {
+    vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+    vUp = p.y * 0.5 + 0.5;
+    gl_Position = vec4(p, 0.0, 1.0);
+}
+`;
+
+const SKY = `${HEAD}
+in float vUp;
+uniform vec3 uSky;
+out vec4 colour;
+void main() {
+    vec3 low = mix(uSky, vec3(1.0), 0.14), high = uSky * 0.84;
+    float noise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    colour = vec4(mix(low, high, smoothstep(0.05, 1.0, vUp)) + noise / 255.0, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------- textures
+
+/// Resamples to the size of its class and makes the smaller levels. Holes have no colour of their own that could bleed,
+/// and a cut-out keeps its share of holes in every level, so leaves neither vanish nor fill up far away.
+function mips(t, biggest) {
+    let size = CLASSES.find(s => s >= Math.max(t.w, t.h)) ?? CLASSES[CLASSES.length - 1];
+    size = Math.min(size, biggest);
+    const n = size * size;
+    let rgb = new Float32Array(n * 3), alpha = new Float32Array(n);
+    let holes = false, between = false, open = 0;
+    const mean = [0, 0, 0];
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            const i = y * size + x, from = (Math.floor(y * t.h / size) * t.w + Math.floor(x * t.w / size)) * 4;
+            const a = t.data[from + 3];
+            for (let k = 0; k < 3; k++) rgb[i * 3 + k] = t.data[from + k];
+            alpha[i] = a;
+            if (a < 26) holes = true;
+            else {
+                if (a < 250) between = true;
+                open++;
+                for (let k = 0; k < 3; k++) mean[k] += t.data[from + k];
+            }
+        }
+    }
+    for (let k = 0; k < 3; k++) mean[k] /= open || 1;
+    const cutout = holes && !between, share = open / n;
+    if (cutout) alpha = alpha.map(a => a < 26 ? 0 : 255);
+    for (let i = 0; i < n; i++) {
+        if (alpha[i] < 26) for (let k = 0; k < 3; k++) rgb[i * 3 + k] = mean[k];
+    }
+    const levels = [];
+    for (let s = size; ; s >>= 1) {
+        const out = new Uint8Array(s * s * 4);
+        for (let i = 0; i < s * s; i++) {
+            for (let k = 0; k < 3; k++) out[i * 4 + k] = Math.round(rgb[i * 3 + k]);
+            out[i * 4 + 3] = Math.round(alpha[i]);
+        }
+        if (cutout) {
+            // As many texels stay as the share of the large one asks for, the densest first. A kept one is 52,
+            // so that the limit of 26 lies half way between it and a hole when the card mixes them.
+            const rank = i => alpha[i] + (i * 2654435761 % 1024) / 1e4;
+            const order = Array.from({ length: s * s }, (_, i) => i).sort((a, b) => rank(b) - rank(a));
+            const keep = Math.round(share * s * s);
+            order.forEach((i, place) => out[i * 4 + 3] = place < keep ? 52 : 0);
+        }
+        levels.push(out);
+        if (s === 1) break;
+        const half = s >> 1, less = new Float32Array(half * half * 3), thinner = new Float32Array(half * half);
+        for (let y = 0; y < half; y++) {
+            for (let x = 0; x < half; x++) {
+                const i = y * half + x;
+                let weight = 0, sum = 0;
+                const c = [0, 0, 0];
+                const first = 2 * y * s + 2 * x;
+                for (const j of [first, first + 1, first + s, first + s + 1]) {
+                    const a = alpha[j], w = a < 26 && !cutout ? 0 : a;
+                    sum += a;
+                    weight += w;
+                    for (let k = 0; k < 3; k++) c[k] += rgb[j * 3 + k] * w;
+                }
+                thinner[i] = sum / 4;
+                for (let k = 0; k < 3; k++) less[i * 3 + k] = weight ? c[k] / weight : mean[k];
+            }
+        }
+        rgb = less;
+        alpha = thinner;
+    }
+    return { size, cutout, levels };
+}
+
+// ---------------------------------------------------------------- the card
+
+/// Everything on the graphics card. It holds the parts of the state that is shown, and can be made anew at any time.
+const view = (() => {
+    const gl = glCanvas.getContext("webgl2", { antialias: false, powerPreference: "high-performance" });
+    let ok = false, programs, many, quadTex, blockTex, index,
+        paneIndex, solidVao, paneVao, lookupTex, arrays, frameBuffers;
+    let capacity = 0, free = [], slots = [], state = null;
+    let shadowTex, shadowBuffer, sunMatrix = new Float32Array(16), grain = 0, slack = 0;
+    let sunStale = true, panesStale = true, sortedFrom = null, paneCount = 0,
+        maxLayers = 256, maxSize = 2048, samples = 4;
+
+    /// Starts to compile and link. Nothing waits here, so that the browser can work on all programs at once.
+    function begin(vertex, fragment) {
+        const p = gl.createProgram();
+        const shaders = [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]].map(([type, source]) => {
+            const s = gl.createShader(type);
+            gl.shaderSource(s, source);
+            gl.compileShader(s);
+            gl.attachShader(p, s);
+            return s;
+        });
+        gl.linkProgram(p);
+        return { p, shaders };
+    }
+
+    function program({ p, shaders }) {
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+            if (gl.isContextLost()) return { p, at: {} };
+            throw new Error(gl.getProgramInfoLog(p) || shaders.map(s => gl.getShaderInfoLog(s)).join("\n"));
+        }
+        const at = {};
+        const count = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+        for (let i = 0; i < count; i++) {
+            const name = gl.getActiveUniform(p, i).name;
+            at[name] = gl.getUniformLocation(p, name);
+        }
+        // Each sampler has its unit for good.
+        gl.useProgram(p);
+        ["uQuads", "uBlocks", "uLookup", "uT0", "uT1", "uT2", "uT3", "uT4", "uT5", "uShadow", "uFar", "uBack"]
+            .forEach((name, unit) => at[name] && gl.uniform1i(at[name], unit));
+        return { p, at };
+    }
+
+    function texture(unit, target, filter = gl.NEAREST) {
+        const t = gl.createTexture();
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(target, t);
+        gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, filter);
+        gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        return t;
+    }
+
+    function depthTexture(unit, w, h) {
+        const t = texture(unit, gl.TEXTURE_2D);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, w, h);
+        const buffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0);
+        return { t, buffer };
+    }
+
+    function init() {
+        const vertex = pass => `${HEAD}#define PASS ${pass}\n${VERTEX}`;
+        const begun = {
+            solid: begin(vertex(0), HEAD + SOLID),
+            pane: begin(vertex(0), HEAD + PANE),
+            sun: begin(vertex(1), HEAD + DEPTH),
+            back: begin(vertex(2), HEAD + DEPTH),
+            sky: begin(COVER, SKY),
+        };
+        programs = Object.fromEntries(Object.entries(begun).map(([name, b]) => [name, program(b)]));
+        many = gl.getExtension("WEBGL_multi_draw");
+        maxLayers = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS);
+        maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+        samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
+        solidVao = gl.createVertexArray();
+        paneVao = gl.createVertexArray();
+        gl.bindVertexArray(solidVao);
+        index = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index);
+        gl.bindVertexArray(paneVao);
+        paneIndex = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, paneIndex);
+        gl.bindVertexArray(null);
+        shadowTex = depthTexture(9, SUN, SUN);
+        gl.activeTexture(gl.TEXTURE9);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+        shadowBuffer = shadowTex.buffer;
+        frameBuffers = null;
+        arrays = CLASSES.map(() => null);
+        lookupTex = null;
+        quadTex = blockTex = null;
+        capacity = 0;
+        slots = [];
+        ok = true;
+        uploadTextures();
+    }
+
+    /// One array for each size class, made anew when it has more layers than before.
+    function uploadTextures() {
+        const lookup = new Uint16Array(256 * Math.max(1, Math.ceil(textures.length / 256)) * 4);
+        const layers = CLASSES.map(() => []);
+        const biggest = Math.min(CLASSES[CLASSES.length - 1], maxSize);
+        textures.forEach((t, i) => {
+            t.made ??= mips(t, biggest);
+            const c = CLASSES.indexOf(t.made.size);
+            const layer = Math.min(layers[c].length, maxLayers - 1);
+            layers[c][layer] = t.made;
+            lookup.set([c, layer, t.made.cutout ? 1 : 0, 0], i * 4);
+        });
+        layers.forEach((list, c) => {
+            const old = arrays[c];
+            const same = old && old.list.length === list.length && list.every((m, i) => m === old.list[i]);
+            if (same) return;
+            if (old) gl.deleteTexture(old.t);
+            const size = list.length ? CLASSES[c] : 1;
+            const t = texture(3 + c, gl.TEXTURE_2D_ARRAY, list.length ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST);
+            gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(size) + 1, gl.RGBA8, size, size, Math.max(1, list.length));
+            list.forEach((made, layer) => made.levels.forEach((data, level) =>
+                gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, 0, 0, layer, size >> level, size >> level, 1,
+                gl.RGBA, gl.UNSIGNED_BYTE, data)));
+            arrays[c] = { t, list };
+        });
+        if (lookupTex) gl.deleteTexture(lookupTex);
+        lookupTex = texture(2, gl.TEXTURE_2D);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16UI, 256, lookup.length / 1024, 0, gl.RGBA_INTEGER,
+            gl.UNSIGNED_SHORT, lookup);
+    }
+
+    /// Room for so many quads, empty.
+    function reserve(quads) {
+        capacity = Math.ceil(Math.max(quads, 1024) / 1024) * 1024;
+        if (capacity > maxSize * 1024) capacity = maxSize * 1024;
+        if (quadTex) {
+            gl.deleteTexture(quadTex);
+            gl.deleteTexture(blockTex);
+        }
+        quadTex = texture(0, gl.TEXTURE_2D);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, 4096, capacity / 1024);
+        blockTex = texture(1, gl.TEXTURE_2D);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 1024, Math.ceil(capacity / BLOCK / 512));
+        const six = new Uint32Array(capacity * 6);
+        for (let q = 0, i = 0; q < capacity; q++, i += 6) {
+            const v = q * 4;
+            six[i] = six[i + 3] = v;
+            six[i + 1] = v + 1;
+            six[i + 2] = six[i + 4] = v + 2;
+            six[i + 5] = v + 3;
+        }
+        gl.bindVertexArray(solidVao);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, six, gl.STATIC_DRAW);
+        gl.bindVertexArray(null);
+        free = [[0, capacity / BLOCK]];
+        slots = [];
+    }
+
+    function allot(blocks) {
+        for (let i = 0; i < free.length; i++) {
+            const [start, length] = free[i];
+            if (length < blocks) continue;
+            if (length === blocks) free.splice(i, 1);
+            else free[i] = [start + blocks, length - blocks];
+            return start;
+        }
+        return -1;
+    }
+
+    function release(slot) {
+        let at = free.findIndex(f => f[0] > slot.start);
+        if (at < 0) at = free.length;
+        free.splice(at, 0, [slot.start, slot.blocks]);
+        for (let i = Math.max(0, at - 1); i + 1 < free.length && i <= at;) {
+            if (free[i][0] + free[i][1] === free[i + 1][0]) {
+                free[i][1] += free[i + 1][1];
+                free.splice(i + 1, 1);
+                at--;
+            } else i++;
+        }
+    }
+
+    function write(slot) {
+        const part = slot.part, data = new Uint32Array(part.bytes.buffer), first = slot.start * BLOCK;
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, quadTex);
+        for (let i = 0; i < part.n;) {
+            const x = (first + i) & 1023, y = (first + i) >> 10;
+            const rows = x === 0 ? Math.floor((part.n - i) / 1024) : 0;
+            const w = rows ? 1024 : Math.min(1024 - x, part.n - i);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, x * 4, y, w * 4, rows || 1, gl.RGBA_INTEGER,
+                gl.UNSIGNED_INT, data, i * 16);
+            i += w * (rows || 1);
+        }
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, blockTex);
+        const used = Math.ceil(part.n / BLOCK);
+        for (let i = 0; i < used;) {
+            const block = slot.start + i, x = block & 511, n = Math.min(512 - x, used - i);
+            const info = new Float32Array(n * 8);
+            for (let k = 0; k < n; k++) info.set([...part.origin, 0, ...part.scale, 0], k * 8);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, x * 2, block >> 9, n * 2, 1, gl.RGBA, gl.FLOAT, info);
+            i += n;
+        }
+        stats.uploads++;
+        stats.bytes += part.bytes.length;
+    }
+
+    /// Brings the parts of a state to the card: only those that aren't there already.
+    function sync(parts) {
+        const need = () => parts.reduce((sum, p) => sum + (p ? Math.ceil(p.n / BLOCK) : 0), 0) * BLOCK;
+        if (!capacity) reserve(need() * 1.25);
+        const stale = [];
+        for (let i = 0; i < Math.max(parts.length, slots.length); i++) {
+            const part = parts[i], slot = slots[i];
+            if (slot?.part === part) continue;
+            panesStale = sunStale = true;
+            if (slot && part && part.n <= slot.blocks * BLOCK) {
+                slot.part = part;
+                write(slot);
+                continue;
+            }
+            if (slot) release(slot);
+            slots[i] = undefined;
+            if (part) stale.push(i);
+        }
+        for (const i of stale) {
+            const part = parts[i];
+            // Somewhat more than it needs, so that a part that grows can stay.
+            let blocks = Math.ceil(part.n * 1.2 / BLOCK), start = allot(blocks);
+            if (start < 0) start = allot(blocks = Math.ceil(part.n / BLOCK));
+            if (start < 0) {
+                if (capacity >= maxSize * 1024) continue;
+                reserve(Math.max(need() * 1.5, capacity * 1.5));
+                return sync(parts);
+            }
+            slots[i] = { part, start, blocks };
+            write(slots[i]);
+        }
+        slots.length = parts.length;
+    }
+
+    /// The sun looks at the box around what is drawn, along its rays.
+    function aim() {
+        const s = unit(state.hour.sun);
+        const x = unit(cross(Math.abs(s[1]) > 0.99 ? [0, 0, -1] : [0, 1, 0], s)), y = cross(s, x);
+        const box = corners(state.low.map(v => v - 2), state.high.map(v => v + 2));
+        const span = axis => {
+            const all = box.map(p => dot(p, axis));
+            return [Math.min(...all), Math.max(...all)];
+        };
+        const [x0, x1] = span(x), [y0, y1] = span(y), [z0, z1] = span(s);
+        const size = Math.max(x1 - x0, y1 - y0, 1), deep = Math.max(z1 - z0, 1);
+        const sx = (size - (x1 - x0)) / 2 - x0, sy = (size - (y1 - y0)) / 2 - y0;
+        sunMatrix = new Float32Array([
+            x[0] / size, y[0] / size, -s[0] / deep, 0,
+            x[1] / size, y[1] / size, -s[1] / deep, 0,
+            x[2] / size, y[2] / size, -s[2] / deep, 0,
+            sx / size, sy / size, z1 / deep, 1,
+        ]);
+        grain = size / SUN;
+        slack = 0.03 / deep;
+    }
+
+    /// Panes from far to near, by counting into 65536 distances.
+    function sort(eye) {
+        let count = 0;
+        for (const slot of slots) if (slot) count += slot.part.panes;
+        const which = new Uint32Array(count), far = new Float32Array(count);
+        let n = 0, lo = Infinity, hi = 0;
+        for (const slot of slots) {
+            if (!slot?.part.panes) continue;
+            const { centres, panes, solid } = slot.part, first = slot.start * BLOCK + solid;
+            for (let p = 0; p < panes; p++, n++) {
+                const d = Math.hypot(centres[p * 3] - eye[0], centres[p * 3 + 1] - eye[1], centres[p * 3 + 2] - eye[2]);
+                which[n] = first + p;
+                far[n] = d;
+                if (d < lo) lo = d;
+                if (d > hi) hi = d;
+            }
+        }
+        const steps = 65535 / Math.max(hi - lo, 1e-6), key = new Uint16Array(count), begin = new Uint32Array(65536);
+        for (let i = 0; i < count; i++) {
+            key[i] = (hi - far[i]) * steps;
+            begin[key[i]]++;
+        }
+        for (let k = 0, sum = 0; k < 65536; k++) [begin[k], sum] = [sum, sum + begin[k]];
+        const six = new Uint32Array(count * 6);
+        for (let i = 0; i < count; i++) {
+            const at = begin[key[i]]++ * 6, v = which[i] * 4;
+            six[at] = six[at + 3] = v;
+            six[at + 1] = v + 1;
+            six[at + 2] = six[at + 4] = v + 2;
+            six[at + 5] = v + 3;
+        }
+        gl.bindVertexArray(paneVao);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, six, gl.DYNAMIC_DRAW);
+        gl.bindVertexArray(null);
+        paneCount = count;
+        sortedFrom = eye;
+        panesStale = false;
+        stats.sorts++;
+    }
+
+    /// The pictures that are drawn into, of the size of the canvas.
+    function targets() {
+        const w = glCanvas.width, h = glCanvas.height;
+        if (frameBuffers?.w === w && frameBuffers.h === h) return;
+        if (frameBuffers) {
+            const { main: old, far, back } = frameBuffers;
+            for (const b of [old, far.buffer, back.buffer]) gl.deleteFramebuffer(b);
+            gl.deleteTexture(frameBuffers.far.t);
+            gl.deleteTexture(frameBuffers.back.t);
+            gl.deleteRenderbuffer(frameBuffers.colour);
+            gl.deleteRenderbuffer(frameBuffers.depth);
+        }
+        const main = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, main);
+        const room = (format, attachment) => {
+            const r = gl.createRenderbuffer();
+            gl.bindRenderbuffer(gl.RENDERBUFFER, r);
+            gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, w, h);
+            gl.framebufferRenderbuffer(gl.FRAMEBUFFER, attachment, gl.RENDERBUFFER, r);
+            return r;
+        };
+        const colour = room(gl.RGBA8, gl.COLOR_ATTACHMENT0), depth = room(gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT);
+        frameBuffers = { w, h, main, colour, depth, far: depthTexture(10, w, h), back: depthTexture(11, w, h) };
+    }
+
+    /// Ranges of the index buffer, in one call where the browser can.
+    function ranges(counts, offsets) {
+        if (!counts.length) return;
+        if (many) {
+            many.multiDrawElementsWEBGL(gl.TRIANGLES, counts, 0, gl.UNSIGNED_INT, offsets, 0, counts.length);
+            stats.draws++;
+            return;
+        }
+        for (let i = 0; i < counts.length; i++) gl.drawElements(gl.TRIANGLES, counts[i], gl.UNSIGNED_INT, offsets[i]);
+        stats.draws += counts.length;
+    }
+
+    /// The solid quads of the parts whose box is inside all planes, or of all.
+    function solids(planes) {
+        const counts = [], offsets = [];
+        for (const slot of slots) {
+            if (!slot?.part.solid) continue;
+            const { lo, hi } = slot.part;
+            // Outside if even the corner that lies furthest along a plane's normal is behind it.
+            const behind = ([a, b, c, d]) =>
+                a * (a > 0 ? hi[0] : lo[0]) + b * (b > 0 ? hi[1] : lo[1]) + c * (c > 0 ? hi[2] : lo[2]) + d < 0;
+            if (planes?.some(behind)) continue;
+            counts.push(slot.part.solid * 6);
+            offsets.push(slot.start * BLOCK * 24);
+        }
+        gl.bindVertexArray(solidVao);
+        ranges(counts, offsets);
+    }
+
+    function use(program, lens) {
+        const { p, at } = program;
+        gl.useProgram(p);
+        gl.uniformMatrix4fv(at.uClip ?? null, false, lens.clip);
+        gl.uniformMatrix4fv(at.uView ?? null, false, lens.view);
+        gl.uniformMatrix4fv(at.uSun ?? null, false, sunMatrix);
+        gl.uniform1i(at.uLit ?? null, state.hour.lit ? 1 : 0);
+        gl.uniform1f(at.uGrain ?? null, grain);
+        gl.uniform1f(at.uSlack ?? null, slack);
+        gl.uniform3fv(at.uBeam ?? null, state.hour.beam);
+        gl.uniform2f(at.uRange ?? null, lens.near, lens.far);
+        const { murk, gloom, dim } = state.water;
+        gl.uniform3f(at.uWater ?? null, murk, gloom, dim);
+    }
+
+    /// Draws a picture. `lens` has the matrices and the eye, both counted from the lowest corner of the build.
+    function draw(lens) {
+        if (!ok || gl.isContextLost() || !state) return;
+        targets();
+        const lit = state.hour.lit && state.hour.beam.some(v => v > 0);
+        gl.enable(gl.DEPTH_TEST);
+        gl.enable(gl.CULL_FACE);
+        gl.cullFace(gl.BACK);
+        gl.disable(gl.BLEND);
+        gl.depthMask(true);
+        gl.depthFunc(gl.LESS);
+        if (sunStale && lit && slots.length) {
+            aim();
+            gl.bindFramebuffer(gl.FRAMEBUFFER, shadowBuffer);
+            gl.viewport(0, 0, SUN, SUN);
+            gl.clear(gl.DEPTH_BUFFER_BIT);
+            use(programs.sun, lens);
+            solids(null);
+            sunStale = false;
+            stats.shadows++;
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, frameBuffers.main);
+        gl.viewport(0, 0, frameBuffers.w, frameBuffers.h);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.disable(gl.DEPTH_TEST);
+        gl.useProgram(programs.sky.p);
+        gl.uniform3fv(programs.sky.at.uSky, state.hour.sky.map(v => v / 255));
+        gl.bindVertexArray(null);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.enable(gl.DEPTH_TEST);
+        use(programs.solid, lens);
+        solids(lens.planes);
+        const moved = panesStale ? Infinity : Math.hypot(...sub(lens.eye, sortedFrom));
+        if (moved > Math.max(0.5, lens.distance * 0.05)) sort(lens.eye);
+        if (paneCount) {
+            const size = [0, 0, frameBuffers.w, frameBuffers.h];
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, frameBuffers.main);
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frameBuffers.far.buffer);
+            gl.blitFramebuffer(...size, ...size, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+            gl.bindVertexArray(paneVao);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, frameBuffers.back.buffer);
+            gl.clear(gl.DEPTH_BUFFER_BIT);
+            if (slots.some(s => s?.part.water)) {
+                gl.cullFace(gl.FRONT);
+                use(programs.back, lens);
+                gl.drawElements(gl.TRIANGLES, paneCount * 6, gl.UNSIGNED_INT, 0);
+                gl.cullFace(gl.BACK);
+            }
+            gl.bindFramebuffer(gl.FRAMEBUFFER, frameBuffers.main);
+            gl.depthFunc(gl.LEQUAL);
+            gl.depthMask(false);
+            gl.enable(gl.BLEND);
+            gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+            use(programs.pane, lens);
+            gl.drawElements(gl.TRIANGLES, paneCount * 6, gl.UNSIGNED_INT, 0);
+            gl.depthMask(true);
+            stats.draws++;
+        }
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, frameBuffers.main);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+        const all = [0, 0, frameBuffers.w, frameBuffers.h];
+        gl.blitFramebuffer(...all, ...all, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    }
+
+    if (gl) {
+        glCanvas.addEventListener("webglcontextlost", event => {
+            event.preventDefault();
+            ok = false;
+        });
+        glCanvas.addEventListener("webglcontextrestored", () => {
+            init();
+            if (state) sync(state.parts);
+            sunStale = panesStale = true;
+            requestRender();
+        });
+        init();
+    }
+
+    return {
+        gl,
+        show(next) {
+            state = next;
+            sunStale = true;
+            if (ok && !gl.isContextLost()) sync(state.parts);
+            requestRender();
+        },
+        /// All parts have to go over again.
+        forget() { capacity = 0; slots = []; },
+        textures() { if (ok && !gl.isContextLost()) uploadTextures(); },
+        draw,
+    };
+})();
+
+// ---------------------------------------------------------------- the camera
+
+const START = { yaw: Math.PI / 4, pitch: 0.55 };     // from the south-east, above
+
+const camera = (() => {
+    const at = { target: [0, 0, 0], yaw: START.yaw, pitch: START.pitch, distance: 30 };
+    let box = null, move = null, follow = true;
+
+    function axes(yaw = at.yaw, pitch = at.pitch) {
+        const back = [Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)];
+        const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+        return { back, right, up: cross(back, right), forward: mul(back, -1) };
+    }
+
+    const eye = () => add(at.target, mul(axes().back, at.distance));
+
+    /// The view that shows all of the box, between the controls.
+    function fitted() {
+        if (!box) return { target: [0, 0, 0], distance: 30 };
+        const { right, up, forward } = axes();
+        const [lo, hi] = box, centre = mul(add(lo, hi), 0.5);
+        const w = innerWidth, h = innerHeight;
+        const tall = Math.tan(FOV / 2);
+        // The part of the window that the controls leave free.
+        const freeW = Math.max(0.55, 1 - 96 / w), freeH = Math.max(0.55, 1 - 130 / h);
+        let distance = 4;
+        for (const p of corners(lo, hi)) {
+            const r = sub(p, centre), z = dot(r, forward);
+            const across = Math.abs(dot(r, right)) / (tall * w / h * freeW);
+            const down = Math.abs(dot(r, up)) / (tall * freeH);
+            distance = Math.max(distance, across - z, down - z);
+        }
+        return { target: centre, distance };
+    }
+
+    function reframe(animate) {
+        follow = true;
+        $("follow").hidden = true;
+        const to = fitted();
+        if (animate && !reduced.matches) {
+            move = { from: { target: at.target, distance: at.distance }, to,
+        start: performance.now() };
+        } else {
+            move = null;
+            Object.assign(at, to);
+        }
+        requestRender();
+    }
+
+    /// The camera is the player's from now on.
+    function take() {
+        move = null;
+        if (!follow) return;
+        follow = false;
+        $("follow").hidden = false;
+    }
+
+    return {
+        at, axes, eye, reframe, take,
+        /// A state is shown: keeps it framed, if the player leaves that to the page.
+        built(state, first) {
+            if (first) {
+                box = null;
+                follow = true;
+                $("follow").hidden = true;
+            }
+            if (state.empty) return;
+            const next = [add(state.low, state.base), add(state.high, state.base)];
+            const changed = !box || String(next) !== String(box);
+            // A cut hides blocks, which is no reason to move.
+            if (state.cut != null && box) return;
+            const none = !box;
+            box = next;
+            if (changed && follow) reframe(!first && !none);
+        },
+        step(now) {
+            if (!move) return false;
+            dirty = true;
+            const t = Math.min(1, (now - move.start) / 600), k = 1 - (1 - t) ** 3;
+            at.target = add(move.from.target, mul(sub(move.to.target, move.from.target), k));
+            at.distance = move.from.distance + (move.to.distance - move.from.distance) * k;
+            if (t === 1) move = null;
+            return move !== null;
+        },
+        orbit(dx, dy) {
+            take();
+            at.yaw -= dx * 0.008;
+            at.pitch = clamp(at.pitch + dy * 0.008, -1.55, 1.55);
+            requestRender();
+        },
+        pan(dx, dy) {
+            take();
+            const { right, up } = axes(), k = 2 * at.distance * Math.tan(FOV / 2) / innerHeight;
+            at.target = add(at.target, add(mul(right, -dx * k), mul(up, dy * k)));
+            requestRender();
+        },
+        /// Comes nearer by a factor, so that `point` stays where it is on the screen.
+        zoom(factor, point) {
+            take();
+            const distance = clamp(at.distance * factor, 1.5, 4000), k = distance / at.distance;
+            at.target = add(point, mul(sub(at.target, point), k));
+            at.distance = distance;
+            requestRender();
+        },
+        fly(ahead, side, rise, seconds) {
+            take();
+            const { right } = axes(), flat = [-Math.sin(at.yaw), 0, -Math.cos(at.yaw)];
+            const k = Math.max(8, at.distance * 0.8) * seconds;
+            at.target = add(at.target, add(add(mul(flat, ahead * k), mul(right, side * k)), [0, rise * k, 0]));
+            requestRender();
+        },
+        /// Matrices and planes for a picture of a state.
+        lens(state) {
+            const from = sub(eye(), state.base), { right, up, back } = axes();
+            const lo = state.low, hi = state.high;
+            const close = Math.hypot(...[0, 1, 2].map(k => Math.max(lo[k] - 2 - from[k], 0, from[k] - hi[k] - 2)));
+            const far = Math.max(...corners(lo, hi).map(p => Math.hypot(...sub(p, from)))) + 20;
+            const near = clamp(close * 0.5, 0.05, far / 20);
+            const viewMatrix = new Float32Array([
+                right[0], up[0], back[0], 0,
+                right[1], up[1], back[1], 0,
+                right[2], up[2], back[2], 0,
+                -dot(right, from), -dot(up, from), -dot(back, from), 1,
+            ]);
+            const f = 1 / Math.tan(FOV / 2);
+            const project = new Float32Array([
+                f * innerHeight / innerWidth, 0, 0, 0,
+                0, f, 0, 0,
+                0, 0, (far + near) / (near - far), -1,
+                0, 0, 2 * far * near / (near - far), 0,
+            ]);
+            const clip = times(project, viewMatrix);
+            const row = i => [clip[i], clip[4 + i], clip[8 + i], clip[12 + i]];
+            const w = row(3);
+            const planes = [0, 1, 2].flatMap(i => [w.map((v, k) => v + row(i)[k]), w.map((v, k) => v - row(i)[k])]);
+            return { view: viewMatrix, clip, planes, near, far, eye: from, distance: at.distance };
+        },
+    };
+})();
+
+// ---------------------------------------------------------------- rays
+
+/// The direction from the eye through a point of the window.
+function ray(x, y) {
+    const { right, up, forward } = camera.axes(), tall = Math.tan(FOV / 2);
+    const a = (x / innerWidth * 2 - 1) * tall * innerWidth / innerHeight, b = (1 - y / innerHeight * 2) * tall;
+    return unit(add(forward, add(mul(right, a), mul(up, b))));
+}
+
+/// The first quad that a ray meets from its front: first the boxes of the parts, then the quads of the nearest ones.
+function cast(x, y) {
+    const state = shown();
+    if (!state) return null;
+    const o = sub(camera.eye(), state.base), d = ray(x, y);
+    const inverse = d.map(v => 1 / (v || 1e-9));
+    const boxes = [];
+    for (const part of state.parts) {
+        if (!part) continue;
+        let enter = 0, leave = Infinity;
+        for (let k = 0; k < 3; k++) {
+            const a = (part.lo[k] - 0.01 - o[k]) * inverse[k], b = (part.hi[k] + 0.01 - o[k]) * inverse[k];
+            enter = Math.max(enter, Math.min(a, b));
+            leave = Math.min(leave, Math.max(a, b));
+        }
+        if (enter <= leave) boxes.push([enter, part]);
+    }
+    boxes.sort((a, b) => a[0] - b[0]);
+    let best = Infinity, normal = null;
+    const p = new Float64Array(12);
+    for (const [enter, part] of boxes) {
+        if (enter > best) break;
+        const v = new Uint16Array(part.bytes.buffer), [ox, oy, oz] = part.origin, [sx, sy, sz] = part.scale;
+        for (let q = 0; q < part.n * 32; q += 32) {
+            for (let i = 0; i < 4; i++) {
+                p[i * 3] = ox + v[q + i * 4] * sx - o[0];
+                p[i * 3 + 1] = oy + v[q + i * 4 + 1] * sy - o[1];
+                p[i * 3 + 2] = oz + v[q + i * 4 + 2] * sz - o[2];
+            }
+            for (let second = 3; second < 9; second += 3) {
+                const ax = p[second] - p[0], ay = p[second + 1] - p[1], az = p[second + 2] - p[2];
+                const bx = p[second + 3] - p[0], by = p[second + 4] - p[1], bz = p[second + 5] - p[2];
+                const hx = d[1] * bz - d[2] * by, hy = d[2] * bx - d[0] * bz, hz = d[0] * by - d[1] * bx;
+                const det = ax * hx + ay * hy + az * hz;
+                if (det < 1e-9) continue;
+                const tx = -p[0], ty = -p[1], tz = -p[2];
+                const u = (tx * hx + ty * hy + tz * hz) / det;
+                if (u < 0 || u > 1) continue;
+                const cx = ty * az - tz * ay, cy = tz * ax - tx * az, cz = tx * ay - ty * ax;
+                const w = (d[0] * cx + d[1] * cy + d[2] * cz) / det;
+                if (w < 0 || u + w > 1) continue;
+                const t = (bx * cx + by * cy + bz * cz) / det;
+                if (t > 0 && t < best) {
+                    best = t;
+                    normal = unit([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]);
+                }
+            }
+        }
+    }
+    if (!normal) return null;
+    const local = add(o, mul(d, best));
+    // The block that the face belongs to lies just behind it.
+    const cell = local.map((v, k) => Math.floor(v - normal[k] * 0.01) + state.base[k]);
+    return { point: add(local, state.base), cell };
+}
+
+/// What the wheel comes nearer to: the block under the pointer, or the plane through the target.
+function under(x, y) {
+    const hit = cast(x, y);
+    if (hit) return hit.point;
+    const eye = camera.eye(), d = ray(x, y), { forward } = camera.axes();
+    return add(eye, mul(d, camera.at.distance / dot(d, forward)));
+}
+
+// ---------------------------------------------------------------- what lies over the picture
+
+const hover = { x: 0, y: 0, inside: false, stale: false, cell: null };
+let selection = null;           // { low, high, sent } with both ends, in the player's coordinates
+let flash = null;               // { low, high, start }
+
+function glow(state) {
+    if (!state.touched) return;
+    const [low, high] = state.touched.map(corner => add(corner, state.base));
+    flash = { low, high, start: performance.now() };
+    requestOverlay();
+}
+
+/// Draws the edges of a box, and its faces if it has a fill. `lo` and `hi` are corners in the player's coordinates.
+function outline(lo, hi, stroke, width, fill) {
+    const eye = camera.eye(), { right, up, forward } = camera.axes();
+    const scale = innerHeight / 2 / Math.tan(FOV / 2), near = 0.05;
+    const seen = corners(lo, hi).map(p => {
+        const r = sub(p, eye);
+        return [dot(r, right), dot(r, up), dot(r, forward)];
+    });
+    const screen = p => [innerWidth / 2 + p[0] / p[2] * scale, innerHeight / 2 - p[1] / p[2] * scale];
+    const between = (a, b) => a.map((v, k) => v + (b[k] - v) * (near - a[2]) / (b[2] - a[2]));
+    if (fill) {
+        pen.fillStyle = fill;
+        for (const [face, axis, sign, plane] of [
+            [[0, 2, 6, 4], 0, -1, lo[0]], [[1, 5, 7, 3], 0, 1, hi[0]], [[0, 4, 5, 1], 1, -1, lo[1]],
+            [[2, 3, 7, 6], 1, 1, hi[1]], [[0, 1, 3, 2], 2, -1, lo[2]], [[4, 6, 7, 5], 2, 1, hi[2]],
+        ]) {
+            if ((eye[axis] - plane) * sign <= 0 || face.some(i => seen[i][2] < near)) continue;
+            pen.beginPath();
+            face.forEach((i, n) => pen[n ? "lineTo" : "moveTo"](...screen(seen[i])));
+            pen.fill();
+        }
+    }
+    pen.beginPath();
+    for (let i = 0; i < 8; i++) {
+        for (const bit of [1, 2, 4]) {
+            if (i & bit) continue;
+            let a = seen[i], b = seen[i | bit];
+            if (a[2] < near && b[2] < near) continue;
+            if (a[2] < near) a = between(a, b);
+            if (b[2] < near) b = between(b, a);
+            pen.moveTo(...screen(a));
+            pen.lineTo(...screen(b));
+        }
+    }
+    pen.strokeStyle = stroke;
+    pen.lineWidth = width;
+    pen.lineCap = "round";
+    pen.stroke();
+}
+
+/// Draws the lines over the picture. Says whether something there is still fading.
+function overlay(now) {
+    const dpr = over.width / innerWidth;
+    pen.setTransform(dpr, 0, 0, dpr, 0, 0);
+    pen.clearRect(0, 0, innerWidth, innerHeight);
+    if (hover.stale) {
+        hover.stale = false;
+        hover.cell = hover.inside && !pointers.size ? cast(hover.x, hover.y)?.cell ?? null : hover.cell;
+        if (!hover.inside) hover.cell = null;
+        $("coords").hidden = !hover.cell;
+        if (hover.cell) $("coords").textContent = `x ${hover.cell[0]}  y ${hover.cell[1]}  z ${hover.cell[2]}`;
+    }
+    if (hover.cell) {
+        outline(hover.cell, hover.cell.map(v => v + 1), "rgba(0,0,0,.55)", 3);
+        outline(hover.cell, hover.cell.map(v => v + 1), "#fff", 1);
+    }
+    if (selection) {
+        const high = selection.high.map(v => v + 1);
+        outline(selection.low, high, "rgba(0,0,0,.55)", 4, "rgba(96,190,255,.22)");
+        outline(selection.low, high, "#7fd0ff", 2);
+        placeBubble();
+    }
+    if (flash) {
+        // It holds for a moment and then fades; without motion it simply goes.
+        const t = (now - flash.start) / 1500;
+        const a = t >= 1 ? 0 : reduced.matches ? 1 : 1 - Math.max(0, t - 0.2) / 0.8;
+        if (t >= 1) flash = null;
+        else {
+            outline(flash.low, flash.high, `rgba(255,190,60,${a * 0.25})`, 10);
+            outline(flash.low, flash.high, `rgba(255,205,90,${a * 0.6})`, 5);
+            outline(flash.low, flash.high, `rgba(255,240,190,${a})`, 1.5);
+        }
+    }
+    return flash !== null;
+}
+
+// ---------------------------------------------------------------- frames: only when something changed
+
+let asked = false, dirty = false, last = 0, arrived = null;
+const keys = new Set();
+
+function tick() {
+    if (!asked) {
+        asked = true;
+        requestAnimationFrame(frame);
+    }
+}
+
+function requestRender() {
+    dirty = true;
+    tick();
+}
+
+const requestOverlay = tick;
+
+function frame(now) {
+    asked = false;
+    const seconds = Math.min(0.05, (now - last) / 1000 || 0.016);
+    last = now;
+    let more = camera.step(now);
+    const held = (...names) => names.some(n => keys.has(n)) ? 1 : 0;
+    if (keys.size) {
+        const ahead = held("KeyW", "ArrowUp") - held("KeyS", "ArrowDown");
+        const side = held("KeyD", "ArrowRight") - held("KeyA", "ArrowLeft");
+        const rise = held("Space") - (pointers.size ? 0 : held("ShiftLeft", "ShiftRight"));
+        if (ahead || side || rise) camera.fly(ahead, side, rise, seconds);
+        more = true;
+    }
+    const state = shown();
+    if (dirty && state) {
+        dirty = false;
+        view.draw(camera.lens(state));
+        stats.frames++;
+        if (hover.inside) hover.stale = true;
+        if (arrived) {
+            stats.apply = performance.now() - arrived.at;
+            stats.load ??= { bytes: arrived.bytes, ms: performance.now() };
+            arrived = null;
+        }
+    }
+    if (overlay(now) || more) tick();
+}
+
+function resize() {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    for (const canvas of [glCanvas, over]) {
+        canvas.width = Math.max(1, Math.round(innerWidth * dpr));
+        canvas.height = Math.max(1, Math.round(innerHeight * dpr));
+    }
+    if (!$("follow").hidden || !shown()) requestRender();
+    else camera.reframe(false);
+}
+
+// ---------------------------------------------------------------- controls
+
+const note = text => {
+    $("note").textContent = text ?? "";
+    $("note").hidden = !text;
+};
+
+let connected = null;
+
+function updateNote() {
+    const state = shown();
+    $("status").hidden = connected !== false || !state;
+    if (!view.gl) note("This browser has no WebGL 2");
+    else if (!state) note(connected === false ? "Agent not connected" : "Connecting");
+    else note(state.empty ? "Nothing built yet" : null);
+}
+
+function updateLayer(state) {
+    const cut = $("cut"), min = state.base[1], max = state.base[1] + Math.max(state.size[1], 1) - 1;
+    const wanted = want.cut;
+    $("layer").hidden = wanted == null && (state.empty || max <= min);
+    cut.min = min;
+    cut.max = Math.max(max, wanted ?? max);
+    cut.value = wanted ?? max;
+    $("layerY").textContent = `y ${cut.value}`;
+    $("layerAll").disabled = wanted == null;
+}
+
+/// What the player wants to see; the next question to the server says it.
+const want = { time: "day", cut: null };
+
+function wish(change) {
+    Object.assign(want, change);
+    if (past) goLive();
+    for (const b of $("times").children) b.setAttribute("aria-pressed", b.dataset.time === want.time);
+    if (shown()) updateLayer(shown());
+    server.again();
+}
+
+$("times").addEventListener("click", e => e.target.dataset.time && wish({ time: e.target.dataset.time }));
+$("cut").addEventListener("input", () => {
+    const y = Number($("cut").value), state = shown();
+    wish({ cut: y >= state.base[1] + state.size[1] - 1 ? null : y });
+});
+$("layerAll").addEventListener("click", () => wish({ cut: null }));
+$("frame").addEventListener("click", () => camera.reframe(true));
+$("follow").addEventListener("click", () => {
+    camera.reframe(true);
+    $("follow").blur();
+});
+let pointing = false;
+$("point").addEventListener("click", () => {
+    pointing = !pointing;
+    $("point").setAttribute("aria-pressed", pointing);
+    over.style.cursor = pointing ? "crosshair" : "default";
+});
+
+// The line of changes.
+
+function updateLine() {
+    const n = history.length, at = past ? history.indexOf(past) : n - 1;
+    $("line").hidden = n < 2;
+    const track = $("track");
+    while (track.children.length > n) track.lastChild.remove();
+    while (track.children.length < n) track.append(document.createElement("i"));
+    [...track.children].forEach((tick_, i) => tick_.className = i === at ? "on" : "");
+    track.setAttribute("aria-valuemin", 1);
+    track.setAttribute("aria-valuemax", n);
+    track.setAttribute("aria-valuenow", at + 1);
+    track.setAttribute("aria-valuetext", n ? `change ${history[at].change}${past ? "" : ", live"}` : "");
+    $("live").hidden = !past;
+    $("live").textContent = news ? `Live · ${news} new` : "Live";
+    $("live").classList.toggle("news", news > 0);
+    $("prev").disabled = at <= 0;
+    $("next").disabled = !past;
+}
+
+/// Shows the state at a place of the line; the last one is the live one.
+function look(i) {
+    const n = history.length;
+    if (!n) return;
+    i = clamp(i, 0, n - 1);
+    const state = history[i];
+    if (state === shown()) return;
+    past = i === n - 1 ? null : state;
+    if (!past) news = 0;
+    present(state, false);
+    flash = null;
+    glow(state);
+    say(state);
+}
+
+const goLive = () => look(history.length - 1);
+const step = by => look((past ? history.indexOf(past) : history.length - 1) + by);
+$("prev").addEventListener("click", () => step(-1));
+$("next").addEventListener("click", () => step(1));
+$("live").addEventListener("click", () => {
+    goLive();
+    $("live").blur();
+});
+
+{
+    const track = $("track");
+    const where = e => {
+        const r = track.getBoundingClientRect();
+        return clamp(Math.floor((e.clientX - r.left) / r.width * history.length), 0, history.length - 1);
+    };
+    track.addEventListener("pointerdown", e => {
+        track.setPointerCapture(e.pointerId);
+        look(where(e));
+    });
+    track.addEventListener("pointermove", e => {
+        if (track.hasPointerCapture(e.pointerId)) look(where(e));
+        const s = history[where(e)];
+        track.title = s.edits.at(-1)?.text ?? `change ${s.change}`;
+    });
+    track.addEventListener("keydown", e => {
+        const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, Home: -1e9, End: 1e9 }[e.code];
+        if (by) {
+            step(by);
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    });
+}
+
+// The line of text about the last edit.
+
+let toastTimer = 0;
+
+function say(state) {
+    const toast = $("toast"), edits = state.edits;
+    if (!edits.length) return;
+    clearTimeout(toastTimer);
+    toast.hidden = false;
+    toast.textContent = edits.at(-1).text + (edits.length > 1 ? ` (+${edits.length - 1})` : "");
+    const more = document.createElement("span");
+    more.className = "more";
+    for (const e of edits.slice(-9, -1).reverse()) more.append(e.text, document.createElement("br"));
+    more.append(`change ${state.change}`);
+    toast.append(more);
+    const hide = () => {
+        if (toast.matches(":hover, :focus-visible")) toastTimer = setTimeout(hide, 2000);
+        else toast.hidden = true;
+    };
+    toastTimer = setTimeout(hide, 6000);
+}
+
+// Pointing at blocks.
+
+const range = (a, b) => a === b ? `${a}` : `${a}..${b}`;
+
+function select(a, b, sent) {
+    selection = { low: a.map((v, k) => Math.min(v, b[k])), high: a.map((v, k) => Math.max(v, b[k])), sent };
+    $("selText").textContent = selection.low.map((v, k) => range(v, selection.high[k])).join(",");
+    $("said").textContent = sent ? "The agent sees it with its next step." : "";
+    $("show").hidden = sent;
+    requestOverlay();
+}
+
+/// Beside the selection, but never off the window.
+function placeBubble() {
+    const bubble = $("bubble"), eye = camera.eye(), { right, up, forward } = camera.axes();
+    const scale = innerHeight / 2 / Math.tan(FOV / 2);
+    let top = Infinity, bottom = -Infinity, sum = 0, n = 0;
+    for (const p of corners(selection.low, selection.high.map(v => v + 1))) {
+        const r = sub(p, eye), z = dot(r, forward);
+        if (z < 0.05) continue;
+        const y = innerHeight / 2 - dot(r, up) / z * scale;
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+        sum += innerWidth / 2 + dot(r, right) / z * scale;
+        n++;
+    }
+    bubble.hidden = false;
+    const w = bubble.offsetWidth, h = bubble.offsetHeight;
+    const x = n ? sum / n - w / 2 : (innerWidth - w) / 2;
+    let y = n ? top - h - 12 : innerHeight - h - 90;
+    const least = $("top").offsetHeight + 14;
+    if (y < least) y = bottom + 12;
+    const most = innerHeight - h - $("bottom").offsetHeight - 16;
+    const left = clamp(x, 8, Math.max(8, innerWidth - w - 8));
+    y = clamp(y, least, Math.max(least, most));
+    bubble.style.transform = `translate(${Math.round(left)}px, ${Math.round(y)}px)`;
+}
+
+async function post(body) {
+    const headers = { "Content-Type": "application/json" };
+    const answer = await fetch("point", { method: "POST", headers, body: JSON.stringify(body) });
+    if (!answer.ok) throw new Error(answer.status);
+}
+
+$("show").addEventListener("click", async () => {
+    const { low, high } = selection;
+    try {
+        await post({ low, high });
+        select(low, high, true);
+    } catch {
+        $("said").textContent = "The agent could not be reached.";
+    }
+    requestOverlay();
+});
+
+function clearSelection(tell) {
+    if (tell && selection?.sent) post({}).catch(() => {});
+    selection = null;
+    $("bubble").hidden = true;
+    requestOverlay();
+}
+
+$("clear").addEventListener("click", () => clearSelection(true));
+
+// Pointers and keys.
+
+const pointers = new Map();
+let drag = null;                // { what, x, y, moved, anchor }
+
+over.addEventListener("contextmenu", e => e.preventDefault());
+
+over.addEventListener("pointerdown", e => {
+    // The keys fly; a click into the picture needs no ring around it.
+    document.activeElement?.blur();
+    over.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    hover.cell = null;
+    $("coords").hidden = true;
+    requestOverlay();
+    if (pointers.size > 1) {
+        drag = { what: "pinch", moved: true };
+        return;
+    }
+    const boxing = e.button === 0 && (e.ctrlKey || e.metaKey || pointing);
+    const what = boxing ? "box" : e.button === 2 || e.button === 1 || e.shiftKey ? "pan" : "orbit";
+    drag = { what, x: e.clientX, y: e.clientY, moved: false, button: e.button, anchor: null };
+    if (boxing) {
+        drag.anchor = cast(e.clientX, e.clientY)?.cell ?? null;
+        if (drag.anchor) select(drag.anchor, drag.anchor, false);
+    }
+});
+
+over.addEventListener("pointermove", e => {
+    hover.x = e.clientX;
+    hover.y = e.clientY;
+    const before = pointers.get(e.pointerId);
+    if (!before) {
+        hover.inside = e.pointerType === "mouse";
+        hover.stale = true;
+        requestOverlay();
+        return;
+    }
+    const now = [e.clientX, e.clientY];
+    if (pointers.size > 1) {
+        const other = [...pointers].find(([id]) => id !== e.pointerId)[1];
+        const was = Math.hypot(before[0] - other[0], before[1] - other[1]);
+        const is = Math.hypot(now[0] - other[0], now[1] - other[1]);
+        camera.pan((now[0] - before[0]) / 2, (now[1] - before[1]) / 2);
+        if (was > 10 && is > 10) camera.zoom(was / is, under((now[0] + other[0]) / 2, (now[1] + other[1]) / 2));
+        pointers.set(e.pointerId, now);
+        return;
+    }
+    pointers.set(e.pointerId, now);
+    if (!drag || drag.what === "pinch") return;
+    if (!drag.moved && Math.hypot(now[0] - drag.x, now[1] - drag.y) < (e.pointerType === "touch" ? 9 : 4)) {
+        pointers.set(e.pointerId, before);
+        return;
+    }
+    drag.moved = true;
+    const dx = now[0] - before[0], dy = now[1] - before[1];
+    if (drag.what === "orbit") camera.orbit(dx, dy);
+    else if (drag.what === "pan") camera.pan(dx, dy);
+    else if (drag.anchor) {
+        const hit = cast(now[0], now[1]);
+        if (hit) select(drag.anchor, hit.cell, false);
+    }
+});
+
+function release(e) {
+    if (!pointers.delete(e.pointerId)) return;
+    const click = drag && !drag.moved && e.type === "pointerup" && drag.button === 0;
+    if (click && drag.what !== "box" && drag.what !== "pan") {
+        const hit = cast(e.clientX, e.clientY);
+        if (hit) select(hit.cell, hit.cell, false);
+        else clearSelection(false);
+    }
+    if (!pointers.size) drag = null;
+    hover.stale = true;
+    requestOverlay();
+}
+
+over.addEventListener("pointerup", release);
+over.addEventListener("pointercancel", release);
+over.addEventListener("pointerleave", () => {
+    hover.inside = false;
+    hover.stale = true;
+    requestOverlay();
+});
+
+over.addEventListener("wheel", e => {
+    e.preventDefault();
+    const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+    camera.zoom(Math.exp(clamp(pixels, -300, 300) * 0.0015), under(e.clientX, e.clientY));
+}, { passive: false });
+
+const FLIGHT = [
+    "KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+    "Space", "ShiftLeft", "ShiftRight",
+];
+
+addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === "Escape") clearSelection(true);
+    else if (e.code === "KeyF") camera.reframe(true);
+    else if (e.code === "BracketLeft" || e.key === "[") step(-1);
+    else if (e.code === "BracketRight" || e.key === "]") step(1);
+    else if (FLIGHT.includes(e.code) && (e.target === over || e.target === document.body)) {
+        e.preventDefault();
+        keys.add(e.code);
+        tick();
+    }
+});
+addEventListener("keyup", e => keys.delete(e.code));
+addEventListener("blur", () => keys.clear());
+addEventListener("resize", resize);
+
+// ---------------------------------------------------------------- the server
+
+/// Asks for the next state again and again. The server answers as soon as there is one.
+const server = (() => {
+    let flight = null, got = null;
+
+    function reach(is) {
+        if (connected === is) return;
+        connected = is;
+        updateNote();
+    }
+
+    async function run() {
+        let wait = 500;
+        for (;;) {
+            const ask = { time: want.time, cut: want.cut };
+            const state = newest();
+            const query = new URLSearchParams({ time: ask.time });
+            if (state) {
+                query.set("run", state.run);
+                query.set("since", state.number);
+                query.set("change", state.change);
+            }
+            if (ask.cut != null) query.set("cut", ask.cut);
+            const abort = new AbortController();
+            flight = { abort, waiting: !!state && got?.time === ask.time && got.cut === ask.cut };
+            const late = setTimeout(() => abort.abort("late"), 40000);
+            // A server that is gone says so soon; one that keeps the question is there.
+            const back = setTimeout(() => connected === false && reach(true), 4000);
+            try {
+                const answer = await fetch(`scene?${query}`, { signal: abort.signal, cache: "no-store" });
+                clearTimeout(back);
+                if (!answer.ok) throw new Error(`status ${answer.status}`);
+                reach(true);
+                if (answer.status !== 204) {
+                    const buffer = await answer.arrayBuffer();
+                    arrived = { at: performance.now(), bytes: buffer.byteLength };
+                    const scene = parse(buffer);
+                    got = ask;
+                    apply(scene);
+                    updateNote();
+                }
+                wait = 500;
+            } catch (error) {
+                if (abort.signal.aborted && abort.signal.reason !== "late") continue;
+                if (!(error instanceof TypeError) && !abort.signal.aborted) console.error(error);
+                reach(false);
+                await new Promise(done => setTimeout(done, wait * (0.8 + Math.random() * 0.4)));
+                wait = Math.min(wait * 1.7, 8000);
+            } finally {
+                clearTimeout(late);
+                clearTimeout(back);
+            }
+        }
+    }
+
+    return {
+        run,
+        /// What is wanted has changed. A question that only waits for an edit is taken back;
+        /// one that brings something is not.
+        again() {
+            if (flight?.waiting) flight.abort.abort("changed");
+        },
+    };
+})();
+
+window.clot = { stats, camera, view, history: () => history, shown, cast, requestRender };
+
+resize();
+updateNote();
+if (view.gl) server.run();
+</script>
+</body>
+</html>
+"##

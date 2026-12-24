@@ -88,6 +88,7 @@ pub fn new(move jar: clot.jar.Jar) -> Studio fails { clot.assets.Error } {
 
 /// Takes another build in place of the one that is open.
 priv fn Studio.take(mut s: Studio, move b: clot.build.Build, file: str) {
+    let again = s.file == file
     s.build = move b
     s.file = file.clone()
     s.past.clear()
@@ -96,7 +97,7 @@ priv fn Studio.take(mut s: Studio, move b: clot.build.Build, file: str) {
     s.at = s.change
     s.saved = s.at
     s.last.clear()
-    s.note(if file.len() > 0 { "opened $file" } else { "new" })
+    s.note(if file.len() == 0 { "a new build" } else if again { "the file changed" } else { "opened ${clot.build.stem(file)}" })
 }
 
 /// Remembers for the live view what changed the build.
