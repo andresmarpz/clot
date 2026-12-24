@@ -1,17 +1,17 @@
 # Clot beside its rivals
 
 `compare.py` times Clot and three other programs that draw a `.litematic` without a window, on the same builds, at
-1600x900 and 768x512, from above the south-east corner. It makes its own test builds with `clot edit`, so no player's
-schematic is needed.
+1600x900 and 768x512, from above the south-east corner. Its builds are the large scenes of [showcase/](showcase/README.md),
+so no player's schematic is needed.
 
 ## Run on a Mac
 
 Needed: Minecraft Java with a release that was run once (its jar is found by itself), Python 3.9 or newer, a `clot`
 built for macOS, and for deepslate-mcp also git, Node 22 LTS with npm, and the Xcode command line tools
-(`xcode-select --install`; `gl` is compiled if it has no ready binary for your Node). Pillow is optional: it checks the
-pictures faster and lays them side by side in sheets. In this folder's parent:
+(`xcode-select --install`; `gl` is compiled if it has no ready binary for your Node). The builds need numpy. Pillow is
+optional: it checks the pictures faster and lays them side by side in sheets. In this folder's parent:
 
-    python3 -m venv /tmp/clot-bench-venv && /tmp/clot-bench-venv/bin/pip install pillow
+    python3 -m venv /tmp/clot-bench-venv && /tmp/clot-bench-venv/bin/pip install numpy pillow
     python3 bench/compare.py setup
     /tmp/clot-bench-venv/bin/python bench/compare.py run --clot /path/to/clot --clot-commit "$(git rev-parse --short HEAD)"
 
@@ -26,7 +26,7 @@ which only `gl` runs its install script. Nothing is installed in the system. Wit
 says so.
 
 Options of `run`: `--builds DIR` measures your own `.litematic` files too (their pictures stay in the output folder:
-don't publish them), and `--named` calls them by their file names; `--generate house-20,city-200`, `--sizes`, `--only clot,blockscope`, `--runs`, `--warmup`,
+don't publish them), and `--named` calls them by their file names; `--generate guardian,dragon`, `--sizes`, `--only clot,blockscope`, `--runs`, `--warmup`,
 `--seed`, `--jar`, `--out` (default `bench/out`, which git ignores). `setup` takes `--only` too.
 
 The output folder gets `report.md`, `results.json` (all single times), `pictures/` and `sheet_*.png`. Look at the
@@ -52,14 +52,17 @@ has used `--budget` seconds in one place stops after 3 runs; the table says `n=`
 
 ## The builds
 
-| Name | Size | What |
-|---|---|---|
-| `house-20` | 20 x 20 x 20 | A house with glass and a roof of stairs, a tree, a pool, slabs |
-| `hills-64` | 64 x 64 x 64 | Land with water, four houses, trees |
-| `village-128` | 128 x 64 x 128 | The same with sixteen houses |
-| `city-200` | 200 x 80 x 200 | A hundred towers with windows and ledges: much surface |
+| Name | Box | Blocks | What |
+|---|---|---|---|
+| `guardian` | 224 x 288 x 201 | 1,062,440 | A marble angel with a sword and a halo, on a fountain |
+| `dragon` | 224 x 282 x 187 | 553,985 | A dragon around a broken tower, breathing fire |
+| `citadel` | 206 x 287 x 216 | 1,322,272 | A castle that climbs a mountain |
+| `skyfalls` | 207 x 230 x 185 | 541,684 | Floating islands with a palace and a volcano, water and lava that flow |
+| `harbour` | 204 x 280 x 212 | 1,508,503 | A harbour with ships, pagodas and a spire |
 
-Only full blocks, stairs, slabs, glass, water, logs and leaves.
+Each takes up to a minute or two to sculpt. It then stays in the folder of the rivals until its script changes. They have
+52 to 169 kinds of blocks, much air between them, and much surface. An edit puts gold in place of a block in plain sight, at
+another place each time.
 
 ## Not the same work
 

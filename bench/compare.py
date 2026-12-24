@@ -4,7 +4,7 @@
     python3 compare.py setup [--tools DIR]
     python3 compare.py run --clot PATH [--jar PATH] [--builds DIR] [--out DIR]
 
-Standard library only; Pillow, if installed, makes the check of the pictures faster and a sheet of them.
+Its builds are sculpted with numpy. Pillow, if installed, makes the check of the pictures faster and a sheet of them.
 """
 
 import argparse
@@ -186,129 +186,27 @@ def write_structure(path, size, blocks, version):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The test builds. Full blocks, stairs, slabs, glass, water, logs and leaves only, and always the same.
+# The test builds: the large scenes of showcase/, each under the name that it has in the film.
+
+BUILDS = {"guardian": "angel", "dragon": "dragon", "citadel": "citadel", "skyfalls": "falls", "harbour": "nightcity"}
 
 
-class Dice:
-    """A generator of its own, so that the builds are the same with every Python."""
-
-    def __init__(self, seed):
-        self.s = seed & 0xFFFFFFFF
-
-    def __call__(self, n):
-        self.s = (self.s * 1664525 + 1013904223) & 0xFFFFFFFF
-        return (self.s >> 16) % n
-
-
-WALLS = ["oak_planks", "spruce_planks", "birch_planks", "bricks", "stone_bricks", "sandstone", "cobblestone"]
-ROOFS = ["oak_stairs", "spruce_stairs", "stone_brick_stairs", "brick_stairs"]
-
-
-def tree(steps, x, y, z):
-    steps.append("fill %d,%d..%d,%d oak_log" % (x, y, y + 4, z))
-    steps.append("ball %d,%d,%d 2 oak_leaves[persistent=true]" % (x, y + 6, z))
-
-
-def house(steps, dice, x, y, z, w, h, d):
-    """A hollow house with windows and a roof of stairs, from x, z to x+w-1, z+d-1."""
-    wall = WALLS[dice(len(WALLS))]
-    steps.append("walls %d..%d,%d..%d,%d..%d %s" % (x, x + w - 1, y, y + h - 1, z, z + d - 1, wall))
-    for row in range(y + 1, y + h - 1, 3):
-        steps.append("fill %d..%d,%d..%d,%d glass" % (x + 2, x + w - 3, row, min(row + 1, y + h - 2), z + d - 1))
-        steps.append("fill %d,%d..%d,%d..%d glass" % (x + w - 1, row, min(row + 1, y + h - 2), z + 2, z + d - 3))
-    steps.append("roof %d..%d,%d,%d..%d %s x ends=%s" % (x, x + w - 1, y + h, z, z + d - 1, ROOFS[dice(len(ROOFS))], wall))
-
-
-def build_house():
-    steps = ["fill 0..19,0,0..19 moss_block"]
-    dice = Dice(1)
-    house(steps, dice, 4, 1, 4, 12, 5, 10)
-    steps.append("fill 0..2,1,0..19 stone_slab")
-    steps.append("fill 15..19,0,15..19 water")
-    tree(steps, 2, 1, 17)
-    steps.append("fill 19,0..19,0 stone_bricks")
-    return (20, 20, 20), steps
-
-
-def terrain(steps, dice, w, d, cell, low, high):
-    """Hills in squares of a few blocks, with water in the hollows."""
-    coarse = 16
-    nx, nz = w // coarse + 2, d // coarse + 2
-    knots = [[low + dice(high - low) for _ in range(nz)] for _ in range(nx)]
-    level = low + (high - low) * 2 // 5
-    for x in range(0, w, cell):
-        for z in range(0, d, cell):
-            i, j = x // coarse, z // coarse
-            fx, fz = (x % coarse) / coarse, (z % coarse) / coarse
-            a = knots[i][j] * (1 - fx) + knots[i + 1][j] * fx
-            b = knots[i][j + 1] * (1 - fx) + knots[i + 1][j + 1] * fx
-            top = int(a * (1 - fz) + b * fz)
-            x1, z1 = min(x + cell, w) - 1, min(z + cell, d) - 1
-            if top > 2:
-                steps.append("fill %d..%d,0..%d,%d..%d stone" % (x, x1, top - 2, z, z1))
-            surface = "sandstone" if top <= level else "moss_block"
-            steps.append("fill %d..%d,%d..%d,%d..%d %s" % (x, x1, max(0, top - 1), top, z, z1, surface))
-            if top < level:
-                steps.append("fill %d..%d,%d..%d,%d..%d water" % (x, x1, top + 1, level, z, z1))
-    return level
-
-
-def build_land(w, h, d, seed, houses, trees):
-    dice = Dice(seed)
-    steps = []
-    level = terrain(steps, dice, w, d, 4, 2, max(6, h // 3))
-    ground = max(6, h // 3)
-    cols = int(math.ceil(math.sqrt(houses)))
-    for n in range(houses):
-        x = 3 + (n % cols) * ((w - 6) // cols)
-        z = 3 + (n // cols) * ((d - 6) // cols)
-        width, depth = 8 + dice(5), 8 + dice(5)
-        steps.append("fill %d..%d,0..%d,%d..%d cobblestone" % (x, x + width - 1, ground, z, z + depth - 1))
-        house(steps, dice, x, ground + 1, z, width, 5 + dice(5), depth)
-    for _ in range(trees):
-        x, z = 2 + dice(w - 4), 2 + dice(d - 4)
-        tree(steps, x, level + dice(max(1, ground - level)), z)
-    # One tower to the full height, and a block at the far corner: every tool frames the same box.
-    steps.append("walls %d..%d,0..%d,%d..%d stone_bricks" % (w // 2, w // 2 + 5, h - 1, d // 2, d // 2 + 5))
-    steps.append("fill %d,0,%d stone" % (w - 1, d - 1))
-    steps.append("fill 0,0,0 stone")
-    return (w, h, d), steps
-
-
-def build_city():
-    """Towers with windows, ledges and roofs: much surface to see."""
-    w, h, d = 200, 80, 200
-    dice = Dice(4)
-    steps = ["fill 0..%d,0,0..%d stone_bricks" % (w - 1, d - 1)]
-    for i in range(10):
-        for j in range(10):
-            x, z = i * 20 + 2, j * 20 + 2
-            tall = 8 + dice(58)
-            wall = WALLS[dice(len(WALLS))]
-            steps.append("walls %d..%d,1..%d,%d..%d %s" % (x, x + 13, tall, z, z + 13, wall))
-            for row in range(3, tall - 1, 4):
-                steps.append("fill %d..%d,%d..%d,%d glass" % (x + 2, x + 4, row, row + 1, z + 13))
-                steps.append("fill %d..%d,%d..%d,%d glass" % (x + 8, x + 11, row, row + 1, z + 13))
-                steps.append("fill %d,%d..%d,%d..%d glass" % (x + 13, row, row + 1, z + 2, z + 4))
-                steps.append("fill %d,%d..%d,%d..%d glass" % (x + 13, row, row + 1, z + 8, z + 11))
-                steps.append("fill %d..%d,%d,%d stone_slab" % (x, x + 13, row - 1, z + 14))
-                steps.append("fill %d,%d,%d..%d stone_slab" % (x + 14, row - 1, z, z + 13))
-            steps.append("roof %d..%d,%d,%d..%d %s hip" % (x, x + 13, tall + 1, z, z + 13, ROOFS[dice(len(ROOFS))]))
-            if dice(3) == 0:
-                tree(steps, x + 15, 1, z + 15)
-    for i in range(1, 10, 3):
-        steps.append("fill %d..%d,0,0..%d water" % (i * 20 - 2, i * 20 - 1, d - 1))
-    steps.append("fill 0,1..%d,0 stone_bricks" % (h - 1))
-    steps.append("fill %d,0,%d stone" % (w - 1, d - 1))
-    return (w, h, d), steps
-
-
-BUILDS = {
-    "house-20": build_house,
-    "hills-64": lambda: build_land(64, 64, 64, 2, 4, 30),
-    "village-128": lambda: build_land(128, 64, 128, 3, 16, 120),
-    "city-200": build_city,
-}
+def sculpt(name, ctx):
+    """The file of a scene. To make one takes up to a minute or two, so it stays with the rivals until its script changes."""
+    folder = Path(__file__).resolve().parent / "showcase"
+    script = folder / (BUILDS[name] + ".py")
+    mark = hashlib.sha256(script.read_bytes() + (folder / "voxel.py").read_bytes()).hexdigest()[:12]
+    file = ctx.tools / "builds" / ("%s-%s.litematic" % (name, mark))
+    if not file.is_file():
+        print("sculpt", name)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        made = ctx.work / (name + ".litematic")
+        try:
+            run_once([sys.executable, script, made], dict(ctx.env, CLOT=str(ctx.clot)), folder, ctx.timeout)
+        except RuntimeError as e:
+            raise SystemExit("%s can't be made: %s\nThe scenes need numpy: pip install numpy" % (name, e))
+        shutil.move(str(made), str(file))
+    return file
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -907,6 +805,33 @@ def sheets(out, results):
 # The run.
 
 
+def seen(blocks, size, count):
+    """The blocks to edit: what the eye meets first at `count` places spread over the middle of the picture. They are there
+    already, so the box stays as it is."""
+    down, turn = math.radians(PITCH), math.radians(45)
+    way = (-math.sin(turn) * math.cos(down), -math.sin(down), -math.cos(turn) * math.cos(down))
+    right = (math.cos(turn), 0.0, -math.sin(turn))
+    up = (-math.sin(turn) * math.sin(down), math.cos(down), -math.cos(turn) * math.sin(down))
+    far, wide = math.hypot(*size), min(size) * 0.45
+    found, n = [], 0
+    while len(found) < count and n < count * 200:
+        # A sunflower: even, and the same every time.
+        n += 1
+        away, angle = wide * math.sqrt(n % 97 / 97), n * 2.399963
+        a, b = away * math.cos(angle), away * math.sin(angle)
+        at = [size[k] / 2 + right[k] * a + up[k] * b - way[k] * far for k in range(3)]
+        for _ in range(int(far * 4)):
+            cell = tuple(math.floor(v) for v in at)
+            if cell in blocks:
+                if cell not in found:
+                    found.append(cell)
+                break
+            at = [at[k] + way[k] * 0.5 for k in range(3)]
+    if not found:
+        raise SystemExit("nothing to edit is in sight")
+    return [found[i % len(found)] for i in range(count)]
+
+
 class Build:
     def __init__(self, name, file):
         self.name, self.file = name, file
@@ -915,9 +840,11 @@ class Build:
         """The structure file, and the changed files that stand for `count` edits."""
         self.corner, self.size, blocks, version = read_litematic(self.file)
         self.blocks = len(blocks)
+        self.spots = seen(blocks, self.size, count)
         self.hull = hull(blocks)
         self.nbt = ctx.work / (self.name + ".nbt")
-        write_structure(self.nbt, self.size, blocks, version)
+        if ctx.structures:
+            write_structure(self.nbt, self.size, blocks, version)
         self.variants, self.variant_nbts = [], []
         before = self.file
         for i in range(count):
@@ -927,17 +854,14 @@ class Build:
                      ctx.work, ctx.timeout)
             before = after
             self.variants.append(after)
-            blocks[self.edit_at(i)] = ("minecraft:gold_block", ())
-            nbt = ctx.work / ("%s.edit%d.nbt" % (self.name, i))
-            write_structure(nbt, self.size, blocks, version)
-            self.variant_nbts.append(nbt)
-
-    def edit_at(self, i):
-        """The i-th edit: a block of the ground row nearest to the eye, so that it is seen and the box stays."""
-        return (self.size[0] - 2 - i % (self.size[0] - 2), 0, self.size[2] - 1)
+            if ctx.structures:
+                blocks[self.spots[i]] = ("minecraft:gold_block", ())
+                nbt = ctx.work / ("%s.edit%d.nbt" % (self.name, i))
+                write_structure(nbt, self.size, blocks, version)
+                self.variant_nbts.append(nbt)
 
     def edit_world(self, i):
-        x, y, z = self.edit_at(i)
+        x, y, z = self.spots[i]
         return x + self.corner[0], y + self.corner[1], z + self.corner[2]
 
 
@@ -1211,13 +1135,14 @@ def run(a):
             results["tools"][tool.name] = {"version": tool.version(), "camera": tool.camera,
                                            "leaves_out": tool.leaves_out, "edit_is": tool.edit_is}
 
+        ctx.structures = any(t.name == "deepslate-mcp" for t in tools)
         builds = []
         wanted = [n for n in a.generate.split(",") if n]
         for name in wanted:
-            size, steps = BUILDS[name]()
-            (ctx.work / (name + ".steps")).write_text("\n".join(steps) + "\n", encoding="ascii")
+            if name not in BUILDS:
+                raise SystemExit("no build %s; there are %s" % (name, ", ".join(BUILDS)))
             file = ctx.work / (name + ".litematic")
-            run_once([ctx.clot, "edit", file, "@" + str(ctx.work / (name + ".steps"))], ctx.env, ctx.work, ctx.timeout)
+            shutil.copyfile(sculpt(name, ctx), file)
             builds.append(Build(name, file))
         if a.builds:
             for path in sorted(Path(a.builds).glob("*.litematic")):
