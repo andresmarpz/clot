@@ -21,7 +21,7 @@ const DIM: f32 = 0.4
 /// `MURK` where the light itself gets weaker with the depth. Both together are about as strong.
 const LIT_MURK: f32 = 0.05
 /// How far before what the sun sees a point may lie and still be in its light, in blocks.
-const SLACK: f32 = 0.03
+pub const SLACK: f32 = 0.03
 
 /// Pixels are 0xAABBGGRR, as they lie in a PNG.
 pub struct Texture {
@@ -124,6 +124,7 @@ pub struct Lens {
     /// With perspective: how far the edge of the picture lies aside for each block ahead.
     priv wide: f32
     priv tall: f32
+    priv murk: f32
     /// Of 256, what is left of things in the water, and of the light of the water itself.
     priv keep: Vec<u32>
     priv glow: Vec<u32>
@@ -183,6 +184,16 @@ pub fn Sheet.clear(mut s: Sheet, sky: u32) needs { std.tasks.Tasks } {
             b.written = 0
         }
     }
+}
+
+/// A sheet that only knows depths, which were found elsewhere.
+pub fn sheet_of(w: u64, h: u64, depths: Vec<f32>) -> Sheet {
+    let bands: Vec<Band> = []
+    for i in 0..(h + ROWS - 1) / ROWS {
+        let from = i * ROWS * w
+        bands.push(Band { top: (i * ROWS).to_i64(), colour: [], depth: depths.slice(from, std.num.min(from + ROWS * w, w * h)), written: 0 })
+    }
+    Sheet { w, h, bands: move bands }
 }
 
 /// What the depth buffer holds at a pixel.
@@ -326,8 +337,11 @@ pub fn Lens.of(camera: math.Mat4, lit: bool) -> Lens {
         keep.push((std.f32.exp(-murk * way) * 256.0).to_u32())
         glow.push(((DIM + (1.0 - DIM) * std.f32.exp(-GLOOM * way)) * 256.0).to_u32())
     }
-    Lens { flat: is_flat(camera), span: 1.0 / ahead, wide: 1.0 / right, tall: 1.0 / up, keep: move keep, glow: move glow }
+    Lens { flat: is_flat(camera), span: 1.0 / ahead, wide: 1.0 / right, tall: 1.0 / up, murk, keep: move keep, glow: move glow }
 }
+
+/// The numbers behind it, for a shader: span, wide, tall, murk, gloom and dim.
+pub fn Lens.numbers(l: Lens) -> (f32, f32, f32, f32, f32, f32) { (l.span, l.wide, l.tall, l.murk, GLOOM, DIM) }
 
 /// Without perspective every w is 1 and says nothing of the distance.
 priv fn is_flat(camera: math.Mat4) -> bool {

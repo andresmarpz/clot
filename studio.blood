@@ -27,6 +27,9 @@ pub struct Studio {
     pub saved: u64
     /// The version of the game's data.
     version: i64
+    card: clot.gpu.Card
+    /// Whether to draw on the graphics card without being asked, and whether one was found.
+    pub fast: bool
     /// The options of the last picture, for the next one.
     pub last: Vec<str>
 }
@@ -42,7 +45,7 @@ pub fn new(move jar: clot.jar.Jar) -> Studio fails { clot.assets.Error } {
     let l = clot.bake.Library.new(move jar)
     let c = clot.catalog.new(l)
     let s = clot.scene.empty(mut l)?
-    Studio { lib: move l, catalog: move c, ground: clot.join.ground(), font: move font, scene: move s, held: clot.draw.nothing_held(), build: clot.build.new([1, 1, 1]), file: "", past: [], future: [], change: 1, shown: "", saved: 1, version, last: [] }
+    Studio { lib: move l, catalog: move c, ground: clot.join.ground(), font: move font, scene: move s, held: clot.draw.nothing_held(), build: clot.build.new([1, 1, 1]), file: "", past: [], future: [], change: 1, shown: "", saved: 1, version, card: clot.gpu.none(), fast: false, last: [] }
 }
 
 /// Takes another build in place of the one that is open.
@@ -175,7 +178,7 @@ priv fn sheet(list: Vec<clot.raster.Canvas>) -> clot.raster.Canvas {
 }
 
 /// Draws the build with the options of `clot draw`, of which `--view` may name up to four, with commas between them.
-pub fn Studio.look(mut s: Studio, args: Vec<str>, mut steps: clot.steps.Steps) -> (clot.raster.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+pub fn Studio.look(mut s: Studio, args: Vec<str>, mut steps: clot.steps.Steps) -> (clot.raster.Canvas, str) needs { std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error } {
     if s.build.extent() is .None { fail bad("the build is empty; there is nothing to see") }
     let words: Vec<str> = ["", "build", "picture.png"]
     let views: Vec<str> = ["south-east"]
@@ -206,14 +209,21 @@ pub fn Studio.look(mut s: Studio, args: Vec<str>, mut steps: clot.steps.Steps) -
         }
         o.terse = true
         o.origin = .Some(s.show(o.only, mut steps)?)
-        s.held.ready(o, mut s.lib, mut s.scene, mut steps)?
-        let (c, said) = clot.draw.compose(o, s.scene, s.lib, s.held, s.font, mut steps)?
+        let card = o.gpu || s.fast
+        s.held.ready(o, mut s.lib, mut s.scene, card, mut steps)?
+        let (c, said) = if card { clot.draw.compose_on(mut s.card, o, s.scene, s.lib, s.held, s.font, mut steps)? } else { clot.draw.compose(o, s.scene, s.lib, s.held, s.font, mut steps)? }
         if !free { out.push("$v: ") }
         out.push(said)
         list.push(move c)
     }
     if list.len() == 1 { return (list.pop() ?? clot.raster.Canvas.new(1, 1, 0), move out) }
     (sheet(list), "views from left to right, then below\n$out")
+}
+
+/// Takes the graphics card for all pictures from now on, if there is one that can do it.
+pub fn Studio.hurry(mut s: Studio) needs { clot.gpu.Screen } {
+    s.fast = true
+    clot.gpu.Screen.open(mut s.card) catch { clot.Bad => { s.fast = false } }
 }
 
 /// Answers a question of `clot.ask`.

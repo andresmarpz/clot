@@ -33,6 +33,8 @@ const USAGE: str = """
         --no-entities    without villagers, frames, boats and all else that is no block
         --focus AREA     come close to this part, such as 3..9,0..4,2..8; the rest is drawn too
         --fov DEGREES    the angle from the top to the bottom of the picture: 40, or 70 with --from
+        --gpu            draws on the graphics card. Waking it takes longer than one small picture; it is for large ones
+        --fine N         drawn at N times the size and shrunk, 1 to 4: 2 if left out, and 4 with --gpu
         --size WxH       size of the picture: 1600x900 if left out, at most 4096x4096
 
         Coordinates count blocks, x to the east, y up, z to the south, from the lowest north-west corner of the build, which
@@ -145,7 +147,7 @@ priv fn asset(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks
     std.sys.Stdio.write_out(out)?
 }
 
-priv fn draw(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Bad, clot.assets.Error } {
+priv fn draw(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, Bad, clot.assets.Error } {
     let steps = clot.steps.Steps.new()
     let o = clot.draw.options(args.slice(1, args.len()))?
     if o.jar.len() == 0 { o.jar = jar_path()? }
@@ -153,7 +155,12 @@ priv fn draw(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std
     steps.done("jar")
     let file = std.sys.Fs.read(o.file)?
     if o.label_file.clone() is .Some(path) { clot.draw.more_labels(mut o, path, std.sys.Fs.read(path)?)? }
-    let (c, said) = clot.draw.show(o, move jar, file, mut steps)?
+    let card = clot.gpu.none()
+    if o.gpu {
+        clot.gpu.Screen.open(mut card)?
+        steps.done("card")
+    }
+    let (c, said) = if o.gpu { clot.draw.show_on(mut card, o, move jar, file, mut steps)? } else { clot.draw.show(o, move jar, file, mut steps)? }
     save(c, o.out)?
     steps.done("png")
     said.push("wrote ${o.out}, ${o.w} x ${o.h}, in ${clot.bench.ms(steps.total())}\n${steps.line()}\n")
@@ -269,7 +276,7 @@ priv fn opened(file: str) -> clot.studio.Studio needs { std.sys.Env, std.sys.Fs 
 }
 
 /// `clot edit`: changes a file, or makes a new one.
-priv fn change(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Bad, clot.assets.Error } {
+priv fn change(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, Bad, clot.assets.Error } {
     let file = args[1].clone()
     let to = file.clone()
     let picture = ""
@@ -309,7 +316,7 @@ priv fn change(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
 }
 
 /// The commands that need a studio.
-priv fn studio(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Bad, clot.assets.Error } {
+priv fn studio(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, Bad, clot.assets.Error } {
     let n = args.len()
     if args[0] == "edit" {
         change(args)?
@@ -340,7 +347,7 @@ priv fn studio(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
     std.sys.Stdio.write_out(said)?
 }
 
-priv fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
+priv fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, Bad } {
     let n = args.len()
     if n == 2 && args[0] == "info" {
         info(args[1])?
@@ -383,7 +390,9 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     try {
-        provide { std.tasks.PoolTasks } { run(std.os.args())? }
+        provide { std.Unsafe } {
+            provide { std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } { run(std.os.args())? }
+        }
     } catch {
         std.sys.IoError { path, kind } => {
             std.sys.Stdio.eprintln("clot: $path: $kind")

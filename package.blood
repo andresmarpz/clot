@@ -3,6 +3,9 @@ Package {
     version: "0.1.0"
     toolchain: "0.0.22"
     entry: "clot.main"
+    ffi: .Some { value: Ffi {
+        symbols: ["LoadLibraryExA", "GetProcAddress", "RtlMoveMemory", "memcpy", "VirtualAlloc", "@indirect"]
+    } }
     deps: [
         Dep { name: "color", source: .Blood }
         Dep { name: "image", source: .Blood }

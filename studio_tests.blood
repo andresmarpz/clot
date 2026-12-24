@@ -222,7 +222,7 @@ test "with an origin the coordinates are those of the world, in the file as well
 }
 
 test "the picture after a change is that of a new build of the same blocks" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
         let steps = clot.steps.Steps.new()
         let size: Vec<str> = ["--size", "160x120", "--view", "south-east,top"]
         let s = studio()?
@@ -242,7 +242,7 @@ test "the picture after a change is that of a new build of the same blocks" {
 }
 
 test "the server answers calls, tells what went wrong, and is silent for notifications" {
-    provide { std.tasks.PoolTasks, std.sys.MemFs, std.sys.Clock.Live } {
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks, std.sys.MemFs, std.sys.Clock.Live } {
         let s = studio()?
         let ask = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"edit\",\"arguments\":{\"steps\":\"fill 0,0,0 stoen\"}}}"
         let good = clot.mcp.reply(mut s, std.bytes.of_str(ask.replace("stoen", "stone"))) ?? ""
@@ -257,5 +257,41 @@ test "the server answers calls, tells what went wrong, and is silent for notific
         let c = std.json.Cursor.new(std.bytes.of_str(clot.mcp.tools()))
         assert c.field("tools")?.index(5)?.field("name")?.as_str()? == "save"
         assert c.field("tools")?.index(2)?.field("inputSchema")?.field("properties")?.field("size")?.field("type")?.as_str()? == "string"
+    }
+}
+
+/// The picture of the graphics card beside that of the processor. Without a card there is nothing to compare.
+test "the graphics card draws what the processor draws" {
+    provide { std.Unsafe } {
+        provide { std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
+            let s = studio()?
+            s.edit("fill 0..9,0,0..9 stone\nball 4,4,4 3 oak_planks hollow\nfill 8,1..3,8 glowstone\nroof 0..4,1,6..9 oak_stairs x\nfill 7,1,1..3 oak_fence")?
+            s.hurry()
+            if s.fast {
+                for more in ["--view south-east", "--view top", "--time night", "--flat --fov 60"] {
+                    let steps = clot.steps.Steps.new()
+                    let args: Vec<str> = []
+                    for w in more.split(" ") { args.push(w.clone()) }
+                    args.append_cloned(["--size", "240x160", "--fine", "2"])
+                    let card = s.look(args, mut steps)?.0
+                    s.fast = false
+                    let own = s.look(args, mut steps)?.0
+                    s.fast = true
+                    let far: u64 = 0
+                    for i in 0..own.colour.len() {
+                        for shift in [0u32, 8, 16] {
+                            let a = (own.colour[i] >> shift & 255).to_i64()
+                            let b = (card.colour[i] >> shift & 255).to_i64()
+                            if (a - b).abs() > 16 {
+                                far += 1
+                                break
+                            }
+                        }
+                    }
+                    // Right on an edge the two may round to different sides.
+                    assert far * 200 < own.colour.len()
+                }
+            }
+        }
     }
 }

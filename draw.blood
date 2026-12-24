@@ -3,6 +3,8 @@ namespace clot.draw
 
 /// Drawn at this many times the size and then shrunk, for smooth edges.
 const FINE: u64 = 2
+/// The same for the graphics card, which has more to spare.
+const FINER: u64 = 4
 const MAX_SIDE: u64 = 4096
 const WORLD: i64 = clot.litematic.WORLD
 /// The longest name of a label, in bytes.
@@ -47,6 +49,10 @@ pub struct Options {
     pub terse: bool = false
     /// The eye goes where this area fills the picture. The rest is drawn too.
     pub focus: Option<clot.edit.Area> = Option.None
+    /// Draws on the graphics card.
+    pub gpu: bool = false
+    /// At how many times the size it is drawn, if not as usual.
+    pub fine: Option<u64> = Option.None
     /// Only this part of the build is drawn.
     pub only: Option<clot.edit.Area> = Option.None
 }
@@ -140,6 +146,10 @@ pub fn options(args: Vec<str>) -> Options fails { clot.Bad } {
             o.flat = true
             continue
         }
+        if a == "--gpu" {
+            o.gpu = true
+            continue
+        }
         if a == "--no-entities" {
             o.empty = true
             continue
@@ -148,7 +158,7 @@ pub fn options(args: Vec<str>) -> Options fails { clot.Bad } {
             o.dark = true
             continue
         }
-        if !(a is "--view" | "--from" | "--to" | "--size" | "--cut" | "--fov" | "--pitch" | "--origin" | "--label" | "--labels" | "--time" | "--focus" | "--only") {
+        if !(a is "--view" | "--from" | "--to" | "--size" | "--cut" | "--fov" | "--pitch" | "--origin" | "--label" | "--labels" | "--time" | "--focus" | "--only" | "--fine") {
             fail bad("there is no option $a; `clot help` lists them all")
         }
         if i == args.len() { fail bad("$a needs a value after it; see `clot help`") }
@@ -162,6 +172,10 @@ pub fn options(args: Vec<str>) -> Options fails { clot.Bad } {
             viewed = true
         } else if a == "--focus" {
             o.focus = .Some(clot.edit.area(v)?)
+        } else if a == "--fine" {
+            let n = std.num.parse_u64(v) ?? 0
+            if n < 1 || n > 4 { fail bad("--fine takes 1 to 4, not \"$v\"") }
+            o.fine = .Some(n)
         } else if a == "--only" {
             o.only = .Some(clot.edit.area(v)?)
         } else if a == "--time" {
@@ -399,12 +413,13 @@ priv fn gloom(o: Options, dark: Vec<[i64; 3]>, cut: i64) -> str {
     out
 }
 
-/// The sun with what it sees of a drawing.
-priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.raster.Texture>, hour: clot.hour.Hour) -> clot.raster.Sun needs { std.tasks.Tasks } {
+/// The sun with what it sees of a drawing. The graphics card draws that by itself.
+priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.raster.Texture>, hour: clot.hour.Hour, card: bool) -> clot.raster.Sun needs { std.tasks.Tasks } {
     if !hour.sunny() { return clot.raster.no_sun() }
     let (c, wide, deep) = clot.camera.from_sun(vec(d.low), vec(d.high), hour.sun)
-    let seen = clot.raster.Sheet.new(SUN, SUN, 0)
-    clot.raster.draw(mut seen, d.quads, textures, c.matrix)
+    let side = if card { 0 } else { SUN }
+    let seen = clot.raster.Sheet.new(side, side, 0)
+    if !card { clot.raster.draw(mut seen, d.quads, textures, c.matrix) }
     clot.raster.Sun { seen: move seen, matrix: c.matrix, beam: hour.beam, span: deep, grain: wide / SUN.to_f32() }
 }
 
@@ -416,6 +431,22 @@ pub fn picture(given: Options, jar: [u8], file: [u8]) -> (clot.raster.Canvas, st
 
 /// The same from the opened jar, with a note of how long each step took.
 pub fn show(given: Options, move files: clot.jar.Jar, file: [u8], mut steps: clot.steps.Steps) -> (clot.raster.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+    let (o, l, s, font) = staged(given, move files, file, mut steps)?
+    let held = nothing_held()
+    held.ready(o, mut l, mut s, false, mut steps)?
+    compose(o, s, l, held, font, mut steps)?
+}
+
+/// The same from the graphics card.
+pub fn show_on(mut card: clot.gpu.Card, given: Options, move files: clot.jar.Jar, file: [u8], mut steps: clot.steps.Steps) -> (clot.raster.Canvas, str) needs { std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error } {
+    let (o, l, s, font) = staged(given, move files, file, mut steps)?
+    let held = nothing_held()
+    held.ready(o, mut l, mut s, true, mut steps)?
+    compose_on(mut card, o, s, l, held, font, mut steps)?
+}
+
+/// Reads all that a picture needs. The options come back with the origin that the file names.
+priv fn staged(given: Options, move files: clot.jar.Jar, file: [u8], mut steps: clot.steps.Steps) -> (Options, clot.bake.Library, clot.scene.Scene, Option<clot.font.Font>) fails { clot.Bad, clot.assets.Error } {
     let o = given.clone()
     let read = clot.litematic.open(file) catch { e => fail bad("${o.file}: ${clot.litematic_error(e)}") }
     if o.origin is .None && read.origin is .Some(p) {
@@ -444,30 +475,30 @@ pub fn show(given: Options, move files: clot.jar.Jar, file: [u8], mut steps: clo
     let s = clot.scene.build(mut l, move regions, std.i64.MAX)?
     steps.done("models")
     if given.origin.is_some() { o.named = true }
-    let held = nothing_held()
-    held.ready(o, mut l, mut s, mut steps)?
-    compose(o, s, l, held, font, mut steps)?
+    (move o, move l, move s, move font)
 }
 
 /// What the pictures of a scene share, however one looks at it: its faces with their light, and what the sun sees.
 pub struct Held {
     /// What it was made for. Empty if nothing is held.
     pub key: str
+    /// Counts the drawings.
+    number: u64
     drawing: clot.scene.Drawing
     sun: clot.raster.Sun
     dark: Vec<[i64; 3]>
 }
 
 pub fn nothing_held() -> Held {
-    Held { key: "", drawing: clot.scene.Drawing { quads: [], panes: [], water: .None, low: [0, 0, 0], high: [0, 0, 0] }, sun: clot.raster.no_sun(), dark: [] }
+    Held { key: "", number: 0, drawing: clot.scene.Drawing { quads: [], panes: [], water: .None, low: [0, 0, 0], high: [0, 0, 0] }, sun: clot.raster.no_sun(), dark: [] }
 }
 
 priv fn hour_of(o: Options) -> clot.hour.Hour { if o.flat { clot.hour.flat() } else { clot.hour.named(o.time ?? "day") ?? clot.hour.flat() } }
 
 /// Makes what the options need, unless it is held already. Whoever changes the scene has to empty the key.
-pub fn Held.ready(mut h: Held, o: Options, mut l: clot.bake.Library, mut s: clot.scene.Scene, mut steps: clot.steps.Steps) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+pub fn Held.ready(mut h: Held, o: Options, mut l: clot.bake.Library, mut s: clot.scene.Scene, card: bool, mut steps: clot.steps.Steps) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let cut = if o.cut is .Some(y) { y - base(o)[1] } else { std.i64.MAX }
-    let key = "$cut ${o.time ?? "day"} ${o.flat} ${o.dark}"
+    let key = "$cut ${o.time ?? "day"} ${o.flat} ${o.dark} $card"
     if h.key == key { return }
     h.key = ""
     s.cut = cut
@@ -487,7 +518,8 @@ pub fn Held.ready(mut h: Held, o: Options, mut l: clot.bake.Library, mut s: clot
         d.mark(drawn, clot.bake.danger(mut l))
     }
     steps.done("faces")
-    h.sun = shine(d, l.textures, hour)
+    h.number += 1
+    h.sun = shine(d, l.textures, hour, card)
     h.drawing = move d
     h.dark = move dark
     h.key = move key
@@ -499,9 +531,17 @@ pub fn compose(o: Options, s: clot.scene.Scene, l: clot.bake.Library, held: Held
     paint(o, s, l, held.drawing, held.sun, held.dark, font, mut steps)?
 }
 
-priv fn paint(o: Options, s: clot.scene.Scene, l: clot.bake.Library, d: clot.scene.Drawing, sun: clot.raster.Sun, dark: Vec<[i64; 3]>, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.raster.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+/// Where the eye is, and what the names and numbers of a picture need.
+struct Aim {
+    camera: clot.camera.Camera
+    line: str
+    scale: i64
+    extent: clot.grid.Extent
+    ruled: bool
+}
+
+priv fn aim(o: Options, s: clot.scene.Scene, d: clot.scene.Drawing, font: Option<clot.font.Font>) -> Aim fails { clot.Bad } {
     let b = base(o)
-    let hour = hour_of(o)
     if d.quads.len() + d.panes.len() == 0 {
         fail bad(if o.cut is .Some(y) { "there is nothing at or below layer $y; the build has layers ${b[1]} to ${b[1] + s.size[1].to_i64() - 1}" } else { "${o.file} has no block that can be seen" })
     }
@@ -515,37 +555,96 @@ priv fn paint(o: Options, s: clot.scene.Scene, l: clot.bake.Library, d: clot.sce
         rim = (beside.to_f32() / o.w.to_f32(), over.to_f32() / o.h.to_f32())
     }
     let (c, line) = camera(o, d, rim)?
-    let big = clot.raster.Sheet.new(o.w * FINE, o.h * FINE, hour.backdrop)
-    if hour.flat { clot.raster.draw(mut big, d.quads, l.textures, c.matrix) } else { clot.raster.draw_lit(mut big, d.quads, l.textures, c.matrix, sun) }
-    let spots: Vec<clot.label.Spot> = []
-    let outside: Vec<str> = []
-    let covered: Vec<str> = []
-    let strange: Vec<str> = []
+    Aim { camera: move c, line: move line, scale, extent: move extent, ruled }
+}
+
+/// The names of a picture: where they go, and which don't.
+struct Names {
+    spots: Vec<clot.label.Spot>
+    outside: Vec<str>
+    covered: Vec<str>
+    strange: Vec<str>
+}
+
+/// Finds the named blocks among the solid ones, as what lies behind glass and water can be seen.
+priv fn names(o: Options, s: clot.scene.Scene, d: clot.scene.Drawing, a: Aim, big: clot.raster.Sheet) -> Names {
+    let b = base(o)
+    let n = Names { spots: [], outside: [], covered: [], strange: [] }
     for name in o.labels {
         let at: [i64; 3] = [name.at[0] - b[0], name.at[1] - b[1], name.at[2] - b[2]]
         for i in 0u64..3 {
             if at[i] < 0 || at[i] >= s.size[i].to_i64() {
-                strange.push("${name.text} at ${triple(name.at)}")
+                n.strange.push("${name.text} at ${triple(name.at)}")
                 break
             }
         }
-        if clot.label.find(big, c, clot.label.Label { at, text: name.text.clone() }) is .Some(found) {
-            if found.hidden { covered.push(name.text.clone()) }
-            spots.push(move found)
+        if clot.label.find(big, a.camera, clot.label.Label { at, text: name.text.clone() }) is .Some(found) {
+            if found.hidden { n.covered.push(name.text.clone()) }
+            n.spots.push(move found)
         } else {
-            outside.push(name.text.clone())
+            n.outside.push(name.text.clone())
         }
     }
-    if o.grid && !ruled {
+    if o.grid && !a.ruled {
         for name in corners(o, s, d) {
-            if clot.label.find(big, c, name) is .Some(at) { spots.push(move at) } else { outside.push(name.text.clone()) }
+            if clot.label.find(big, a.camera, name) is .Some(at) { n.spots.push(move at) } else { n.outside.push(name.text.clone()) }
         }
     }
-    let panes = d.far_first(c)
-    if hour.flat { clot.raster.draw(mut big, panes, l.textures, c.matrix) } else { clot.raster.draw_lit(mut big, panes, l.textures, c.matrix, sun) }
-    if d.water is .Some(t) {
-        if s.wet(c.eye) { clot.raster.dive(mut big, clot.raster.Lens.of(c.matrix, !hour.flat), clot.bake.mean(l.textures[t])) }
+    n
+}
+
+/// The colour of the water in which the eye is.
+priv fn dived(s: clot.scene.Scene, l: clot.bake.Library, d: clot.scene.Drawing, c: clot.camera.Camera) -> Option<u32> {
+    if d.water is .Some(t) { if s.wet(c.eye) { return .Some(clot.bake.mean(l.textures[t])) } }
+    .None
+}
+
+priv fn paint(o: Options, s: clot.scene.Scene, l: clot.bake.Library, d: clot.scene.Drawing, sun: clot.raster.Sun, dark: Vec<[i64; 3]>, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.raster.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+    let hour = hour_of(o)
+    let a = aim(o, s, d, font)?
+    let fine = o.fine ?? FINE
+    let big = clot.raster.Sheet.new(o.w * fine, o.h * fine, hour.backdrop)
+    if hour.flat { clot.raster.draw(mut big, d.quads, l.textures, a.camera.matrix) } else { clot.raster.draw_lit(mut big, d.quads, l.textures, a.camera.matrix, sun) }
+    let n = names(o, s, d, a, big)
+    let panes = d.far_first(a.camera)
+    if hour.flat { clot.raster.draw(mut big, panes, l.textures, a.camera.matrix) } else { clot.raster.draw_lit(mut big, panes, l.textures, a.camera.matrix, sun) }
+    if dived(s, l, d, a.camera) is .Some(water) { clot.raster.dive(mut big, clot.raster.Lens.of(a.camera.matrix, !hour.flat), water) }
+    let blank = big.written() == 0
+    steps.done("draw")
+    let small = clot.raster.shrink(big, fine)
+    steps.done("shrink")
+    let out = tell(o, s, l, d, dark, a, n, font, blank, mut small)
+    steps.done("names")
+    (move small, move out)
+}
+
+/// The same picture from the graphics card.
+pub fn compose_on(mut card: clot.gpu.Card, o: Options, s: clot.scene.Scene, l: clot.bake.Library, held: Held, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.raster.Canvas, str) needs { clot.gpu.Screen } fails { clot.Bad } {
+    let hour = hour_of(o)
+    let a = aim(o, s, held.drawing, font)?
+    let fine = o.fine ?? FINER
+    let panes = held.drawing.far_first(a.camera)
+    let job = clot.gpu.Job { key: "${held.number}", camera: a.camera.clone(), w: o.w, h: o.h, fine, backdrop: hour.backdrop, lit: !hour.flat, dive: dived(s, l, held.drawing, a.camera), depths: o.labels.len() > 0 || o.grid && !a.ruled }
+    let p = clot.gpu.Screen.picture(mut card, job, held.drawing, l.textures, held.sun, panes)?
+    let n = names(o, s, held.drawing, a, clot.raster.sheet_of(if job.depths { o.w * fine } else { 0 }, if job.depths { o.h * fine } else { 0 }, p.depths))
+    let blank = true
+    for c in p.canvas.colour {
+        if c != p.canvas.colour[0] {
+            blank = false
+            break
+        }
     }
+    steps.done("draw")
+    let out = tell(o, s, l, held.drawing, held.dark, a, n, font, blank && p.canvas.colour[0] == hour.backdrop, mut p.canvas)
+    steps.done("names")
+    (move p.canvas, move out)
+}
+
+/// Writes names and numbers into the picture, and says what there is to say about it.
+priv fn tell(o: Options, s: clot.scene.Scene, l: clot.bake.Library, d: clot.scene.Drawing, dark: Vec<[i64; 3]>, a: Aim, n: Names, font: Option<clot.font.Font>, blank: bool, mut small: clot.raster.Canvas) -> str {
+    let b = base(o)
+    let hour = hour_of(o)
+    let c = a.camera.clone()
     let last = outer(o, [s.size[0].to_i64() - 1, s.size[1].to_i64() - 1, s.size[2].to_i64() - 1])
     let out = ""
     if o.terse {
@@ -556,7 +655,7 @@ priv fn paint(o: Options, s: clot.scene.Scene, l: clot.bake.Library, d: clot.sce
         if s.origin[0] != 0 || s.origin[1] != 0 || s.origin[2] != 0 {
             out.push(", which the file has at ${s.origin[0]},${s.origin[1]},${s.origin[2]}")
         }
-        out.push("\n$line\n")
+        out.push("\n${a.line}\n")
         out.push("in the picture: x (east) runs ${c.runs(math.Vec3.X)}; z (south) runs ${c.runs(math.Vec3.Z)}; y (up) runs ${c.runs(math.Vec3.Y)}\n")
     }
     if o.cut is .Some(y) && !o.terse { out.push("cut: only layers ${b[1]} to $y are drawn\n") }
@@ -569,25 +668,21 @@ priv fn paint(o: Options, s: clot.scene.Scene, l: clot.bake.Library, d: clot.sce
         if solid { out.push("careful: the eye is inside a block of ${around.id}\n") }
     }
     if o.dark { out.push(gloom(o, dark, s.cut)) }
-    if big.written() == 0 { out.push("careful: nothing of the build is in this picture; its blocks are from ${spot(o, vec(d.low))} to ${spot(o, vec(d.high))}\n") }
-    steps.done("draw")
-    let small = clot.raster.shrink(big, FINE)
-    steps.done("shrink")
+    if blank { out.push("careful: nothing of the build is in this picture; its blocks are from ${spot(o, vec(d.low))} to ${spot(o, vec(d.high))}\n") }
     if font is .Some(letters) {
         let taken: Vec<clot.font.Box> = []
-        if ruled {
-            let (rulers, how) = clot.grid.paint(mut small, letters, extent, map_box(c, d, o), scale, o.step)
+        if a.ruled {
+            let (rulers, how) = clot.grid.paint(mut small, letters, a.extent, map_box(c, d, o), a.scale, o.step)
             taken = move rulers
             if !o.terse { out.push(how) }
         } else if o.grid && !o.terse {
             out.push("corners: each name is the x,y,z of the top block of the ground at a corner of what is drawn\n")
         }
-        clot.label.paint(mut small, letters, spots, taken, scale)
+        clot.label.paint(mut small, letters, n.spots, taken, a.scale)
     }
-    if covered.len() > 0 { out.push("hidden behind other blocks, and marked so: ${std.text.join(covered, "; ")}\n") }
-    if strange.len() > 0 { out.push("careful: labels outside of the build: ${std.text.join(strange, "; ")}\n") }
-    if outside.len() > 0 { out.push("not in this picture: ${std.text.join(outside, "; ")}\n") }
+    if n.covered.len() > 0 { out.push("hidden behind other blocks, and marked so: ${std.text.join(n.covered, "; ")}\n") }
+    if n.strange.len() > 0 { out.push("careful: labels outside of the build: ${std.text.join(n.strange, "; ")}\n") }
+    if n.outside.len() > 0 { out.push("not in this picture: ${std.text.join(n.outside, "; ")}\n") }
     if !o.terse { out.push(doubts(s, l, !hour.flat || o.dark)) }
-    steps.done("names")
-    (move small, move out)
+    out
 }
