@@ -30,14 +30,34 @@ pub struct Texture {
     pub texels: Vec<u32>
 }
 
+/// A finished picture.
 pub struct Canvas {
     pub w: u64
     pub h: u64
     pub colour: Vec<u32>
+}
+
+/// Rows of a band. It can be divided by every number that a picture is shrunk by.
+const ROWS: u64 = 48
+/// Quads that one core prepares at a time.
+const BATCH: u64 = 1024
+
+/// Some rows of a sheet, which one core draws by itself.
+struct Band {
+    /// Its first row.
+    top: i64
+    colour: Vec<u32>
     /// Larger is nearer, 0 is infinitely far. With perspective it is one over the distance.
-    pub depth: Vec<f32>
+    depth: Vec<f32>
     /// Pixels written, also those that a nearer face wrote over later.
-    pub written: u64
+    written: u64
+}
+
+/// A picture that is being drawn, in bands, so that all cores can work on it at once.
+pub struct Sheet {
+    pub w: u64
+    pub h: u64
+    priv bands: Vec<Band>
 }
 
 /// A corner: its place in the world, and in its texture from 0 to 1.
@@ -74,7 +94,7 @@ pub struct Quad {
 
 /// The light of the sun, with a depth picture taken from there: what that one doesn't show lies in the shadow.
 pub struct Sun {
-    pub seen: Canvas
+    pub seen: Sheet
     pub matrix: math.Mat4
     /// What it adds to red, green and blue of a face that looks straight at it.
     pub beam: math.Vec3
@@ -84,7 +104,7 @@ pub struct Sun {
 }
 
 /// No sun, for the night and for flat pictures.
-pub fn no_sun() -> Sun { Sun { seen: Canvas.new(0, 0, 0), matrix: math.Mat4.IDENTITY, beam: math.Vec3.ZERO, span: 1.0, grain: 0.0 } }
+pub fn no_sun() -> Sun { Sun { seen: Sheet.new(0, 0, 0), matrix: math.Mat4.IDENTITY, beam: math.Vec3.ZERO, span: 1.0, grain: 0.0 } }
 
 /// Whether the sun reaches a point, given as pixels of its picture and what the depth buffer holds there.
 @inline
@@ -93,7 +113,7 @@ priv fn Sun.reaches(s: Sun, x: f32, y: f32, front: f32) -> bool {
     let i = x.to_u64()
     let j = y.to_u64()
     if i >= s.seen.w || j >= s.seen.h { return true }
-    front >= s.seen.depth[j * s.seen.w + i]
+    front >= s.seen.deep(i, j)
 }
 
 /// How far things are, from what the depth buffer holds, and what water does over such a way.
@@ -142,16 +162,47 @@ struct Plane {
     dy: f32
 }
 
-pub fn Canvas.new(w: u64, h: u64, sky: u32) -> Canvas {
-    Canvas { w, h, colour: Vec.filled(w * h, sky), depth: Vec.filled(w * h, 0.0), written: 0 }
+pub fn Canvas.new(w: u64, h: u64, sky: u32) -> Canvas { Canvas { w, h, colour: Vec.filled(w * h, sky) } }
+
+pub fn Sheet.new(w: u64, h: u64, sky: u32) -> Sheet {
+    let bands: Vec<Band> = []
+    let y: u64 = 0
+    while y < h {
+        let n = std.num.min(ROWS, h - y) * w
+        bands.push(Band { top: y.to_i64(), colour: Vec.filled(n, sky), depth: Vec.filled(n, 0.0), written: 0 })
+        y += ROWS
+    }
+    Sheet { w, h, bands: move bands }
 }
 
-pub fn Canvas.clear(mut c: Canvas, sky: u32) {
-    std.slice.fill(mut c.colour.view_of_mut(), sky)
-    std.slice.fill(mut c.depth.view_of_mut(), 0.0)
-    c.written = 0
+pub fn Sheet.clear(mut s: Sheet, sky: u32) needs { std.tasks.Tasks } {
+    std.tasks.par_for_chunks_mut(mut s.bands, 1) { _, mut some =>
+        for b in mut some {
+            std.slice.fill(mut b.colour.view_of_mut(), sky)
+            std.slice.fill(mut b.depth.view_of_mut(), 0.0)
+            b.written = 0
+        }
+    }
 }
 
+/// What the depth buffer holds at a pixel.
+@inline
+pub fn Sheet.deep(s: Sheet, x: u64, y: u64) -> f32 { s.bands[y / ROWS].depth[y % ROWS * s.w + x] }
+
+pub fn Sheet.pixel(s: Sheet, x: u64, y: u64) -> u32 { s.bands[y / ROWS].colour[y % ROWS * s.w + x] }
+
+pub fn Sheet.written(s: Sheet) -> u64 {
+    let n: u64 = 0
+    for b in s.bands { n += b.written }
+    n
+}
+
+/// The picture as it is, not shrunk.
+pub fn Sheet.flat(s: Sheet) -> Canvas {
+    let out: Vec<u32> = Vec.with_capacity(s.w * s.h)
+    for b in s.bands { out.append_cloned(b.colour) }
+    Canvas { w: s.w, h: s.h, colour: move out }
+}
 /// The picture as RGBA bytes.
 pub fn Canvas.image(c: Canvas) -> image.Image {
     let out: Vec<u8> = Vec.filled(c.w * c.h * 4, 0)
@@ -327,18 +378,30 @@ pub fn mix(under: u32, over: u32, keep: u32) -> u32 {
 }
 
 /// The eye is in water: all that is seen is seen through it, up to the first face or the water's end.
-pub fn dive(mut c: Canvas, l: Lens, water: u32) {
-    for i in 0..c.colour.len() {
-        let way = step_of(l.ahead(c.depth[i]) * l.aslant(c.w, c.h, (i % c.w).to_i64(), (i / c.w).to_i64()))
-        c.colour[i] = mix(c.colour[i], light_of(water, l.glow[way]), l.keep[way])
+pub fn dive(mut s: Sheet, l: Lens, water: u32) needs { std.tasks.Tasks } {
+    let w = s.w
+    let h = s.h
+    std.tasks.par_for_chunks_mut(mut s.bands, 1) { _, mut some =>
+        for b in mut some {
+            for i in 0..b.colour.len() {
+                let way = step_of(l.ahead(b.depth[i]) * l.aslant(w, h, (i % w).to_i64(), b.top + (i / w).to_i64()))
+                b.colour[i] = mix(b.colour[i], light_of(water, l.glow[way]), l.keep[way])
+            }
+        }
     }
 }
 
-priv fn triangle(mut c: Canvas, l: Lens, a: Spot, b: Spot, d: Spot, t: Texture, q: Quad, back: bool, lit: bool, sun: Sun) {
+/// Draws the part of a triangle that lies in a band of a picture of `w` by `h`.
+priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot, t: Texture, q: Quad, back: bool, lit: bool, sun: Sun) {
     let light = q.light
     let kind = q.kind
     let twice = edge(a, b, d.x, d.y)
     if twice <= 0 { return }
+    let top = std.num.max(floor_div(std.num.min(a.y, std.num.min(b.y, d.y)), SUB), c.top)
+    let end = std.num.min(floor_div(std.num.max(a.y, std.num.max(b.y, d.y)), SUB) + 1, c.top + (c.colour.len() / w).to_i64())
+    let left = std.num.max(floor_div(std.num.min(a.x, std.num.min(b.x, d.x)), SUB), 0)
+    let right = std.num.min(floor_div(std.num.max(a.x, std.num.max(b.x, d.x)), SUB) + 1, w.to_i64())
+    if top >= end || left >= right { return }
     let area = twice.to_f32() / (SUB * SUB).to_f32()
     let near = plane_of(a, b, d, a.near, b.near, d.near, area)
     let front = plane_of(a, b, d, a.front, b.front, d.front, area)
@@ -350,11 +413,6 @@ priv fn triangle(mut c: Canvas, l: Lens, a: Spot, b: Spot, d: Spot, t: Texture, 
         for i in 0u64..(if shone { 6 } else { 3 }) { rest[i] = plane_of(a, b, d, a.more[i + 2], b.more[i + 2], d.more[i + 2], area) }
     }
     let beam = sun.beam.scale(q.sun)
-    let top = std.num.max(floor_div(std.num.min(a.y, std.num.min(b.y, d.y)), SUB), 0)
-    let end = std.num.min(floor_div(std.num.max(a.y, std.num.max(b.y, d.y)), SUB) + 1, c.h.to_i64())
-    let left = std.num.max(floor_div(std.num.min(a.x, std.num.min(b.x, d.x)), SUB), 0)
-    let right = std.num.min(floor_div(std.num.max(a.x, std.num.max(b.x, d.x)), SUB) + 1, c.w.to_i64())
-    if top >= end || left >= right { return }
     let half = SUB / 2
     let s0 = (a.y - b.y) * SUB
     let s1 = (b.y - d.y) * SUB
@@ -373,7 +431,7 @@ priv fn triangle(mut c: Canvas, l: Lens, a: Spot, b: Spot, d: Spot, t: Texture, 
         narrow(edge(b, d, half, py) + bias(b, d), s1, mut from, mut to)
         narrow(edge(d, a, half, py) + bias(d, a), s2, mut from, mut to)
         if from >= to { continue }
-        let row = y.to_u64() * c.w
+        let row = (y - c.top).to_u64() * w
         let begin = row + from.to_u64()
         let stop = row + to.to_u64()
         let depth = c.depth.slice_mut(begin, stop)
@@ -393,18 +451,18 @@ priv fn triangle(mut c: Canvas, l: Lens, a: Spot, b: Spot, d: Spot, t: Texture, 
             let f = f0 + front.dx * k
             // Of two faces in one place the later counts: the game lays coloured grass over the side of its block so.
             if f >= depth[i] {
-                let w = 1.0 / (n0 + near.dx * k)
-                let tx = std.num.clamp(((u0 + us.dx * k) * w * tw).to_i64(), 0, last_x)
-                let ty = std.num.clamp(((v0 + vs.dx * k) * w * th).to_i64(), 0, last_y)
+                let far = 1.0 / (n0 + near.dx * k)
+                let tx = std.num.clamp(((u0 + us.dx * k) * far * tw).to_i64(), 0, last_x)
+                let ty = std.num.clamp(((v0 + vs.dx * k) * far * th).to_i64(), 0, last_y)
                 let texel = texels[(ty * (last_x + 1) + tx).to_u64()]
                 // Leaves, glass panes and flowers have holes.
                 let alpha = texel >> 24
                 if alpha < HOLE { continue }
                 if lit {
-                    let r = (r0[0] + rest[0].dx * k) * w
-                    let g = (r0[1] + rest[1].dx * k) * w
-                    let b = (r0[2] + rest[2].dx * k) * w
-                    if shone && sun.reaches((r0[3] + rest[3].dx * k) * w, (r0[4] + rest[4].dx * k) * w, (r0[5] + rest[5].dx * k) * w) {
+                    let r = (r0[0] + rest[0].dx * k) * far
+                    let g = (r0[1] + rest[1].dx * k) * far
+                    let b = (r0[2] + rest[2].dx * k) * far
+                    if shone && sun.reaches((r0[3] + rest[3].dx * k) * far, (r0[4] + rest[4].dx * k) * far, (r0[5] + rest[5].dx * k) * far) {
                         r += beam.x
                         g += beam.y
                         b += beam.z
@@ -415,7 +473,7 @@ priv fn triangle(mut c: Canvas, l: Lens, a: Spot, b: Spot, d: Spot, t: Texture, 
                     } else if kind == .Clear {
                         colour[i] = mix(colour[i], seen, 255 - alpha)
                     } else if !back {
-                        let way = step_of((l.ahead(depth[i]) - l.ahead(f)) * l.aslant(c.w, c.h, from + i.to_i64(), y))
+                        let way = step_of((l.ahead(depth[i]) - l.ahead(f)) * l.aslant(w, h, from + i.to_i64(), y))
                         colour[i] = mix(colour[i], light_of(seen, l.glow[way]), (255 - alpha) * l.keep[way] >> 8)
                     }
                 } else if kind == .Solid {
@@ -424,7 +482,7 @@ priv fn triangle(mut c: Canvas, l: Lens, a: Spot, b: Spot, d: Spot, t: Texture, 
                     colour[i] = mix(colour[i], light_of(texel, light), 255 - alpha)
                 } else if !back {
                     // What is behind the water's skin is where the water ends, or the first thing that lies in it.
-                    let way = step_of((l.ahead(depth[i]) - l.ahead(f)) * l.aslant(c.w, c.h, from + i.to_i64(), y))
+                    let way = step_of((l.ahead(depth[i]) - l.ahead(f)) * l.aslant(w, h, from + i.to_i64(), y))
                     colour[i] = mix(colour[i], light_of(texel, light * l.glow[way] >> 8), (255 - alpha) * l.keep[way] >> 8)
                 }
                 depth[i] = f
@@ -436,15 +494,14 @@ priv fn triangle(mut c: Canvas, l: Lens, a: Spot, b: Spot, d: Spot, t: Texture, 
 }
 
 /// Draws every quad that faces the camera, in the order given: solid ones first, then the others from far to near.
-pub fn draw(mut c: Canvas, quads: [Quad], textures: [Texture], camera: math.Mat4) {
-    paint(mut c, quads, textures, camera, false, no_sun())
+pub fn draw(mut s: Sheet, quads: [Quad], textures: [Texture], camera: math.Mat4) needs { std.tasks.Tasks } {
+    paint(mut s, quads, textures, camera, false, no_sun())
 }
 
 /// The same with the light of their corners, and of the sun if there is one.
-pub fn draw_lit(mut c: Canvas, quads: [Quad], textures: [Texture], camera: math.Mat4, sun: Sun) {
-    paint(mut c, quads, textures, camera, true, sun)
+pub fn draw_lit(mut s: Sheet, quads: [Quad], textures: [Texture], camera: math.Mat4, sun: Sun) needs { std.tasks.Tasks } {
+    paint(mut s, quads, textures, camera, true, sun)
 }
-
 /// The place of a quad's corner in the picture of the sun. It is taken a little before the face, so that this one doesn't
 /// lie in its own shadow.
 priv fn Sun.place(s: Sun, p: math.Vec3, out: math.Vec3) -> [f32; 3] {
@@ -452,80 +509,137 @@ priv fn Sun.place(s: Sun, p: math.Vec3, out: math.Vec3) -> [f32; 3] {
     [(v.x + 1.0) * 0.5 * s.seen.w.to_f32(), (1.0 - v.y) * 0.5 * s.seen.h.to_f32(), 2.0 - v.z + SLACK / s.span]
 }
 
-priv fn paint(mut c: Canvas, quads: [Quad], textures: [Texture], camera: math.Mat4, lit: bool, sun: Sun) {
+/// A quad on the screen: its corners among those of its batch, and the first and last row that it can touch.
+@derive(Copy)
+struct Shard {
+    quad: u64
+    from: u64
+    to: u64
+    top: i64
+    end: i64
+}
+
+/// Quads that are ready to be drawn, in their order.
+struct Batch {
+    shards: Vec<Shard>
+    spots: Vec<Spot>
+}
+
+/// Puts the quads from `first` up to `last` through the camera. Those that look away or lie beside the picture are left out.
+priv fn prepare(quads: [Quad], first: u64, last: u64, w: u64, h: u64, camera: math.Mat4, lit: bool, sun: Sun) -> Batch {
+    let out = Batch { shards: Vec.with_capacity(last - first), spots: Vec.with_capacity((last - first) * 4) }
     let poly: Vec<Clip> = Vec.with_capacity(16)
     let spare: Vec<Clip> = Vec.with_capacity(16)
-    let spots: Vec<Spot> = Vec.with_capacity(16)
-    let half_w = c.w.to_f32() * 0.5
-    let half_h = c.h.to_f32() * 0.5
+    let half_w = w.to_f32() * 0.5
+    let half_h = h.to_f32() * 0.5
     let sub = SUB.to_f32()
     let flat = is_flat(camera)
-    let lens = Lens.of(camera, lit)
-    for q in quads {
+    for number in first..last {
+        let q = quads[number]
         poly.clear()
         // Of its two diagonals the brighter one is the seam, so that a single dark corner stays small.
         let from: u64 = if lit && q.tones[0].y + q.tones[2].y > q.tones[1].y + q.tones[3].y { 1 } else { 0 }
         let shone = lit && q.sun > 0.0
-        let out = if shone { q.corners[1].at.sub(q.corners[0].at).cross(q.corners[2].at.sub(q.corners[0].at)).normalize_or_zero() } else { math.Vec3.ZERO }
+        let out_of = if shone { q.corners[1].at.sub(q.corners[0].at).cross(q.corners[2].at.sub(q.corners[0].at)).normalize_or_zero() } else { math.Vec3.ZERO }
         for n in 0u64..4 {
             let i = (n + from) % 4
             let k = q.corners[i]
             let p = camera.mul_vec4(k.at.extend(1.0))
             let more: [f32; 8] = [k.u, k.v, q.tones[i].x, q.tones[i].y, q.tones[i].z, 0.0, 0.0, 0.0]
             if shone {
-                let s = sun.place(k.at, out)
+                let s = sun.place(k.at, out_of)
                 for j in 0u64..3 { more[5 + j] = s[j] }
             }
             poly.push(Clip { x: p.x, y: p.y, z: p.z, w: p.w, more })
         }
         cut(mut poly, mut spare)
         if poly.len() < 3 { continue }
-        spots.clear()
+        let begin = out.spots.len()
+        let top = std.i64.MAX
+        let end = std.i64.MIN
+        let left = std.i64.MAX
+        let right = std.i64.MIN
         // Backwards: the screen's y runs down, which turns the corners round.
         for i in 0..poly.len() {
             let p = poly[poly.len() - 1 - i]
             let near = 1.0 / p.w
             let more = p.more
             for j in 0..EXTRAS { more[j] *= near }
-            spots.push(Spot {
-                x: ((p.x * near + 1.0) * half_w * sub).round().to_i64()
-                y: ((1.0 - p.y * near) * half_h * sub).round().to_i64()
-                near
-                front: if flat { 2.0 - p.z } else { near }
-                more
-            })
+            let x = ((p.x * near + 1.0) * half_w * sub).round().to_i64()
+            let y = ((1.0 - p.y * near) * half_h * sub).round().to_i64()
+            top = std.num.min(top, y)
+            end = std.num.max(end, y)
+            left = std.num.min(left, x)
+            right = std.num.max(right, x)
+            out.spots.push(Spot { x, y, near, front: if flat { 2.0 - p.z } else { near }, more })
         }
-        for i in 2..spots.len() {
-            triangle(mut c, lens, spots[0], spots[i - 1], spots[i], textures[q.texture], q, false, lit, sun)
-            // The far side of water is not seen, but it says where the water ends.
-            if q.kind == .Water { triangle(mut c, lens, spots[0], spots[i], spots[i - 1], textures[q.texture], q, true, lit, sun) }
+        let seen = q.kind == .Water
+        for i in begin + 2..out.spots.len() { seen = seen || edge(out.spots[begin], out.spots[i - 1], out.spots[i].x, out.spots[i].y) > 0 }
+        if !seen || end < 0 || right < 0 || top >= h.to_i64() * SUB || left >= w.to_i64() * SUB {
+            out.spots.truncate(begin)
+            continue
+        }
+        out.shards.push(Shard { quad: number, from: begin, to: out.spots.len(), top: floor_div(top, SUB), end: floor_div(end, SUB) })
+    }
+    out
+}
+
+/// First all cores prepare quads, a batch each, then they draw bands. Each band sees all quads in the order given, so the
+/// picture doesn't depend on the number of cores.
+priv fn paint(mut s: Sheet, quads: [Quad], textures: [Texture], camera: math.Mat4, lit: bool, sun: Sun) needs { std.tasks.Tasks } {
+    if quads.len() == 0 { return }
+    let w = s.w
+    let h = s.h
+    let lens = Lens.of(camera, lit)
+    let starts: Vec<u64> = []
+    for i in 0..(quads.len() + BATCH - 1) / BATCH { starts.push(i * BATCH) }
+    let batches = std.tasks.par_map_dynamic(starts, 1) { first => prepare(quads, first, std.num.min(first + BATCH, quads.len()), w, h, camera, lit, sun) }
+    std.tasks.par_for_chunks_mut(mut s.bands, 1) { _, mut some =>
+        for band in mut some {
+            let last = band.top + ROWS.to_i64() - 1
+            for b in batches {
+                for shard in b.shards {
+                    if shard.end < band.top || shard.top > last { continue }
+                    let q = quads[shard.quad]
+                    let t = textures[q.texture]
+                    for i in shard.from + 2..shard.to {
+                        triangle(mut band, w, h, lens, b.spots[shard.from], b.spots[i - 1], b.spots[i], t, q, false, lit, sun)
+                        // The far side of water is not seen, but it says where the water ends.
+                        if q.kind == .Water { triangle(mut band, w, h, lens, b.spots[shard.from], b.spots[i], b.spots[i - 1], t, q, true, lit, sun) }
+                    }
+                }
+            }
         }
     }
 }
 
-/// A picture `n` times smaller each way. Colours are mixed as light, not as the numbers in the file.
-pub fn shrink(c: Canvas, n: u64) -> Canvas {
+/// A picture `n` times smaller each way. Colours are mixed as light, not as the numbers in the file. `ROWS` can be divided by
+/// `n`.
+pub fn shrink(s: Sheet, n: u64) -> Canvas needs { std.tasks.Tasks } {
     let light: Vec<f32> = []
     for i in 0u64..256 { light.push(color.from_srgb_u8(i.to_u8())) }
     let back: Vec<u32> = []
     for i in 0u64..=4096 { back.push(color.to_srgb_u8(i.to_f32() / 4096.0).to_u32()) }
-    let out = Canvas.new(c.w / n, c.h / n, 0)
+    let out = Canvas.new(s.w / n, s.h / n, 0)
     let scale = 4096.0 / (n * n).to_f32()
-    for y in 0..out.h {
-        for x in 0..out.w {
-            let r: f32 = 0.0
-            let g: f32 = 0.0
-            let b: f32 = 0.0
-            for j in 0..n {
-                for i in 0..n {
-                    let p = c.colour[(y * n + j) * c.w + x * n + i]
-                    r += light[(p & 255).to_u64()]
-                    g += light[((p >> 8) & 255).to_u64()]
-                    b += light[((p >> 16) & 255).to_u64()]
+    let wide = out.w
+    std.tasks.par_for_chunks_mut(mut out.colour, wide * (ROWS / n)) { number, mut part =>
+        let from = s.bands[number].colour.view_of()
+        for y in 0..part.len() / wide {
+            for x in 0..wide {
+                let r: f32 = 0.0
+                let g: f32 = 0.0
+                let b: f32 = 0.0
+                for j in 0..n {
+                    for i in 0..n {
+                        let p = from[(y * n + j) * s.w + x * n + i]
+                        r += light[(p & 255).to_u64()]
+                        g += light[((p >> 8) & 255).to_u64()]
+                        b += light[((p >> 16) & 255).to_u64()]
+                    }
                 }
+                part[y * wide + x] = 0xff000000 | back[(r * scale + 0.5).to_u64()] | back[(g * scale + 0.5).to_u64()] << 8 | back[(b * scale + 0.5).to_u64()] << 16
             }
-            let at = y * out.w + x
-            out.colour[at] = 0xff000000 | back[(r * scale + 0.5).to_u64()] | back[(g * scale + 0.5).to_u64()] << 8 | back[(b * scale + 0.5).to_u64()] << 16
         }
     }
     out

@@ -73,16 +73,18 @@ priv fn count(t: clot.raster.Texture, colour: u32) -> u64 {
 }
 
 test "a line ends at the last word that fits, and only letters that glow have a rim" {
-    let f = clot.font.open(library()?.jar)?
-    // Fourteen letters of 6 and a space of 4 are 88 wide; one letter more is too much.
-    assert f.fit("aaaaaaa aaaaaaa", 90) == "aaaaaaa aaaaaaa" && f.fit("aaaaaaa aaaaaaaa", 90) == "aaaaaaa"
-    assert f.fit("aaaaaaaaaaaaaaaaaaaa", 90) == "aaaaaaaaaaaaaaa" && f.fit("", 90) == ""
-    let ink: u32 = 0xff112233
-    let rim: u32 = 0xff445566
-    let plain = page("a", ink, 0).picture(f)
-    assert plain.w == 96 && plain.h == 44 && count(plain, ink) == 40 && count(plain, 0) == 96 * 44 - 40
-    let glows = page("a", ink, rim).picture(f)
-    assert count(glows, ink) == 40 && count(glows, rim) == 7 * 10 - 40
+    provide { std.tasks.PoolTasks } {
+        let f = clot.font.open(library()?.jar)?
+        // Fourteen letters of 6 and a space of 4 are 88 wide; one letter more is too much.
+        assert f.fit("aaaaaaa aaaaaaa", 90) == "aaaaaaa aaaaaaa" && f.fit("aaaaaaa aaaaaaaa", 90) == "aaaaaaa"
+        assert f.fit("aaaaaaaaaaaaaaaaaaaa", 90) == "aaaaaaaaaaaaaaa" && f.fit("", 90) == ""
+        let ink: u32 = 0xff112233
+        let rim: u32 = 0xff445566
+        let plain = page("a", ink, 0).picture(f)
+        assert plain.w == 96 && plain.h == 44 && count(plain, ink) == 40 && count(plain, 0) == 96 * 44 - 40
+        let glows = page("a", ink, rim).picture(f)
+        assert count(glows, ink) == 40 && count(glows, rim) == 7 * 10 - 40
+    }
 }
 
 test "letters have two fifths of their colour, or all of it if they glow, and then shine by themselves" {

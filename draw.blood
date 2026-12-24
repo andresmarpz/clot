@@ -379,16 +379,16 @@ priv fn gloom(o: Options, dark: Vec<[i64; 3]>, cut: i64) -> str {
 }
 
 /// The sun with what it sees of a drawing.
-priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.raster.Texture>, hour: clot.hour.Hour) -> clot.raster.Sun {
+priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.raster.Texture>, hour: clot.hour.Hour) -> clot.raster.Sun needs { std.tasks.Tasks } {
     if !hour.sunny() { return clot.raster.no_sun() }
     let (c, wide, deep) = clot.camera.from_sun(vec(d.low), vec(d.high), hour.sun)
-    let seen = clot.raster.Canvas.new(SUN, SUN, 0)
+    let seen = clot.raster.Sheet.new(SUN, SUN, 0)
     clot.raster.draw(mut seen, d.quads, textures, c.matrix)
     clot.raster.Sun { seen: move seen, matrix: c.matrix, beam: hour.beam, span: deep, grain: wide / SUN.to_f32() }
 }
 
 /// Everything from the bytes of the files to the picture, with what there is to say about it.
-pub fn picture(given: Options, jar: [u8], file: [u8]) -> (clot.raster.Canvas, str) fails { clot.Bad, clot.assets.Error } {
+pub fn picture(given: Options, jar: [u8], file: [u8]) -> (clot.raster.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let o = given.clone()
     let read = clot.litematic.open(file) catch { e => fail bad("${o.file}: ${clot.litematic_error(e)}") }
     if o.origin is .None && read.origin is .Some(p) {
@@ -441,7 +441,7 @@ pub fn picture(given: Options, jar: [u8], file: [u8]) -> (clot.raster.Canvas, st
         rim = (beside.to_f32() / o.w.to_f32(), over.to_f32() / o.h.to_f32())
     }
     let (c, line) = camera(o, d, rim)?
-    let big = clot.raster.Canvas.new(o.w * FINE, o.h * FINE, hour.backdrop)
+    let big = clot.raster.Sheet.new(o.w * FINE, o.h * FINE, hour.backdrop)
     let sun = shine(d, l.textures, hour)
     if hour.flat { clot.raster.draw(mut big, d.quads, l.textures, c.matrix) } else { clot.raster.draw_lit(mut big, d.quads, l.textures, c.matrix, sun) }
     let spots: Vec<clot.label.Spot> = []
@@ -491,7 +491,7 @@ pub fn picture(given: Options, jar: [u8], file: [u8]) -> (clot.raster.Canvas, st
         if solid { out.push("careful: the eye is inside a block of ${around.id}\n") }
     }
     if o.dark { out.push(gloom(o, dark, s.cut)) }
-    if big.written == 0 { out.push("careful: nothing of the build is in this picture; its blocks are from ${spot(o, vec(d.low))} to ${spot(o, vec(d.high))}\n") }
+    if big.written() == 0 { out.push("careful: nothing of the build is in this picture; its blocks are from ${spot(o, vec(d.low))} to ${spot(o, vec(d.high))}\n") }
     let small = clot.raster.shrink(big, FINE)
     if font is .Some(letters) {
         let taken: Vec<clot.font.Box> = []

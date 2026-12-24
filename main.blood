@@ -86,7 +86,7 @@ priv fn save(c: clot.raster.Canvas, path: str) needs { std.sys.Fs } fails { std.
 }
 
 /// A cube seen from above a corner.
-priv fn cube(move texture: clot.raster.Texture) -> clot.raster.Canvas {
+priv fn cube(move texture: clot.raster.Texture) -> clot.raster.Canvas needs { std.tasks.Tasks } {
     let x = math.Vec3.new(1.0, 0.0, 0.0)
     let y = math.Vec3.new(0.0, 1.0, 0.0)
     let z = math.Vec3.new(0.0, 0.0, 1.0)
@@ -96,12 +96,12 @@ priv fn cube(move texture: clot.raster.Texture) -> clot.raster.Canvas {
         clot.bench.face(y.add(z), x, z.neg(), 0, 256)
     ]
     let eye = math.Mat4.look_at_rh(math.Vec3.new(2.2, 2.0, 2.6), math.Vec3.splat(0.5), y)
-    let c = clot.raster.Canvas.new(512, 512, 0xfff0c99c)
+    let c = clot.raster.Sheet.new(512, 512, 0xfff0c99c)
     clot.raster.draw(mut c, quads, [move texture], math.Mat4.perspective_rh_zo(0.6, 1.0, 0.05, 100.0).mul(eye))
-    c
+    c.flat()
 }
 
-priv fn asset(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Bad, clot.assets.Error } {
+priv fn asset(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Bad, clot.assets.Error } {
     let t0 = std.perf.now_ns()
     let file = std.sys.Fs.read(args[1])?
     let t1 = std.perf.now_ns()
@@ -135,7 +135,7 @@ priv fn asset(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
     std.sys.Stdio.write_out(out)?
 }
 
-priv fn draw(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Bad, clot.assets.Error } {
+priv fn draw(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Bad, clot.assets.Error } {
     let t = std.perf.now_ns()
     let o = clot.draw.options(args.slice(1, args.len()))?
     let jar = std.sys.Fs.read(o.jar)?
@@ -191,7 +191,7 @@ priv fn states(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.s
     std.sys.Stdio.write_out("${out}$n states, $sum differences\n")?
 }
 
-priv fn bench(path: str, scale: u64) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Bad } {
+priv fn bench(path: str, scale: u64) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
     let (c, report) = clot.bench.run(1600, 900, scale, 25_000, 21)
     let t = std.perf.now_ns()
     save(c, path)?
@@ -199,7 +199,7 @@ priv fn bench(path: str, scale: u64) needs { std.sys.Fs, std.sys.Stdio } fails {
     std.sys.Stdio.write_out(report)?
 }
 
-priv fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Bad } {
+priv fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, Bad } {
     let n = args.len()
     if n == 2 && args[0] == "info" {
         info(args[1])?
@@ -237,7 +237,7 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { st
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     try {
-        run(std.os.args())?
+        provide { std.tasks.PoolTasks } { run(std.os.args())? }
     } catch {
         std.sys.IoError { path, kind } => {
             std.sys.Stdio.eprintln("clot: $path: $kind")

@@ -29,7 +29,7 @@ priv fn middle(b: [i64; 3]) -> math.Vec3 {
 
 /// Finds a block in the picture. It has to be asked after the solid blocks are drawn and before water and glass are, as
 /// what is behind those can be seen. None if the block lies outside of the picture.
-pub fn find(c: clot.raster.Canvas, eye: clot.camera.Camera, l: Label) -> Option<Spot> {
+pub fn find(c: clot.raster.Sheet, eye: clot.camera.Camera, l: Label) -> Option<Spot> {
     let centre = middle(l.at)
     let seen: Vec<(f32, f32)> = []
     let asked: u64 = 0
@@ -46,8 +46,7 @@ pub fn find(c: clot.raster.Canvas, eye: clot.camera.Camera, l: Label) -> Option<
             let .Some(q) = eye.project(p) else { continue }
             if q.x < 0.0 || q.x >= 1.0 || q.y < 0.0 || q.y >= 1.0 { continue }
             asked += 1
-            let at = (q.y * c.h.to_f32()).to_u64() * c.w + (q.x * c.w.to_f32()).to_u64()
-            if q.z >= c.depth[at] { seen.push((q.x, q.y)) }
+            if q.z >= c.deep((q.x * c.w.to_f32()).to_u64(), (q.y * c.h.to_f32()).to_u64()) { seen.push((q.x, q.y)) }
         }
     }
     if asked == 0 { return .None }
