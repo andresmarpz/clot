@@ -1217,9 +1217,10 @@ def run(a):
             builds.append(Build(name, file))
         if a.builds:
             for path in sorted(Path(a.builds).glob("*.litematic")):
-                file = ctx.work / ("own%d.litematic" % len(builds))
+                name = path.stem if a.named else "own%d" % len(builds)
+                file = ctx.work / (name + ".litematic")
                 shutil.copyfile(path, file)
-                builds.append(Build("own%d" % len(builds), file))
+                builds.append(Build(name, file))
         for build in builds:
             print("prepare", build.name)
             build.prepare(ctx, a.warmup + a.runs)
@@ -1260,6 +1261,7 @@ def main():
     r.add_argument("--clot-commit", default="unknown", help="written into the report")
     r.add_argument("--jar", help="the game's jar (default: CLOT_JAR, or the newest release of the launcher)")
     r.add_argument("--builds", help="a folder of .litematic files to measure too")
+    r.add_argument("--named", action="store_true", help="call those by their file names, which the report then shows")
     r.add_argument("--generate", default=",".join(BUILDS), help="test builds to make (default: %(default)s)")
     r.add_argument("--sizes", default="1600x900,768x512")
     r.add_argument("--runs", type=int, default=10)

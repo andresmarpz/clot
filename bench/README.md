@@ -26,7 +26,7 @@ which only `gl` runs its install script. Nothing is installed in the system. Wit
 says so.
 
 Options of `run`: `--builds DIR` measures your own `.litematic` files too (their pictures stay in the output folder:
-don't publish them); `--generate house-20,city-200`, `--sizes`, `--only clot,blockscope`, `--runs`, `--warmup`,
+don't publish them), and `--named` calls them by their file names; `--generate house-20,city-200`, `--sizes`, `--only clot,blockscope`, `--runs`, `--warmup`,
 `--seed`, `--jar`, `--out` (default `bench/out`, which git ignores). `setup` takes `--only` too.
 
 The output folder gets `report.md`, `results.json` (all single times), `pictures/` and `sheet_*.png`. Look at the
