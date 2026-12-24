@@ -25,6 +25,28 @@ support may drop there.
 
 ## The film
 
-`film.py` composes the launch film from what `live.py` recorded; its head says which folders it needs. It runs on Windows
-for its fonts, and needs ffmpeg and Pillow. The clock of the castle runs in real time and counts Clot's work alone, as
-the edits were written before. The scenes that grow are sped up, and the film says so.
+51 seconds, 37 bars at 174 beats a minute, and every cut on a beat. Clot drew every 3D shot, and the music is a program in
+Blood.
+
+| File | What it does |
+|---|---|
+| `live.py` | Plays the castle and measures it; records each build as it grows |
+| `dive.py` | Flies the camera through the builds, six pictures for each frame of the film, for the blur |
+| `wordmark.py` | CLOT in blocks, which come together, are flown around and shatter |
+| `film.py` | The pages: words, stamps and the charts, in the style of [blood-lang.org](https://blood-lang.org) |
+| `cut.py` | Cuts everything to the music, with glow, shake and floods of ink on the graphics card |
+| `music/` | The soundtrack, made with `pkg/audio` of Blood |
+
+    python cut.py FOLDER film.mp4 --fonts FONTS --music film.wav --clock times.json --where "MacBook Pro, Apple M5"
+
+It needs ffmpeg, Pillow, fonttools, brotli and moderngl, and the fonts of blood-lang.org, which aren't here. The head of
+each file says what it reads.
+
+What it claims, and how that was measured:
+
+- **The castle** plays with the times of a real run on a MacBook Pro (M5), the middle one of 15. An agent wrote the edits
+  beforehand; the clock counts Clot's work and leaves out the start of the server and one picture to warm up. The pictures
+  themselves were drawn on another computer.
+- **The charts** show [docs/BENCHMARKS.md](../../docs/BENCHMARKS.md), and the large number is always that of the village,
+  not the best one.
+- **The builds that grow** are sped up, and the film says so. The flights weren't drawn in real time.

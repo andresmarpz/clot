@@ -1,0 +1,625 @@
+/// Instruments. Everything is made from oscillators and noise; nothing is sampled. Each one adds itself into a
+/// stereo buffer from a frame on, and never past the next hard cut, so a silence is a silence.
+namespace music
+
+pub const BEAT: f64 = 16551.724137931034
+pub const TOTAL_BEATS: f64 = 148.0
+
+/// A beat of the film as a frame.
+pub fn at(beat: f64) -> u64 { (beat * BEAT + 0.5).to_u64() }
+
+/// The frame where a voice that starts at `start` has to be gone: the next hard cut, or the end.
+pub fn wall(start: u64) -> u64 {
+    if start < at(15.5) { return at(15.5) }
+    if start < at(47.5) { return at(47.5) }
+    if start < at(55.5) { return at(55.5) }
+    if start < at(135.75) { return at(135.75) }
+    at(TOTAL_BEATS)
+}
+
+/// The frames a voice of `len` frames from `start` may sound.
+pub fn span(start: u64, len: u64) -> u64 {
+    let w = wall(start)
+    if start >= w { 0 } else if start + len > w { w - start } else { len }
+}
+
+/// The frames from `start` to the end of the film, at most `len`.
+pub fn left(start: u64, len: u64) -> u64 {
+    let end = at(TOTAL_BEATS)
+    if start >= end { 0 } else if start + len > end { end - start } else { len }
+}
+
+/// 2 ms out before the end of a voice, so that a cut never clicks.
+pub fn guard(i: u64, n: u64) -> f32 {
+    let left = n - i
+    if left < 96 { left.to_f32() / 96.0 } else { 1.0 }
+}
+
+pub fn put(mut b: audio.Buffer, frame: u64, l: f32, r: f32) {
+    b.samples[frame * 2] += l
+    b.samples[frame * 2 + 1] += r
+}
+
+/// F1 is semitone 0.
+pub fn hz(semi: i32) -> f32 { 43.6535 * audio.fast_exp2(semi.to_f32() / 12.0) }
+
+pub fn decay(seconds: f32) -> f32 { audio.fast_exp(-1.0 / (seconds * 48000.0)) }
+
+pub fn sine(phase: f32) -> f32 { audio.fast_sin01(audio.wrap01(phase)) }
+
+pub fn drive(x: f32, d: f32) -> f32 { audio.tanh7(x * d) / audio.tanh7(d) }
+
+pub fn gains(pan: f32) -> (f32, f32) {
+    let (l, r) = audio.equal_power_pan(pan)
+    (l * 0.7071, r * 0.7071)
+}
+
+/// Click, body and the sub under it.
+pub fn kick(mut b: audio.Buffer, start: u64, vel: f32) {
+    let n = span(start, 14400)
+    let ph: f32 = 0.0
+    let e_fast: f32 = 1.0
+    let e_mid: f32 = 1.0
+    let e_body: f32 = 1.0
+    let e_click: f32 = 1.0
+    let rng: u64 = 0x1234 + start
+    let hp = audio.CytomicSvf.new(2500.0, 0.7)
+    for i in 0..n {
+        let f = 50.0 + 120.0 * e_mid + 260.0 * e_fast
+        ph = audio.wrap01(ph + f / 48000.0)
+        let att = if i < 24 { i.to_f32() / 24.0 } else { 1.0 }
+        let out = if i > 9600 { (14400 - i).to_f32() / 4800.0 } else { 1.0 }
+        let body = drive(audio.fast_sin01(ph) * e_body * att, 1.8)
+        let click = hp.step(audio.SvfMode.HighPass, audio.rng_bipolar(mut rng)) * e_click
+        let x = (body * 0.95 + click * 0.28) * vel * out * guard(i, n)
+        put(mut b, start + i, x, x)
+        e_fast *= decay(0.0035)
+        e_mid *= decay(0.022)
+        e_body *= decay(0.13)
+        e_click *= decay(0.0022)
+    }
+}
+
+/// Body around 200 Hz, a crack, and a wide noise tail; a part of it goes to the room.
+pub fn snare(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, vel: f32, tail: f32, room: f32) {
+    let n = span(start, (tail * 6.0 * 48000.0).to_u64() + 2400)
+    let p1: f32 = 0.0
+    let p2: f32 = 0.0
+    let e_pitch: f32 = 1.0
+    let e_body: f32 = 1.0
+    let e_mode: f32 = 1.0
+    let e_crack: f32 = 1.0
+    let e_tail: f32 = 1.0
+    let ra: u64 = 0x5A5A + start
+    let rb: u64 = 0xA5A5 + start * 3
+    let crack = audio.CytomicSvf.new(3400.0, 0.8)
+    let hl = audio.CytomicSvf.new(1700.0, 0.7)
+    let hr = audio.CytomicSvf.new(1800.0, 0.7)
+    let ll = audio.CytomicSvf.new(9000.0, 0.7)
+    let lr = audio.CytomicSvf.new(9500.0, 0.7)
+    for i in 0..n {
+        p1 = audio.wrap01(p1 + (192.0 + 90.0 * e_pitch) / 48000.0)
+        p2 = audio.wrap01(p2 + (334.0 + 70.0 * e_pitch) / 48000.0)
+        let att = if i < 16 { i.to_f32() / 16.0 } else { 1.0 }
+        let body = audio.fast_sin01(p1) * e_body + 0.4 * audio.fast_sin01(p2) * e_mode
+        let na = audio.rng_bipolar(mut ra)
+        let nb = audio.rng_bipolar(mut rb)
+        let cr = crack.step(audio.SvfMode.BandPass, na) * e_crack * 1.5
+        let tl = ll.step(audio.SvfMode.LowPass, hl.step(audio.SvfMode.HighPass, na * 0.8 + nb * 0.25)) * e_tail
+        let tr = lr.step(audio.SvfMode.LowPass, hr.step(audio.SvfMode.HighPass, na * 0.25 + nb * 0.8)) * e_tail
+        let g = vel * att * guard(i, n)
+        let mid = drive(body * 0.8 + cr * 0.55, 1.5)
+        let l = (mid + tl * 0.7 + cr * 0.2) * g
+        let r = (mid + tr * 0.7 + cr * 0.2) * g
+        put(mut b, start + i, l, r)
+        put(mut send, start + i, l * room, r * room)
+        e_pitch *= decay(0.009)
+        e_body *= decay(0.075)
+        e_mode *= decay(0.045)
+        e_crack *= decay(0.014)
+        e_tail *= decay(tail)
+    }
+}
+
+/// Six square waves that don't agree, and noise, both high-passed. `ring` is the decay in seconds.
+pub fn hat(mut b: audio.Buffer, start: u64, vel: f32, ring: f32, pan: f32) {
+    let n = span(start, (ring * 6.0 * 48000.0).to_u64() + 240)
+    let ph: [f32; 6] = [0.0; 6]
+    let fr: [f32; 6] = [3127.0, 4283.0, 5471.0, 6197.0, 7393.0, 8831.0]
+    let env: f32 = 1.0
+    let rng: u64 = 0x77 + start * 7
+    let h1 = audio.CytomicSvf.new(7200.0, 0.8)
+    let h2 = audio.CytomicSvf.new(6000.0, 0.7)
+    let lp = audio.CytomicSvf.new(12500.0, 0.7)
+    let (gl, gr) = gains(pan)
+    for i in 0..n {
+        let m: f32 = 0.0
+        for k in 0..6 {
+            ph[k] = audio.wrap01(ph[k] + fr[k] / 48000.0)
+            m += if ph[k] < 0.5 { 0.16 } else { -0.16 }
+        }
+        let x = h2.step(audio.SvfMode.HighPass, h1.step(audio.SvfMode.HighPass, m * 0.6 + audio.rng_bipolar(mut rng) * 0.7))
+        let att = if i < 24 { i.to_f32() / 24.0 } else { 1.0 }
+        let y = lp.step(audio.SvfMode.LowPass, x) * env * att * vel * guard(i, n)
+        put(mut b, start + i, y * gl * 2.3, y * gr * 2.3)
+        env *= decay(ring)
+    }
+}
+
+/// A short woody knock, for the dry groove.
+pub fn rim(mut b: audio.Buffer, start: u64, vel: f32, pan: f32) {
+    let n = span(start, 2400)
+    let p1: f32 = 0.0
+    let p2: f32 = 0.0
+    let env: f32 = 1.0
+    let rng: u64 = 0x99 + start
+    let (gl, gr) = gains(pan)
+    for i in 0..n {
+        p1 = audio.wrap01(p1 + 415.0 / 48000.0)
+        p2 = audio.wrap01(p2 + 1180.0 / 48000.0)
+        let noise = if i < 96 { audio.rng_bipolar(mut rng) * 0.5 } else { 0.0 }
+        let att = if i < 12 { i.to_f32() / 12.0 } else { 1.0 }
+        let x = (audio.fast_sin01(p1) * 0.7 + audio.fast_sin01(p2) * 0.4 + noise) * env * att * vel * guard(i, n)
+        put(mut b, start + i, x * gl * 1.3, x * gr * 1.3)
+        env *= decay(0.011)
+    }
+}
+
+pub fn tom(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, f: f32, vel: f32, pan: f32) {
+    let n = span(start, 14400)
+    let ph: f32 = 0.0
+    let env: f32 = 1.0
+    let bend: f32 = 1.0
+    let rng: u64 = 0x31 + start
+    let (gl, gr) = gains(pan)
+    for i in 0..n {
+        ph = audio.wrap01(ph + f * (1.0 + 0.7 * bend) / 48000.0)
+        let att = if i < 24 { i.to_f32() / 24.0 } else { 1.0 }
+        let noise = if i < 480 { audio.rng_bipolar(mut rng) * 0.3 * (1.0 - i.to_f32() / 480.0) } else { 0.0 }
+        let x = drive(audio.fast_sin01(ph) + noise, 1.7) * env * att * vel * guard(i, n)
+        put(mut b, start + i, x * gl * 1.3, x * gr * 1.3)
+        put(mut send, start + i, x * 0.2, x * 0.2)
+        env *= decay(0.09)
+        bend *= decay(0.025)
+    }
+}
+
+/// Wide cymbal: two noises, one a side, and inharmonic metal.
+pub fn crash(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, vel: f32, ring: f32) {
+    let n = span(start, (ring * 5.0 * 48000.0).to_u64())
+    let ph: [f32; 6] = [0.0; 6]
+    let fr: [f32; 6] = [2411.0, 3319.0, 4523.0, 5867.0, 7019.0, 9341.0]
+    let env: f32 = 1.0
+    let fast: f32 = 1.0
+    let ra: u64 = 0xC1 + start
+    let rb: u64 = 0xC2 + start * 5
+    let hl = audio.CytomicSvf.new(3200.0, 0.7)
+    let hr = audio.CytomicSvf.new(3600.0, 0.7)
+    let ll = audio.CytomicSvf.new(12000.0, 0.7)
+    let lr = audio.CytomicSvf.new(12500.0, 0.7)
+    for i in 0..n {
+        let m: f32 = 0.0
+        for k in 0..6 {
+            ph[k] = audio.wrap01(ph[k] + fr[k] / 48000.0)
+            m += sine(ph[k] + 0.8 * sine(ph[(k + 1) % 6])) * 0.11
+        }
+        let att = if i < 48 { i.to_f32() / 48.0 } else { 1.0 }
+        let g = (env * 0.65 + fast * 0.55) * att * vel * guard(i, n)
+        let l = ll.step(audio.SvfMode.LowPass, hl.step(audio.SvfMode.HighPass, audio.rng_bipolar(mut ra) * 0.75 + m)) * g
+        let r = lr.step(audio.SvfMode.LowPass, hr.step(audio.SvfMode.HighPass, audio.rng_bipolar(mut rb) * 0.75 + m)) * g
+        put(mut b, start + i, l, r)
+        put(mut send, start + i, l * 0.25, r * 0.25)
+        env *= decay(ring)
+        fast *= decay(0.09)
+    }
+}
+
+/// The clean low end: one mono sine with a little second harmonic, gliding from `from` to `to`.
+pub fn sub(mut b: audio.Buffer, start: u64, len: u64, from: f32, to: f32, vel: f32) {
+    let n = span(start, len + 960)
+    let ph: f32 = 0.0
+    let f = from
+    for i in 0..n {
+        f += (to - f) * 0.0016
+        ph = audio.wrap01(ph + f / 48000.0)
+        let att = if i < 192 { i.to_f32() / 192.0 } else { 1.0 }
+        let rel = if i >= len { 1.0 - (i - len).to_f32() / 960.0 } else { 1.0 }
+        let x = (audio.fast_sin01(ph) + 0.12 * sine(ph * 2.0)) * att * rel * vel * guard(i, n)
+        put(mut b, start + i, x, x)
+    }
+}
+
+/// A sine that falls through the floor.
+pub fn sub_drop(mut b: audio.Buffer, start: u64, seconds: f32, from: f32, to: f32, vel: f32) {
+    let n = span(start, (seconds * 48000.0).to_u64())
+    let ph: f32 = 0.0
+    let e: f32 = 1.0
+    for i in 0..n {
+        let f = to + (from - to) * e
+        ph = audio.wrap01(ph + f / 48000.0)
+        let u = i.to_f32() / n.to_f32()
+        let att = if i < 96 { i.to_f32() / 96.0 } else { 1.0 }
+        let x = audio.fast_sin01(ph) * att * (1.0 - u * u) * vel * guard(i, n)
+        put(mut b, start + i, x, x)
+        e *= decay(seconds * 0.3)
+    }
+}
+
+/// Blood's trailer drum: the thump under every large hit.
+pub fn boom(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, root: f32, vel: f32, ms: f32) {
+    let n = span(start, (ms * 0.001 * 1.9 * 48000.0).to_u64())
+    let d = audio.CinemaDrum.new()
+    d.trigger(root, vel, ms, 0.9, 0.5, 0.6, 0xB00 + start, audio.SubPhaseLock {})
+    for i in 0..n {
+        let (l, r, sl, sr) = d.step((i & 63) == 0)
+        let g = guard(i, n)
+        put(mut b, start + i, l * g, r * g)
+        put(mut send, start + i, sl * g, sr * g)
+    }
+}
+
+/// Blood's brass horn.
+pub fn braam(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, len: u64, f: f32, vel: f32, rub: f32, gain: f32) {
+    let n = span(start, len + 9600)
+    let h = audio.BraamHorn.new()
+    h.set_character(0.4, 0.9, 0.3)
+    h.trigger(f, vel, len, 120.0, 0.85, rub, 0.7)
+    for i in 0..n {
+        if (i & 63) == 0 { h.update_quantum() }
+        let (l, r, sl, sr) = h.step()
+        let g = guard(i, n) * gain
+        put(mut b, start + i, l * g, r * g)
+        put(mut send, start + i, sl * g, sr * g)
+    }
+}
+
+/// A struck body from Blood's resonators: wood, glass, metal or a bell.
+pub fn struck(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, mat: audio.ModalMaterial, f: f32, vel: f32, pan: f32, gain: f32, room: f32) {
+    struck_for(mut b, mut send, start, span(start, 96000), mat, f, vel, pan, gain, room)
+}
+
+/// [[struck]] for exactly `n` frames, whatever cuts lie ahead: a tick is never lost.
+pub fn struck_for(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, n: u64, mat: audio.ModalMaterial, f: f32, vel: f32, pan: f32, gain: f32, room: f32) {
+    let m = audio.ModalVoice.new()
+    m.trigger(mat, f, vel, pan, 0.45, 0.85, 0x5EED + start)
+    for i in 0..n {
+        let (l, r) = m.step((i & 63) == 0)
+        let g = guard(i, n) * gain
+        put(mut b, start + i, l * g, r * g)
+        put(mut send, start + i, l * g * room, r * g * room)
+    }
+}
+
+/// A glassy two-operator bell, the voice of the motif when it is quiet.
+pub fn bell(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, len: u64, f: f32, vel: f32, pan: f32) {
+    let n = span(start, len + 24000)
+    let pc: f32 = 0.0
+    let pm: f32 = 0.0
+    let p2: f32 = 0.0
+    let env: f32 = 1.0
+    let idx: f32 = 1.0
+    let (gl, gr) = gains(pan)
+    for i in 0..n {
+        pc = audio.wrap01(pc + f / 48000.0)
+        pm = audio.wrap01(pm + f * 3.0 / 48000.0)
+        p2 = audio.wrap01(p2 + f * 1.0035 / 48000.0)
+        let att = if i < 144 { i.to_f32() / 144.0 } else { 1.0 }
+        let x = (sine(pc + 0.28 * idx * audio.fast_sin01(pm)) + 0.6 * audio.fast_sin01(p2)) * env * att * vel * guard(i, n)
+        put(mut b, start + i, x * gl, x * gr)
+        put(mut send, start + i, x * gl * 0.7, x * gr * 0.7)
+        env *= if i < len { decay(0.55) } else { decay(0.18) }
+        idx *= decay(0.12)
+    }
+}
+
+/// A supersaw note through a low-pass that goes from `cut0` to `cut1`. `attack` and `release` in seconds.
+pub fn saws(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, len: u64, f: f32, vel: f32, cut0: f32, cut1: f32, attack: f32, release: f32, detune: f32, room: f32) {
+    let rel = (release * 48000.0).to_u64() + 1
+    let att = (attack * 48000.0).to_u64() + 1
+    let n = span(start, len + rel)
+    let osc = audio.UnisonSupersaw.new(0x5A + start + (f * 100.0).to_u64())
+    let fl = audio.CytomicSvf.new(cut0, 0.9)
+    let fr = audio.CytomicSvf.new(cut0, 0.9)
+    let hl = audio.CytomicSvf.new(180.0, 0.7)
+    let hr = audio.CytomicSvf.new(180.0, 0.7)
+    for i in 0..n {
+        if (i & 63) == 0 {
+            let u = audio.clamp_f32(i.to_f32() / len.to_f32(), 0.0, 1.0)
+            let c = cut0 * audio.fast_exp2(std.f32.log2(cut1 / cut0) * u)
+            fl.set_params(c, 0.9)
+            fr.set_params(c * 1.05, 0.9)
+        }
+        let (l, r) = osc.step(f, detune, 1.0)
+        let a = if i < att { i.to_f32() / att.to_f32() } else { 1.0 }
+        let z = if i > len { audio.clamp_f32(1.0 - (i - len).to_f32() / rel.to_f32(), 0.0, 1.0) } else { 1.0 }
+        let g = a * z * z * vel * guard(i, n)
+        let yl = hl.step(audio.SvfMode.HighPass, fl.step(audio.SvfMode.LowPass, l)) * g
+        let yr = hr.step(audio.SvfMode.HighPass, fr.step(audio.SvfMode.LowPass, r)) * g
+        put(mut b, start + i, yl, yr)
+        put(mut send, start + i, yl * room, yr * room)
+    }
+}
+
+/// Noise and a tone that climb until `end`.
+pub fn riser(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, end: u64, vel: f32) {
+    if end <= start { return }
+    let n = span(start, end - start)
+    let ra: u64 = 0x11 + start
+    let rb: u64 = 0x22 + start
+    let fl = audio.CytomicSvf.new(300.0, 2.0)
+    let fr = audio.CytomicSvf.new(330.0, 2.0)
+    let p1: f32 = 0.0
+    let p2: f32 = 0.0
+    let lfo: f32 = 0.0
+    for i in 0..n {
+        let u = i.to_f32() / n.to_f32()
+        if (i & 63) == 0 {
+            let c = 300.0 * audio.fast_exp2(u * u * 4.8)
+            fl.set_params(c, 1.6 + 2.0 * u)
+            fr.set_params(c * 1.09, 1.6 + 2.0 * u)
+        }
+        let f = 174.6 * audio.fast_exp2(u * u * 2.0)
+        p1 = audio.wrap01(p1 + f / 48000.0)
+        p2 = audio.wrap01(p2 + f * 1.4983 * 1.004 / 48000.0)
+        lfo = audio.wrap01(lfo + (4.0 + 20.0 * u * u) / 48000.0)
+        let trem = 1.0 - 0.35 * u * (0.5 + 0.5 * audio.fast_sin01(lfo))
+        let g = (0.08 + 0.92 * u * u) * trem * vel * guard(i, n)
+        let t1 = (p1 * 2.0 - 1.0) * 0.14
+        let t2 = (p2 * 2.0 - 1.0) * 0.14
+        let l = (fl.step(audio.SvfMode.BandPass, audio.rng_bipolar(mut ra)) * 0.6 + t1) * g
+        let r = (fr.step(audio.SvfMode.BandPass, audio.rng_bipolar(mut rb)) * 0.6 + t2) * g
+        put(mut b, start + i, l, r)
+        put(mut send, start + i, l * 0.3, r * 0.3)
+    }
+}
+
+/// A reverse swell: it grows out of nothing and stops dead at `end`, where the hit is.
+pub fn swell(mut b: audio.Buffer, start: u64, end: u64, vel: f32) {
+    if end <= start { return }
+    let n = span(start, end - start)
+    let ra: u64 = 0x33 + start
+    let rb: u64 = 0x44 + start
+    let fl = audio.CytomicSvf.new(1500.0, 0.8)
+    let fr = audio.CytomicSvf.new(1600.0, 0.8)
+    for i in 0..n {
+        let u = i.to_f32() / n.to_f32()
+        if (i & 63) == 0 {
+            let c = 900.0 * audio.fast_exp2(u * 2.8)
+            fl.set_params(c, 0.8)
+            fr.set_params(c * 1.07, 0.8)
+        }
+        let g = audio.fast_exp((u - 1.0) * 4.5) * vel * guard(i, n)
+        let l = fl.step(audio.SvfMode.HighPass, audio.rng_bipolar(mut ra)) * g
+        let r = fr.step(audio.SvfMode.HighPass, audio.rng_bipolar(mut rb)) * g
+        put(mut b, start + i, l, r)
+    }
+}
+
+/// One note of the Reese: where it starts in sixteenths of its bar, how long, which semitone above F, how many
+/// wobbles to a beat, and where its filter rests.
+@derive(Copy)
+pub struct Note {
+    step: f32
+    len: f32
+    semi: i32
+    wobble: f32
+    cut: f32
+}
+
+pub fn note(step: f32, len: f32, semi: i32, wobble: f32, cut: f32) -> Note { Note { step, len, semi, wobble, cut } }
+
+/// The growl (Blood's Reese, with its filter moved in time with the beat, more drive and a talking band above)
+/// and the clean sine under it. `open` scales the filters.
+pub fn reese_note(mut b: audio.Buffer, start: u64, len: u64, semi: i32, wobble: f32, cut: f32, open: f32, vel: f32, sub_vel: f32) {
+    sub(mut b, start, len, hz(semi), hz(semi), sub_vel)
+    let n = span(start, len + 1200)
+    let v = audio.ReeseBass.new()
+    let tone = audio.ReeseTone { cutoff_hz: cut * open, resonance: 0.42, grit: 0.7, warm: 0.6, detune_cents: 19.0, interval_st: 12.0, pair_b_mix: 0.55, reese_mix: 1.0, sub_mix: 0.0, env_amt: 1.2 }
+    v.set_tone(tone)
+    v.trigger(hz(semi + 12), 1.0, len, 18.0, 3.0, 14.0, 0.0)
+    let hl = audio.Hp4.new(125.0)
+    let hr = audio.Hp4.new(125.0)
+    let tl = audio.CytomicSvf.new(700.0, 3.0)
+    let tr = audio.CytomicSvf.new(700.0, 3.0)
+    let zl = audio.CytomicSvf.new(2300.0, 0.7)
+    let zr = audio.CytomicSvf.new(2500.0, 0.7)
+    for i in 0..n {
+        if (i & 63) == 0 {
+            let phase = (i.to_f64() / BEAT).to_f32() * wobble
+            let w = if wobble > 0.0 { 0.5 - 0.5 * sine(phase + 0.25) } else { 1.0 - i.to_f32() / n.to_f32() }
+            let t = tone
+            t.cutoff_hz = audio.clamp_f32(cut * open * audio.fast_exp2(2.6 * w - 0.9), 90.0, 9000.0)
+            v.set_tone(t)
+            v.update_quantum()
+            let talk = audio.clamp_f32((350.0 + 2100.0 * w) * audio.clamp_f32(open, 0.35, 1.3), 200.0, 4000.0)
+            tl.set_params(talk, 3.2)
+            tr.set_params(talk * 1.12, 3.2)
+        }
+        let (l, r) = v.step()
+        let dl = drive(hl.step(l), 3.2)
+        let dr = drive(hr.step(r), 3.2)
+        let bl = tl.step(audio.SvfMode.BandPass, dl)
+        let br = tr.step(audio.SvfMode.BandPass, dr)
+        let fzl = zl.step(audio.SvfMode.HighPass, drive(bl + dl * 0.5, 4.0)) * 0.2
+        let fzr = zr.step(audio.SvfMode.HighPass, drive(br + dr * 0.5, 4.0)) * 0.2
+        let g = vel * guard(i, n)
+        put(mut b, start + i, (drive(dl * 0.62 + bl * 0.6, 1.4) + fzl) * g, (drive(dr * 0.62 + br * 0.6, 1.4) + fzr) * g)
+    }
+}
+
+/// What a small speaker hears of a word: inharmonic metal and a skin, driven hard, between 150 Hz and 4 kHz.
+pub fn slam(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, size: f32) {
+    let n = span(start, 14400)
+    let ph: [f32; 4] = [0.0; 4]
+    let fr: [f32; 4] = [233.0, 392.0, 617.0, 1013.0]
+    let skin: f32 = 0.0
+    let bend: f32 = 1.0
+    let e_skin: f32 = 1.0
+    let e_metal: f32 = 1.0
+    let e_bite: f32 = 1.0
+    let ra: u64 = 0x51A + start
+    let rb: u64 = 0x51B + start * 3
+    let hp = audio.CytomicSvf.new(150.0, 0.7)
+    let lp = audio.CytomicSvf.new(4000.0, 0.7)
+    let bl = audio.CytomicSvf.new(2100.0, 0.8)
+    let br = audio.CytomicSvf.new(2600.0, 0.8)
+    for i in 0..n {
+        skin = audio.wrap01(skin + (178.0 + 160.0 * bend) / 48000.0)
+        for k in 0..4 { ph[k] = audio.wrap01(ph[k] + fr[k] / 48000.0) }
+        let metal = sine(ph[0] + 0.9 * sine(ph[1])) + 0.7 * sine(ph[2] + 0.8 * sine(ph[3]))
+        let att = if i < 24 { i.to_f32() / 24.0 } else { 1.0 }
+        let body = lp.step(audio.SvfMode.LowPass, hp.step(audio.SvfMode.HighPass, drive(audio.fast_sin01(skin) * e_skin * 1.2 + metal * e_metal * 0.55, 3.0)))
+        let g = att * size * guard(i, n)
+        let l = (body * 0.75 + bl.step(audio.SvfMode.BandPass, audio.rng_bipolar(mut ra)) * e_bite) * g
+        let r = (body * 0.75 + br.step(audio.SvfMode.BandPass, audio.rng_bipolar(mut rb)) * e_bite) * g
+        put(mut b, start + i, l, r)
+        put(mut send, start + i, l, r)
+        bend *= decay(0.014)
+        e_skin *= decay(0.09)
+        e_metal *= decay(0.075)
+        e_bite *= decay(0.028)
+    }
+}
+
+/// A short bright woody click with a glassy edge.
+pub fn tick(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, f: f32, vel: f32, pan: f32) {
+    struck_for(mut b, mut send, start, left(start, 96000), audio.ModalMaterial.Wood, f, 0.9, pan, 2.6 * vel, 0.15)
+    let n = left(start, 3600)
+    let p1: f32 = 0.0
+    let p2: f32 = 0.0
+    let e1: f32 = 1.0
+    let e2: f32 = 1.0
+    let rng: u64 = 0x71C + start
+    let hp = audio.CytomicSvf.new(3000.0, 0.7)
+    let (gl, gr) = gains(pan)
+    for i in 0..n {
+        p1 = audio.wrap01(p1 + f * 2.0 / 48000.0)
+        p2 = audio.wrap01(p2 + f * 4.17 / 48000.0)
+        let att = if i < 12 { i.to_f32() / 12.0 } else { 1.0 }
+        let click = if i < 144 { hp.step(audio.SvfMode.HighPass, audio.rng_bipolar(mut rng)) * (1.0 - i.to_f32() / 144.0) } else { 0.0 }
+        let x = (audio.fast_sin01(p1) * e1 * 0.6 + audio.fast_sin01(p2) * e2 * 0.3 + click * 0.45) * att * vel * guard(i, n)
+        put(mut b, start + i, x * gl, x * gr)
+        put(mut send, start + i, x * gl * 0.12, x * gr * 0.12)
+        e1 *= decay(0.016)
+        e2 *= decay(0.008)
+    }
+}
+
+/// A tooth of the fast ratchet: gone in a few milliseconds, so that each still counts at 17 ms apart.
+pub fn grain(mut b: audio.Buffer, start: u64, f: f32, bright: f32, vel: f32, pan: f32) {
+    let n = left(start, 720)
+    let p1: f32 = 0.0
+    let p2: f32 = 0.0
+    let e1: f32 = 1.0
+    let e2: f32 = 1.0
+    let rng: u64 = 0x9A1 + start
+    let band = audio.CytomicSvf.new(1400.0 + 2600.0 * bright, 1.4)
+    let (gl, gr) = gains(pan)
+    for i in 0..n {
+        p1 = audio.wrap01(p1 + f / 48000.0)
+        p2 = audio.wrap01(p2 + f * 2.51 / 48000.0)
+        let att = if i < 16 { i.to_f32() / 16.0 } else { 1.0 }
+        let click = band.step(audio.SvfMode.BandPass, audio.rng_bipolar(mut rng)) * e2
+        let x = (audio.fast_sin01(p1) * e1 + audio.fast_sin01(p2) * e2 * 0.22 * bright + click * (0.55 + 0.9 * bright)) * att * vel * guard(i, n)
+        put(mut b, start + i, x * gl, x * gr)
+        e1 *= decay(0.0036)
+        e2 *= decay(0.0018)
+    }
+}
+
+/// What holds the ratchet together: a soft saw and its octave that climb from the first tooth to the last.
+pub fn glide(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, end: u64, vel: f32) {
+    if end <= start { return }
+    let n = left(start, end - start)
+    let p1: f32 = 0.0
+    let p2: f32 = 0.0
+    let low = audio.CytomicSvf.new(600.0, 1.2)
+    for i in 0..n {
+        let u = i.to_f32() / n.to_f32()
+        if (i & 63) == 0 { low.set_params(600.0 * audio.fast_exp2(3.1 * u), 1.4) }
+        let f = 130.8 * audio.fast_exp2(2.4 * u * (0.4 + 0.6 * u))
+        p1 = audio.wrap01(p1 + f / 48000.0)
+        p2 = audio.wrap01(p2 + f * 2.006 / 48000.0)
+        let att = if i < 480 { i.to_f32() / 480.0 } else { 1.0 }
+        let x = low.step(audio.SvfMode.LowPass, (p1 * 2.0 - 1.0) + (p2 * 2.0 - 1.0) * 0.6) * att * (0.35 + 0.65 * u) * vel * guard(i, n)
+        put(mut b, start + i, x, x)
+        put(mut send, start + i, x * 0.15, x * 0.15)
+    }
+}
+
+/// A tooth at half speed: lower, with wood and a body under it.
+pub fn knock(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, f: f32, vel: f32, pan: f32) {
+    let n = left(start, 2400)
+    let p0: f32 = 0.0
+    let p1: f32 = 0.0
+    let p2: f32 = 0.0
+    let e0: f32 = 1.0
+    let e1: f32 = 1.0
+    let e2: f32 = 1.0
+    let rng: u64 = 0x6B0 + start
+    let lp = audio.CytomicSvf.new(3200.0, 0.8)
+    let (gl, gr) = gains(pan)
+    for i in 0..n {
+        p0 = audio.wrap01(p0 + f * 0.5 / 48000.0)
+        p1 = audio.wrap01(p1 + f / 48000.0)
+        p2 = audio.wrap01(p2 + f * 2.76 / 48000.0)
+        let att = if i < 24 { i.to_f32() / 24.0 } else { 1.0 }
+        let click = if i < 120 { lp.step(audio.SvfMode.LowPass, audio.rng_bipolar(mut rng)) * (1.0 - i.to_f32() / 120.0) } else { 0.0 }
+        let x = drive(audio.fast_sin01(p1) * e1 + audio.fast_sin01(p0) * e0 * 0.55 + audio.fast_sin01(p2) * e2 * 0.45 + click * 0.8, 1.8) * att * vel * guard(i, n)
+        put(mut b, start + i, x * gl * 1.2, x * gr * 1.2)
+        put(mut send, start + i, x * gl * 0.12, x * gr * 0.12)
+        e0 *= decay(0.011)
+        e1 *= decay(0.008)
+        e2 *= decay(0.004)
+    }
+}
+
+/// A tape that runs down: pitch and brightness fall together over `len`.
+pub fn tape_stop(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, len: u64, vel: f32) {
+    let n = span(start, len)
+    let p1: f32 = 0.0
+    let p2: f32 = 0.0
+    let low = audio.CytomicSvf.new(5000.0, 0.9)
+    for i in 0..n {
+        let u = i.to_f32() / n.to_f32()
+        let down = (1.0 - u) * (1.0 - u)
+        if (i & 63) == 0 { low.set_params(150.0 + 4500.0 * down, 0.9) }
+        let f = 45.0 + 620.0 * down
+        p1 = audio.wrap01(p1 + f / 48000.0)
+        p2 = audio.wrap01(p2 + f * 1.4983 / 48000.0)
+        let att = if i < 96 { i.to_f32() / 96.0 } else { 1.0 }
+        let x = low.step(audio.SvfMode.LowPass, (p1 * 2.0 - 1.0) + (p2 * 2.0 - 1.0) * 0.6) * att * (1.0 - u * u) * vel * guard(i, n)
+        put(mut b, start + i, x, x)
+        put(mut send, start + i, x * 0.2, x * 0.2)
+    }
+}
+
+/// A lub-dub, low and soft.
+pub fn heart(mut b: audio.Buffer, start: u64, vel: f32) {
+    let beats: [u64; 2] = [0, 5600]
+    for k in 0..2 {
+        let s = start + beats[k]
+        let n = span(s, 9600)
+        let ph: f32 = 0.0
+        let env: f32 = 1.0
+        let bend: f32 = 1.0
+        let g = if k == 0 { vel } else { vel * 0.65 }
+        for i in 0..n {
+            ph = audio.wrap01(ph + (46.0 + 40.0 * bend) / 48000.0)
+            let att = if i < 240 { i.to_f32() / 240.0 } else { 1.0 }
+            let x = drive(audio.fast_sin01(ph), 1.6) * env * att * g * guard(i, n)
+            put(mut b, s + i, x, x)
+            env *= decay(0.055)
+            bend *= decay(0.02)
+        }
+    }
+}
+
+/// The floor of the intro: low F and its rub, breathing.
+pub fn drone(mut b: audio.Buffer, mut send: audio.Buffer, start: u64, end: u64, vel: f32) {
+    let n = span(start, end - start)
+    sub(mut b, start, n, hz(0), hz(0), vel * 0.5)
+    saws(mut b, mut send, start, n, hz(12), vel * 0.55, 220.0, 900.0, 0.4, 0.05, 16.0, 0.5)
+    saws(mut b, mut send, start, n, hz(19), vel * 0.3, 260.0, 1100.0, 1.2, 0.05, 12.0, 0.5)
+    saws(mut b, mut send, at(8.0), end - at(8.0), hz(25), vel * 0.22, 300.0, 2400.0, 1.5, 0.05, 22.0, 0.5)
+}

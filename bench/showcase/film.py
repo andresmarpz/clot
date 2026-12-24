@@ -1,249 +1,302 @@
-"""Composes the launch film from what `live.py` recorded: python film.py FOLDER OUT.mp4. Silent, 1920x1080, 60 a second.
+"""The pages of the launch film, for `cut.py`, in the language of https://blood-lang.org, as Clot is written in Blood.
 
-FOLDER holds `castle` (from `steps`), and `NAME-grow` and `NAME-fly` for each scene of SCENES, all at 1920x1080. Every time
-on the screen comes from their `times.json`, or from `race.json`: {"machine": TEXT, "build": TEXT, "note": TEXT,
-"tools": [[NAME, MILLISECONDS], ...]}. Without that file the race is left out. `--clock F` plays the castle by the clock of
-another `times.json`: pictures are the same on every system, times aren't. It needs ffmpeg, Pillow and fonts of Windows.
+Black paper, one crimson ink, rough stamps, halftone. The bars of the benchmark are the shader of that site (MIT, Anomaly)
+in numpy. The fonts, all under the Open Font License, are in site/vendor/landing-base/public/fonts of
+https://github.com/anomalyco/blood; `folder_of_fonts` names a copy. It needs numpy, Pillow, fonttools and brotli.
 """
-import argparse
-import bisect
+import io
 import json
-import pathlib
-import subprocess
+import math
 
-from PIL import Image, ImageDraw, ImageFont
-
-import castle
+import numpy as np
+from fontTools.ttLib import TTFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 W, H, FPS = 1920, 1080, 60
-SANS, LIGHT, MONO = (f"C:/Windows/Fonts/{n}.ttf" for n in ("segoeuib", "segoeui", "CascadiaMono"))
-WHITE, SOFT, GOLD, DARK = (255, 255, 255), (196, 206, 224), (255, 206, 92), (12, 16, 28)
-SCENES = [("angel", "Guardian"), ("falls", "Skyfalls"), ("dragon", "Dragon"), ("citadel", "Citadel"), ("nightcity", "Night harbour")]
-fonts, pictures, pictures_dark = {}, {}, {}
+GROUND, RED, WET = (10, 10, 10), (220, 31, 58), (244, 104, 118)
+WHITE, GREY, DIM, LINE = (242, 242, 242), (162, 162, 162), (104, 104, 104), (52, 50, 48)
+EDGE = 96
+FACES = {"text": "openmono-kinky-400", "head": "openmono-cond-500", "bold": "openmono-brand-700", "word": "anton"}
+fonts, pictures, kept = {}, {}, {}
+folder_of_fonts = None
+
+
+def unpacked(face):
+    """A web font as Pillow can read it."""
+    f, out = TTFont(folder_of_fonts / (FACES[face] + ".woff2")), io.BytesIO()
+    f.flavor = None
+    f.save(out)
+    return out.getvalue()
 
 
 def font(face, size):
-    return fonts.setdefault((face, size), ImageFont.truetype(face, size))
+    if (face, size) not in fonts:
+        fonts[face, size] = ImageFont.truetype(io.BytesIO(once(("font", face), lambda: unpacked(face))), size)
+    return fonts[face, size]
 
 
-def ease(x):
-    x = max(0.0, min(1.0, x))
-    return x * x * (3 - 2 * x)
+def once(key, make):
+    if key not in kept:
+        kept[key] = make()
+    return kept[key]
 
 
-def text(im, xy, s, size, fill=WHITE, face=SANS, anchor="ls", alpha=1.0):
-    """Text with a thin shadow."""
-    if alpha <= 0:
-        return
-    f = font(face, size)
-    box = [int(v) for v in ImageDraw.Draw(im).textbbox(xy, s, font=f, anchor=anchor)]
-    box = [max(box[0] - 8, 0), max(box[1] - 8, 0), min(box[2] + 8, W), min(box[3] + 8, H)]
-    part = im.crop(box)
-    d, at = ImageDraw.Draw(part), (xy[0] - box[0], xy[1] - box[1])
-    d.text((at[0] + 2, at[1] + 2), s, font=f, fill=DARK, anchor=anchor)
-    d.text(at, s, font=f, fill=fill, anchor=anchor)
-    im.paste(Image.blend(im.crop(box), part, min(alpha, 1.0)), box[:2])
+def clamp(x, low=0.0, high=1.0):
+    return max(low, min(high, x))
 
 
-def dusk(im, top, alpha=0.72):
-    """Darkens the upper or the lower part of a picture softly, so that text reads on any sky."""
-    if (top, alpha) not in pictures_dark:
-        line = Image.new("L", (1, 340))
-        line.putdata([round(255 * alpha * ease(1 - y / 339 if top else y / 339)) for y in range(340)])
-        pictures_dark[top, alpha] = line.resize((W, 340))
-    im.paste(DARK, (0, 0 if top else H - 340), pictures_dark[top, alpha])
+def spring(t, k=170.0):
+    """Critically damped, as the bars of the site."""
+    w = math.sqrt(k) * max(t, 0.0)
+    return 1 - (1 + w) * math.exp(-w)
 
 
-def shade(im, box, alpha):
-    part = im.crop(box)
-    im.paste(Image.blend(part, Image.new("RGB", part.size, DARK), alpha), box[:2])
+def noise(w, h, cell, seed):
+    """Smooth noise from 0 to 1."""
+    r = np.random.default_rng(seed).random((int(h / cell) + 4, int(w / cell) + 4)).astype(np.float32)
+    im = Image.fromarray(r).resize((int(r.shape[1] * cell), int(r.shape[0] * cell)), Image.BICUBIC)
+    return np.asarray(im)[:h, :w]
+
+
+def rough(mask, amount, cell, seed):
+    """The edge of a print: every point of the plate is a little off."""
+    m = np.asarray(mask, np.float32)
+    h, w = m.shape
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    dx, dy = (noise(w, h, cell, seed + k) * 0.6 + noise(w, h, max(cell / 3.2, 2.2), seed + 2 + k) * 0.4 - 0.5 for k in (0, 1))
+    x = np.clip(x + dx * amount, 0, w - 1.001)
+    y = np.clip(y + dy * amount, 0, h - 1.001)
+    i, j = y.astype(int), x.astype(int)
+    v, u = y - i, x - j
+    out = (m[i, j] * (1 - u) + m[i, j + 1] * u) * (1 - v) + (m[i + 1, j] * (1 - u) + m[i + 1, j + 1] * u) * v
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+
+
+def paper():
+    """The ground, with a little grain."""
+    def make():
+        g = (np.random.default_rng(4).random((H, W, 1)) * 5 - 1.5).astype(np.float32)
+        return Image.fromarray(np.clip(np.full((H, W, 3), GROUND, np.float32) + g, 0, 255).astype(np.uint8))
+    return once("paper", make).copy()
+
+
+def text(im, xy, s, size=32, fill=WHITE, face="text", anchor="ls"):
+    ImageDraw.Draw(im).text(xy, s, font=font(face, size), fill=fill, anchor=anchor)
+    return font(face, size).getlength(s)
+
+
+def plate(s, size, seed=7, ink=0.0):
+    """A word of the wordmark's face as a rough mask."""
+    def make():
+        f = font("word", size)
+        box = f.getbbox(s, anchor="ls")
+        m = Image.new("L", (box[2] - box[0] + 24, box[3] - box[1] + 24))
+        ImageDraw.Draw(m).text((12 - box[0], 12 - box[1]), s, font=f, fill=255, anchor="ls")
+        return rough(m, 3 + size / 75, 10 + size / 14, seed)
+    return once(("plate", s, size, seed), make)
+
+
+def word(im, xy, s, size, fill=RED, middle=False):
+    m = plate(s, size, 7 + len(s))
+    x, y = (xy[0] - m.width // 2, xy[1] - m.height // 2) if middle else (xy[0] - 12, xy[1] - m.height + 12)
+    im.paste(fill, (int(x), int(y)), m)
+    return m.width - 24
+
+
+def stamp(im, xy, s, size=32, seed=0):
+    """Black capitals on a rough patch of red. Returns how wide it is."""
+    f = font("bold", size)
+    pad, wide = size * 0.3, f.getlength(s)
+    w, h = int(wide + 2 * pad), int(size * 1.36)
+
+    def make():
+        m = Image.new("L", (w + 16, h + 16))
+        ImageDraw.Draw(m).rounded_rectangle((8, 8, w + 8, h + 8), 3, fill=255)
+        return rough(m, size * 0.2, size * 0.42, seed + len(s) * 5)
+    im.paste(RED, (int(xy[0]) - 8, int(xy[1] - size * 1.02) - 8), once(("stamp", s, size, seed), make))
+    ImageDraw.Draw(im).text((xy[0] + pad, xy[1]), s, font=f, fill=GROUND, anchor="ls")
+    return w
+
+
+def rich(im, xy, parts, size=32, fill=WHITE):
+    """Text in which a part in brackets is a stamp."""
+    x = xy[0]
+    for i, p in enumerate(parts):
+        if p.startswith("["):
+            x += stamp(im, (x, xy[1]), p[1:-1].upper(), size, i)
+        else:
+            x += text(im, (x, xy[1]), p, size, fill)
+    return x
+
+
+def cube(im, at, r):
+    """Clot's own mark: a block, its three sides as three tones of one ink."""
+    def make():
+        layers = []
+        c, s = r * math.cos(math.pi / 6), r / 2
+        o = r + 12
+        for k, shape in enumerate([[(0, -r), (c, -s), (0, 0), (-c, -s)], [(-c, -s), (0, 0), (0, r), (-c, s)], [(c, -s), (0, 0), (0, r), (c, s)]]):
+            m = Image.new("L", (int(2 * o), int(2 * o)))
+            ImageDraw.Draw(m).polygon([(x + o, y + o) for x, y in shape], fill=255)
+            m = np.asarray(rough(m, 2 + r / 45, 10 + r / 8, 3))
+            tone = [1.0, 0.62, 0.3][k]
+            layers.append(m * (screen(m.shape[1], m.shape[0], 3) < tone))
+        return Image.fromarray(np.maximum.reduce(layers).astype(np.uint8))
+    m = once(("cube", r), make)
+    im.paste(RED, (int(at[0] - m.width / 2), int(at[1] - m.height / 2)), m)
+
+
+def screen(w, h, cell):
+    """The dither of the site: interleaved gradient noise, `cell` pixels to the dot."""
+    def make():
+        y, x = np.mgrid[0:(h + cell - 1) // cell, 0:(w + cell - 1) // cell].astype(np.float64)
+        d = np.modf(52.9829189 * np.modf(0.06711056 * x + 0.00583715 * y)[0])[0]
+        return d.repeat(cell, 0).repeat(cell, 1)[:h, :w].astype(np.float32)
+    return once(("screen", w, h, cell), make)
+
+
+def bar(im, xy, w, h, part, t, seed, moving, lost=False):
+    """A bar of the benchmark: ink in light that moves, and hatching for what the other still has to run."""
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    end = max(4.0, clamp(part) * w)
+    if lost:
+        out = np.where((((x + y) % 9) < 2.8)[..., None], 71, 23).repeat(3, 2).astype(np.uint8)
+        out[:, int(end):] = GROUND
+    else:
+        def field():
+            return noise(w * 2 + 900, h + 20, 34, 40 + seed), noise(w * 2 + 900, h + 20, 21, 60 + seed)
+        a, b = once(("field", w, h, seed), field)
+        k = int(t * 26) % 800
+        n1, n2 = a[:h, k:k + w], b[:h, 800 - k:800 - k + w]
+        light = np.clip(0.5 + 0.5 * np.sin(x / 48 * 2.1 - t * 0.9 + n1 * 6) * np.sin(y / 22 * 2.8 + t * 0.7 + n2 * 6), 0, 1) ** 1.3
+        along = np.clip(x / end, 0, 1)
+        tip = np.clip((along - 0.68) / 0.32, 0, 1)
+        tip = tip * tip * (3 - 2 * tip)
+        lit = 0.44 + 0.6 * light + tip * (0.28 + moving * 0.6) + moving * 0.36
+        ink = np.array(RED) + (np.array(WET) - RED) * (np.clip((along - 0.55) / 0.45, 0, 1) * moving)[..., None]
+        out = np.where((screen(w, h, 2) < lit)[..., None], ink, GROUND)
+        rest = np.where((((x + y) % 10) < 1.9)[..., None], 38, 10).repeat(3, 2)
+        rest[:1], rest[-1:], rest[:, -1:] = 44, 44, 44
+        out = np.where((x <= end)[..., None], out, rest).astype(np.uint8)
+    im.paste(Image.fromarray(out), (int(xy[0]), int(xy[1])))
 
 
 def picture(path):
     if path not in pictures:
-        if len(pictures) > 8:
+        if len(pictures) > 6:
             pictures.pop(next(iter(pictures)))
         im = Image.open(path).convert("RGB")
         pictures[path] = im if im.size == (W, H) else im.resize((W, H), Image.LANCZOS)
-    return pictures[path].copy()
+    return pictures[path]
 
 
-class Film:
-    def __init__(self, out):
-        self.p = subprocess.Popen(
-            ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-"]
-            + "-vf scale=out_color_matrix=bt709:out_range=tv -c:v libx264 -profile:v high -pix_fmt yuv420p -crf 17 -preset slow -g 60".split()
-            + "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -movflags +faststart".split() + [str(out)], stdin=subprocess.PIPE)
-        self.n, self.last = 0, None
+def tones(im, cell):
+    """The light of a picture in small, and where its sky is. The edge beside the sky has some of it, so it is left out."""
+    small = np.asarray(im.resize((W // cell, H // cell), Image.BOX), np.float32)
+    # The sky has one colour in each row.
+    sky = Image.fromarray(((np.abs(small - small[:, :1]).max(2) < 5) * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))
+    return small @ np.array([0.35, 0.5, 0.15], np.float32) / 255, np.asarray(sky) > 0
 
-    def add(self, im):
-        self.last = im
-        self.p.stdin.write(im.tobytes())
-        self.n += 1
 
-    def hold(self, seconds):
-        for _ in range(round(seconds * FPS)):
-            self.add(self.last)
-
-    def end(self):
-        self.p.stdin.close()
-        if self.p.wait():
-            raise SystemExit("ffmpeg failed")
-        print(f"{self.n / FPS:.1f} seconds")
+def printed(im, whole, cell=3):
+    """A picture as a print in one ink on black paper, from the darkest to the brightest of the `whole` build."""
+    def range_():
+        light, sky = tones(picture(whole), cell)
+        return np.percentile(light[~sky], (3, 97))
+    dark, bright = once(("range", whole), range_)
+    light, sky = tones(im, cell)
+    light = np.clip((light - dark) / (bright - dark), 0, 1)
+    light = np.where(sky, 0, 0.06 + 0.94 * light ** 0.85)
+    dots = screen(W // cell, H // cell, 1) < light
+    out = np.full((*dots.shape, 3), GROUND, np.uint8)
+    out[dots] = RED
+    out[dots & (light > 0.97)] = WET
+    return Image.fromarray(out).resize((W, H), Image.NEAREST)
 
 
 def read(folder):
     return json.loads((folder / "times.json").read_text(encoding="utf-8"))
 
 
-def opening(film, folder, seconds):
-    """What this is, over the dragon."""
-    frames = sorted((folder / "dragon-fly").glob("*.png"))
-    for f in range(int(seconds * FPS)):
-        im = picture(frames[len(frames) * 3 // 10 + f // 2])
-        dusk(im, False, 0.85)
-        text(im, (W // 2, H - 122), "Let your AI agent see what it builds", 76, anchor="ms")
-        text(im, (W // 2, H - 58), "Clot draws Minecraft builds after every edit", 40, GOLD, LIGHT, "ms")
-        film.add(im)
+def lockup(im, x, y, size):
+    """The mark and the name, from the left edge."""
+    cap = font("word", size).getbbox("C", anchor="ls")
+    high = -cap[1]
+    cube(im, (x + high * 0.45, y - high / 2), int(high * 0.53))
+    word(im, (x + high * 1.08, y), "CLOT", size)
 
 
-def castle_live(film, folder, clock):
-    """In real time: each picture appears when it was there. The edits were written before, which the film says."""
-    title = "75 edits, 75 pictures, in real time"
-    line = "Edits an AI wrote beforehand, played through Clot"
-    at = clock["at"]
-    for f in range(int(at[-1] * FPS) + 1):
-        now = f / FPS
-        done = bisect.bisect_right(at, now)
-        im = picture(folder / f"{max(done - 1, 0):04}.png") if done else blank(folder)
-        head(im, title, line, f"{now:.1f} s")
-        text(im, (W - 72, 178), f"edit {done} of {len(at)}", 34, SOFT, LIGHT, "rs")
-        film.add(im)
-    im = picture(folder / f"{len(at) - 1:04}.png")
-    head(im, title, line, f"{at[-1]:.1f} s", GOLD)
-    text(im, (W - 72, 178), f"{clock['where']}", 34, SOFT, LIGHT, "rs")
-    film.add(im)
-    film.hold(1.8)
+def page(name, tabs=None, at=0, glide=1.0, was=0):
+    """The page that all else stands on: a heading in the rail, tabs over the body."""
+    im = paper()
+    text(im, (EDGE, 150), name.upper(), 46, WHITE, "head")
+    if tabs:
+        d, x, places = ImageDraw.Draw(im), 570, []
+        for i, s in enumerate(tabs):
+            w = text(im, (x, 150), s.upper(), 34, WHITE if i == at else GREY)
+            d.line((x, 172, x + w, 172), fill=(80, 80, 80))
+            places.append((x, w))
+            x += w + 44
+        a, b = places[was], places[at]
+        x, w = a[0] + (b[0] - a[0]) * glide, a[1] + (b[1] - a[1]) * glide
+        m = Image.new("L", (int(w) + 16, 22))
+        ImageDraw.Draw(m).rectangle((8, 8, w + 8, 13), fill=255)
+        im.paste(RED, (int(x) - 8, 161), rough(m, 6, 11, 5))
+    return im
 
 
-def blank(folder):
-    """Before the first picture: its sky, without the build."""
-    im = picture(folder / "0000.png")
-    return im.crop((0, 0, 1, H)).resize((W, H))
+def frame(im, shot, x, y, w):
+    h = round(w * H / W)
+    im.paste(shot.resize((w, h), Image.LANCZOS), (x, y))
+    ImageDraw.Draw(im).rectangle((x - 1, y - 1, x + w, y + h), outline=LINE)
 
 
-def head(im, title, line, right="", colour=WHITE):
-    dusk(im, True)
-    text(im, (70, 112), title, 58)
-    text(im, (72, 164), line, 34, SOFT, LIGHT)
-    if right:
-        text(im, (W - 70, 130), right, 92, colour, anchor="rs")
+def race_page(r, n, t, seconds):
+    """The benchmark, as blood-lang.org shows its own: the whole track is the time of the other."""
+    tab, names = r["tabs"][n], [v["name"] for v in r["tabs"]]
+    rival, rows = tab["rival"], tab["rows"]
+    # Always the same build, not the best one.
+    head = next(v for v in rows if v[0] == r["headline"])
+    im = page("really fast", names, n, spring(t, 420), max(n - 1, 0))
+    x = head[2] / head[1]
+    w = stamp(im, (EDGE, 262), f"{x:.1f}×" if x < 10 else f"{x:.0f}×", 34)
+    text(im, (EDGE + w + 14, 262), "faster than", 32, GREY)
+    for k, s in enumerate([rival, f"at drawing a {head[0]}", "from nothing."]):
+        text(im, (EDGE, 312 + k * 50), s, 32, GREY)
+    text(im, (570, 262), "build", 30, DIM)
+    text(im, (780, 262), "Clot", 30, RED)
+    text(im, (1530 if len(rival) > 11 else 1590, 262), "Clot", 30, GREY, anchor="rs")
+    text(im, (1824, 262), rival, 30, GREY, anchor="rs")
+    for k, (label, mine, other) in enumerate(rows):
+        y, lost, m = 352 + k * 92, mine > other, spring(t - 0.05 * k)
+        text(im, (570, y), label, 32)
+        bar(im, (780, y - 26), 400, 32, min(mine / other, 1.0) * m, seconds, k, clamp(4 * m * (1 - m)), lost)
+        x = mine / other if lost else other / mine
+        gain = (f"{x:.2f}" if x < 10 else f"{x:.0f}") + ("× slower" if lost else "× faster")
+        text(im, (1440, y), gain, 32, GREY if lost else RED, anchor="rs")
+        text(im, (1590, y), f"{mine:.0f} ms", 32, anchor="rs")
+        text(im, (1824, y), f"{other:,.0f} ms", 32, GREY, anchor="rs")
+    for k, s in enumerate(tab.get("notes", r["notes"])):
+        text(im, (570, 800 + k * 46), s, 28, GREY)
+    text(im, (EDGE, 984), r["machine"], 28, DIM)
+    if r.get("draft"):
+        stamp(im, (EDGE, 1040), "DRAFT: OLD NUMBERS", 28)
+    return im
 
 
-def castle_steps(film, folder, seconds):
-    """Again, slower, with what the agent wrote."""
-    steps = castle.STEPS
-    for f in range(int(seconds * FPS)):
-        i = min(int(f / (seconds * FPS) * len(steps)), len(steps) - 1)
-        im = picture(folder / f"{i:04}.png")
-        shade(im, (0, H - 330, W, H), 0.62)
-        head(im, "Slower: what the agent writes, and what it sees", f"edit {i + 1} of {len(steps)}")
-        lines = [(n, s) for n in range(max(i - 4, 0), i + 1) for s in steps[n].split("\n")][-6:]
-        for k, (n, s) in enumerate(lines):
-            text(im, (70, H - 272 + k * 46), (s[:92] + " …") if len(s) > 93 else s, 30, WHITE if n == i else (132, 144, 168), MONO)
-        film.add(im)
-
-
-def scene(film, folder, name, title, grow, fly):
-    a, b = folder / f"{name}-grow", folder / f"{name}-fly"
-    t = read(a)
-    count, blocks = len(t["at"]), read(b)["blocks"]
-    for f in range(int(grow * FPS)):
-        i = min(int(f / (grow * FPS) * count), count - 1)
-        im = picture(a / f"{i:04}.png")
-        label(im, title, f"{blocks:,} blocks", f"edit {i + 1} of {count}, sped up", ease(f / 12))
-        film.add(im)
-    film.hold(0.35)
-    frames = sorted(b.glob("*.png"))
-    for f in range(int(fly * FPS)):
-        im = picture(frames[min(int(f / (fly * FPS) * len(frames)), len(frames) - 1)])
-        if f < 14:
-            im = Image.blend(picture(a / f"{count - 1:04}.png"), im, ease(f / 14))
-        label(im, title, f"{blocks:,} blocks", "", 1)
-        film.add(im)
-
-
-def label(im, title, line, right, alpha):
-    dusk(im, False)
-    text(im, (70, H - 116), title, 64, alpha=alpha)
-    text(im, (72, H - 62), line, 38, GOLD, LIGHT, alpha=alpha)
-    text(im, (W - 70, H - 62), right, 34, SOFT, LIGHT, "rs", alpha)
-
-
-def race(film, folder, slower=10):
-    r = json.loads((folder / "race.json").read_text(encoding="utf-8"))
-    tools = sorted(r["tools"], key=lambda v: v[1])
-    top, wide = tools[-1][1], 1060
-    # So slow that the first bars can be told apart; the last one is not waited for.
-    until = min(top / 1000 * slower, 6.0)
-    for f in range(int((until + 2.5) * FPS)):
-        now = min(f / FPS, until) / slower * 1000
-        im = Image.new("RGB", (W, H), DARK)
-        text(im, (110, 170), "From nothing to the finished picture", 64)
-        text(im, (112, 226), f"{r['build']}, {slower}x slower than real", 34, SOFT, LIGHT)
-        for k, (name, ms) in enumerate(tools):
-            y, mine = 340 + k * 128, name.startswith("Clot")
-            full = wide * min(now, ms) / (until / slower * 1000)
-            text(im, (110, y + 46), name, 40, WHITE if mine else SOFT)
-            d = ImageDraw.Draw(im)
-            d.rounded_rectangle((470, y, 470 + max(full, 8), y + 62), 8, fill=GOLD if mine else (92, 108, 142))
-            if now >= ms:
-                text(im, (490 + full, y + 46), f"{ms:,.0f} ms", 40, GOLD if mine else SOFT)
-            elif f / FPS >= until:
-                text(im, (490 + full, y + 46), f"… {ms:,.0f} ms", 40, SOFT)
-        for k, s in enumerate(r["note"].split("\n")):
-            text(im, (112, H - 110 + k * 38), s, 27, (150, 162, 186), LIGHT)
-        film.add(im)
-
-
-def card(film, path, seconds):
-    back = picture(path)
-    shade(back, (0, 0, W, H), 0.55)
-    for f in range(int(seconds * FPS)):
-        im, a = back.copy(), ease(f / 25)
-        text(im, (W // 2, 470), "Clot", 190, anchor="ms", alpha=a)
-        text(im, (W // 2, 570), "Your agent builds Minecraft, and sees every step", 52, anchor="ms", alpha=a)
-        text(im, (W // 2, 690), "github.com/andresmarpz/clot", 50, GOLD, MONO, "ms", ease((f - 20) / 25))
-        text(im, (W // 2, 760), "Free and open source, for Windows, macOS and Linux. Written in Blood", 34, SOFT, LIGHT, "ms", ease((f - 20) / 25))
-        film.add(im)
-
-
-def main():
-    a = argparse.ArgumentParser()
-    a.add_argument("folder", type=pathlib.Path)
-    a.add_argument("out", type=pathlib.Path)
-    a.add_argument("--clock", type=pathlib.Path)
-    a.add_argument("--where", default="", help="the machine of the times")
-    a.add_argument("--only", help="names of scenes with commas, to look at a part")
-    o = a.parse_args()
-    film = Film(o.out)
-    names = o.only.split(",") if o.only else ["opening", "castle"] + [n for n, _ in SCENES] + ["race", "card"]
-    if "opening" in names:
-        opening(film, o.folder, 2.4)
-    if "castle" in names:
-        clock = json.loads(o.clock.read_text(encoding="utf-8")) if o.clock else read(o.folder / "castle")
-        castle_live(film, o.folder / "castle", dict(clock, where=o.where))
-        castle_steps(film, o.folder / "castle", 8)
-    for name, title in SCENES:
-        if name in names and (o.folder / f"{name}-fly").exists():
-            scene(film, o.folder, name, title, 3.4, 2.6)
-    if "race" in names and (o.folder / "race.json").exists():
-        race(film, o.folder)
-    if "card" in names:
-        film_end = sorted((o.folder / "angel-fly").glob("*.png"))
-        card(film, film_end[len(film_end) // 2], 4)
-    film.end()
-
-
-if __name__ == "__main__":
-    main()
+def ending_page():
+    im = paper()
+    lockup(im, EDGE, 420, 270)
+    rich(im, (EDGE, 540), ["your agent builds. ", "[you both see it]", "."], 46)
+    x = EDGE
+    for s, on in (("AGENT", True), ("TERMINAL", False)):
+        w = text(im, (x, 672), s, 34, WHITE if on else GREY)
+        ImageDraw.Draw(im).line((x, 694, x + w, 694), fill=RED if on else (80, 80, 80), width=5 if on else 1)
+        x += w + 44
+    ImageDraw.Draw(im).rectangle((EDGE, 726, W - EDGE, 846), fill=(19, 18, 17), outline=LINE)
+    x = EDGE + 40 + text(im, (EDGE + 40, 798), "Set up Clot from ", 36)
+    x += text(im, (x, 798), "https://github.com/andresmarpz/clot", 36, (255, 66, 88))
+    text(im, (x, 798), " and read its README.", 36)
+    text(im, (EDGE, 930), "free and open source. windows, macos, linux.", 34, GREY)
+    text(im, (EDGE, 980), "needs your own copy of minecraft for the textures. not affiliated with mojang or anomaly.", 28, DIM)
+    return im

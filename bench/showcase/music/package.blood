@@ -1,0 +1,5 @@
+Package {
+    name: "music"
+    entry: "music.main"
+    deps: [Dep { name: "audio", caps: [.Fs] }]
+}
