@@ -1,0 +1,117 @@
+# Builds and tests on the three systems. Minutes of a private repository are billed, those of macOS tenfold, so it runs
+# only when the code changes, and a newer push ends the older run. No job needs the game's jar.
+name: ci
+
+on:
+  push:
+    branches: [main, portable]
+    paths: ["**.blood", package.lock, .github/workflows/ci.yml]
+  pull_request:
+    paths: ["**.blood", package.lock, .github/workflows/ci.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The version that `toolchain` in package.blood names, and the SHA-256 of its archives from the release.
+  BLOOD: "0.0.22"
+
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: macos-arm64
+            sha256: c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4
+          - os: ubuntu-latest
+            platform: linux-x86_64
+            sha256: f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Blood
+        run: |
+          file="blood-$BLOOD-${{ matrix.platform }}.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$file" "https://github.com/anomalyco/blood/releases/download/v$BLOOD/$file"
+          echo "${{ matrix.sha256 }}  $RUNNER_TEMP/$file" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+
+      - name: Test
+        run: |
+          clang --version
+          blood --version
+          blood test
+
+      - name: Build
+        run: blood build clot.main -o clot
+
+      - name: Draw
+        run: |
+          for i in 1 2 3; do ./clot bench bench.png 2; done
+          ./clot sample sample.litematic
+          ./clot info sample.litematic | head -5
+
+      - name: Refuse what is only for Windows
+        run: |
+          if said=$(./clot view sample.litematic 2>&1); then exit 1; fi
+          echo "$said"
+          test "$said" = "clot: a window is only on Windows so far"
+
+      - name: Pack
+        run: |
+          if command -v otool > /dev/null; then otool -L clot; else ldd clot; fi
+          # In a tar, as an artifact forgets that a file may be run.
+          tar -czf clot-${{ matrix.platform }}.tar.gz clot LICENSE THIRD-PARTY.md
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: clot-${{ matrix.platform }}
+          path: clot-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      BLOOD_CC: C:\Program Files\LLVM\bin\clang.exe
+      # As README.md says, so that the program needs no DLL that Windows doesn't bring.
+      LINK: libcmt.lib libvcruntime.lib /NODEFAULTLIB:libucrt.lib
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Blood
+        shell: pwsh
+        run: |
+          $file = "blood-$env:BLOOD-windows-x86_64.zip"
+          Invoke-WebRequest "https://github.com/anomalyco/blood/releases/download/v$env:BLOOD/$file" -OutFile "$env:RUNNER_TEMP\$file"
+          $sum = (Get-FileHash "$env:RUNNER_TEMP\$file" -Algorithm SHA256).Hash
+          if ($sum -ne "52292dd17861f8f33edab7b8f395e52487d184c5da01c6e2392d2cb2132cfbff") { throw "wrong SHA-256: $sum" }
+          Expand-Archive "$env:RUNNER_TEMP\$file" "$env:RUNNER_TEMP\blood"
+          $exe = Get-ChildItem "$env:RUNNER_TEMP\blood" -Recurse -Filter blood.exe | Select-Object -First 1
+          $exe.DirectoryName | Out-File $env:GITHUB_PATH -Append
+
+      - name: Test
+        run: |
+          blood --version
+          blood test
+
+      - name: Build
+        run: blood build clot.main -o clot.exe
+
+      - name: Draw
+        shell: pwsh
+        run: |
+          foreach ($i in 1..3) { .\clot.exe bench bench.png 2 }
+          .\clot.exe sample sample.litematic
+          .\clot.exe info sample.litematic | Select-Object -First 5
