@@ -402,6 +402,8 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
         h.drawing.mark(drawn, clot.bake.danger(mut l))
     }
     steps.done("faces")
+    // With one picture to draw, nobody asks what changes in the light.
+    if off { light = clot.light.none() }
     let sun = std.mem.replace(mut h.sun, clot.raster.no_sun())
     // In another box much may have changed far from the edit: water at the old edges, and all if the corner moved.
     let (shone, spreads) = shine(h.drawing, l.textures, hour, card, move sun, if boxed { .None } else { near }, pictures.any())
