@@ -1,5 +1,5 @@
-# Builds and tests on the three systems, and drafts a release from a tag such as v0.1.0. Minutes of a private repository are billed, those of macOS tenfold, so it runs
-# only when the code changes, and a newer push ends the older run. No job needs the game's jar.
+# Builds and tests on the three systems, and drafts a release from a tag such as v0.1.0. It runs only when the code
+# changes, and a newer push ends the older run. No job needs the game's jar.
 name: ci
 
 on:
@@ -31,9 +31,13 @@ jobs:
           - os: macos-latest
             platform: macos-arm64
             sha256: c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4
-          - os: ubuntu-latest
+          # Not the latest: what is built here has to run on older systems too.
+          - os: ubuntu-24.04
             platform: linux-x86_64
             sha256: f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+            sha256: 2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -75,7 +79,17 @@ jobs:
 
       - name: Pack
         run: |
-          if command -v otool > /dev/null; then otool -L clot; else ldd clot; fi
+          ./clot version
+          if command -v otool > /dev/null; then
+            otool -L clot
+            codesign --verify --verbose clot
+          else
+            ldd clot
+            # README.md promises that this version of the C library is enough.
+            most=$(objdump -T clot | grep -o 'GLIBC_2[.0-9]*' | sort -V | tail -1)
+            echo "$most"
+            test "$(printf '%s\nGLIBC_2.35\n' "$most" | sort -V | tail -1)" = GLIBC_2.35
+          fi
           # In a tar, as an artifact forgets that a file may be run.
           tar -czf clot-${{ matrix.platform }}.tar.gz clot LICENSE THIRD-PARTY.md
 
@@ -149,9 +163,17 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - run: |
+      - uses: actions/checkout@v7
+
+      - name: Draft
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -q "version: \"$version\"" package.blood
+          # The part of the changelog about this version, without its heading.
+          awk -v v="$version" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          grep -q . notes.md
           gh run download ${{ github.run_id }} --dir out
           cd out
           mv */clot-* .
           sha256sum clot-*.tar.gz clot-*.zip > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes clot-*.tar.gz clot-*.zip SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Clot $version" --notes-file ../notes.md clot-*.tar.gz clot-*.zip SHA256SUMS

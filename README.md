@@ -16,7 +16,21 @@ light, shadows and water in a few milliseconds. The result opens in
 
 You need Minecraft Java, started once with the release that you like. Clot finds it by itself.
 
-1. Build the program as [CONTRIBUTING.md](CONTRIBUTING.md) says. There is no release to download yet.
+1. Download the program from the [latest release](https://github.com/andresmarpz/clot/releases/latest) and unpack it:
+
+   | System | File |
+   |---|---|
+   | Windows 10 and 11, x86-64 | `clot-windows-x86_64.zip` |
+   | macOS, Apple silicon | `clot-macos-arm64.tar.gz` |
+   | Linux, x86-64 or arm64, glibc 2.35 or newer | `clot-linux-x86_64.tar.gz`, `clot-linux-arm64.tar.gz` |
+
+   On macOS and Linux in one line, here for a Mac:
+
+       curl -L https://github.com/andresmarpz/clot/releases/latest/download/clot-macos-arm64.tar.gz | tar -xz clot
+
+   On x86-64 the processor needs AVX2, as nearly all since 2015 have. The programs aren't signed by a known publisher, so
+   Windows may warn, and macOS refuses a file that came through a browser until `xattr -d com.apple.quarantine clot`.
+   [CONTRIBUTING.md](CONTRIBUTING.md) says how to build it yourself.
 2. Tell your agent about it:
 
        claude mcp add clot -- /path/to/clot mcp
@@ -79,8 +93,8 @@ renderers on a MacBook Pro, and says where they are faster.
 ## What it can't do yet
 
 It draws the blocks and most entities of 26.4.1. Other versions, resource packs and blocks of mods were not tried;
-unknown blocks turn magenta. The window and the graphics card need Windows. Water doesn't slope, and every place has the
-colours of plains. [docs/DRAWING.md](docs/DRAWING.md) has the whole list, and
+unknown blocks turn magenta. The window and the graphics card need Windows. Every place has the colours of
+plains. [docs/DRAWING.md](docs/DRAWING.md) has the whole list, and
 [docs/VERIFICATION.md](docs/VERIFICATION.md) says what was tested and what wasn't.
 
 ## More

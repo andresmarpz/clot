@@ -213,7 +213,7 @@ pub fn reply(mut s: clot.studio.Studio, line: [u8]) -> Option<str> needs { std.s
             let wanted = c.field("params")?.str_or("protocolVersion", "")?
             let version = VERSIONS[0].clone()
             for v in VERSIONS { if v == wanted { version = v.clone() } }
-            result = "{\"protocolVersion\":\"$version\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"clot\",\"version\":\"0.2.0\"},\"instructions\":${quote(TELL)}}"
+            result = "{\"protocolVersion\":\"$version\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"clot\",\"version\":\"${clot.VERSION}\"},\"instructions\":${quote(TELL)}}"
         } else if method == "ping" {
             result = "{}"
         } else if method == "tools/list" {

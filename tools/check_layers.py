@@ -1,4 +1,5 @@
-"""Checks that code in src/ uses only its own folder and the ones below it. See docs/ARCHITECTURE.md.
+"""Checks that code in src/ uses only its own folder and the ones below it, and that both places name the same version.
+See docs/ARCHITECTURE.md.
 
     python tools/check_layers.py          says what is wrong, and ends with 1 if anything is
     python tools/check_layers.py --graph  prints which folder uses which
@@ -49,6 +50,9 @@ def main():
                 uses.setdefault(folder, set()).add(other)
                 if LAYERS.index(other) > LAYERS.index(folder):
                     wrong.append(f"{p.relative_to(SRC.parent).as_posix()}:{number}: {folder} may not use {other} (clot.{name})")
+    named = [re.search(pattern, (SRC.parent / name).read_text(encoding="utf-8")).group(1) for name, pattern in (("package.blood", r'version: "([^"]+)"'), ("src/error.blood", r'VERSION: str = "([^"]+)"'))]
+    if named[0] != named[1]:
+        wrong.append(f"package.blood is version {named[0]} and src/error.blood {named[1]}")
     if "--graph" in sys.argv:
         for folder in LAYERS:
             print(f"{folder:10} {' '.join(o for o in LAYERS if o in uses.get(folder, ()))}")

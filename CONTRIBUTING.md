@@ -37,7 +37,7 @@ newer. Install Blood with its `install.sh --version 0.0.22`, then:
     blood build clot.main -o clot
 
 There it draws on the processor only: `view`, `--gpu` and the window of the MCP server are for Windows so far. CI builds
-and tests all three systems (`.github/workflows/ci.yml`) and keeps the programs for macOS and Linux as artifacts.
+and tests all three systems (`.github/workflows/ci.yml`) and keeps the programs as artifacts.
 
 On Windows it needs Clang 16 or newer with `lld-link.exe`, the Visual Studio Build Tools with C++, and a Windows SDK.
 Install Blood from its [release](https://github.com/anomalyco/blood/releases/tag/v0.0.22) with `install.ps1 -Version 0.0.22`;
@@ -51,6 +51,14 @@ bring, `VCRUNTIME140.dll`; Blood has no setting for it and refuses such flags in
 program loads is part of Windows 10 and 11. Without `LINK` the build works too, but its program runs only where that DLL
 is installed, so look before you hand one out: `llvm-readobj --coff-imports clot.exe` must not name it. The variable
 reaches every linker started from the same window, so close it afterwards.
+
+## A release
+
+1. Set the version in `package.blood` and `src/error.blood`, and give the changes in `CHANGELOG.md` a heading with it.
+2. If the version of Blood or a package changed, look through [THIRD-PARTY.md](THIRD-PARTY.md) again.
+3. When CI has passed on `main`: `git tag v0.1.0` and `git push origin v0.1.0`. CI builds everything again and drafts a
+   release with the programs, their SHA-256 and the part of the changelog.
+4. Try the programs of the draft, then publish it.
 
 ## After a change
 

@@ -11,6 +11,10 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs,
         std.sys.Stdio.write_out(USAGE)?
         return 0
     }
+    if n == 1 && (args[0] is "version" | "--version" | "-V") {
+        std.sys.Stdio.write_out("clot ${clot.VERSION}\n")?
+        return 0
+    }
     if (n == 2 || n == 3 && (args[2] is "drawn" | "entities")) && args[0] == "sample" {
         let what = if n == 3 { args[2].clone() } else { "" }
         std.sys.Fs.write(args[1], if what == "drawn" { clot.sample.drawn() } else if what == "entities" { clot.sample.lived() } else { clot.sample.file() })?

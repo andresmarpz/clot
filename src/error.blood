@@ -1,4 +1,7 @@
-/// What went wrong, in words for whoever asked.
+/// What went wrong, in words for whoever asked, and which version this is.
 namespace clot
+
+/// The same as in `package.blood`; `tools/check_layers.py` compares them.
+pub const VERSION: str = "0.1.0"
 
 pub struct Bad { pub why: str }

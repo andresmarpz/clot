@@ -1,6 +1,6 @@
 # What is in the program besides our own code
 
-For `clot.exe`, built as the README says with Blood 0.0.22. **Hand this file out with the program.** Our own code is
+For the programs of the release, built with Blood 0.0.22. **Hand this file out with the program.** Our own code is
 MIT, see `LICENSE`.
 
 | Part | Licence | What of it is in the program |
@@ -11,12 +11,14 @@ MIT, see `LICENSE`.
 | [image-rs](https://github.com/image-rs/image) | MIT, chosen from two | The VP8 filters and colours in `image`, which follow it |
 | [zmij](https://github.com/vitaut/zmij) | MIT | How `std.text` writes numbers with a point |
 | [Dragonbox](https://github.com/jk-jeon/dragonbox) | Apache 2.0 with LLVM exceptions, chosen from two | The same |
-| Microsoft's C runtime, `libcmt.lib` and `libvcruntime.lib` | Microsoft's own terms | Start and end of the program, copying of memory |
+| FDLIBM, by Sun Microsystems | Its own, as free as MIT | The tangent in `std.math`, after its polynomial |
+| Only on Windows: Microsoft's C runtime, `libcmt.lib` and `libvcruntime.lib` | Microsoft's own terms | Start and end of the program, copying of memory |
 
-The list was made with Blood 0.0.21 and not yet again for 0.0.22, from the names of the functions in the linked program
+The list was made from `clot.exe` with Blood 0.0.22, from the names of the functions in the linked program
 (`/MAP` of the linker), compared with Blood's `THIRD-PARTY-NOTICES.md`. What else is named there is not in the program:
-no tables of Unicode, FDLIBM, musl or Brotli. Make it again when the version of Blood or the packages in `package.lock`
-change.
+no tables of Unicode, musl or Brotli. (The tangent is not named there; the source says it.) The programs for macOS and
+Linux come from the same source, and use the C library of the system. Make the list again when the version of Blood or
+the packages in `package.lock` change.
 
 **Nothing of Mojang's** is in the repository or in the program. Models, textures and letters are read from the player's
 own jar while it runs. The sizes of chests, villagers and the like, and what blocks do to light, were read from the
@@ -33,6 +35,7 @@ All parts but the last: yes, with the texts below. None of them asks for our sou
   were not read. Microsoft's [list for Visual Studio
   2022](https://learn.microsoft.com/visualstudio/releases/2022/redistribution) names the DLLs and not these two files,
   and no answer of Microsoft's on exactly this was found.
+- The program of the release is built by GitHub's own Windows machine, with the Visual Studio that is installed there.
 - The Build Tools want a valid licence for Visual Studio of whoever builds with them. The Community edition is free for
   single persons and for open source.
 - Without it the program needs `VCRUNTIME140.dll` from Microsoft's
@@ -127,6 +130,16 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
 ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## FDLIBM
+
+```
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunPro, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this software
+is freely granted, provided that this notice is preserved.
 ```
 
 ## Dragonbox

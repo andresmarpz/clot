@@ -37,4 +37,4 @@ the times.
    200 x 80 x 200. Less memory for such builds, too.
 2. A renderer with Metal for macOS. There the processor draws until then.
 3. Smaller textures for what is far away, instead of drawing at a multiple of the size.
-4. Water that slopes, and biomes.
+4. The colours of biomes.

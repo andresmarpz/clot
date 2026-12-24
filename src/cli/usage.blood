@@ -72,4 +72,5 @@ pub const USAGE: str = """
     clot states GAME.jar LIST.tsv     compares what it knows of light with a list that the game made (States.java)
     clot bench OUT.png [SCALE]        draws 25,000 invented quads at 1600 x 900 and says how long it took
     clot help [edit]                  this text, or the steps of edit
+    clot version                      which version this is
     """
