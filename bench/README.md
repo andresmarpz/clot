@@ -61,8 +61,8 @@ has used `--budget` seconds in one place stops after 3 runs; the table says `n=`
 | `harbour` | 204 x 280 x 212 | 1,508,503 | A harbour with ships, pagodas and a spire |
 
 Each takes up to a minute or two to sculpt. It then stays in the folder of the rivals until its script changes. They have
-52 to 169 kinds of blocks, much air between them, and much surface. An edit puts gold in place of a block in plain sight, at
-another place each time.
+52 to 169 kinds of blocks, much air between them, and much surface. An edit puts gold in place of a block that the eye meets, at
+another place each time; of 60 tried, 57 changed the picture.
 
 ## Not the same work
 

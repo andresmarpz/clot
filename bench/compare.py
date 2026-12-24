@@ -118,7 +118,8 @@ class Nbt:
 
 
 def read_litematic(path):
-    """The lowest corner, the size, {(x, y, z): state} from that corner, and the data version."""
+    """The lowest corner, the size, {(x, y, z): state} from that corner, the data version, and where the origin of the file
+    is for Clot, which counts as the world did."""
     r = Nbt(gzip.decompress(Path(path).read_bytes()))
     r.take(">b")
     r.text()
@@ -149,7 +150,9 @@ def read_litematic(path):
             if state[0] not in ("minecraft:air", "minecraft:cave_air", "minecraft:void_air", "minecraft:structure_void"):
                 x, z, y = i % sx, (i // sx) % sz, i // (sx * sz)
                 blocks[(bx + x, by + y, bz + z)] = state
-    return corner, [far[k] - corner[k] for k in range(3)], blocks, root.get("MinecraftDataVersion", 3953)
+    stood = (root.get("Psychomode") or {}).get("Origin") or (root.get("Clot") or {}).get("Origin") or dict.fromkeys("xyz", 0)
+    return (corner, [far[k] - corner[k] for k in range(3)], blocks, root.get("MinecraftDataVersion", 3953),
+            [stood[a] for a in "xyz"])
 
 
 def _name(s):
@@ -394,8 +397,7 @@ class ClotSession:
         self._save(self.c.tool("look", dict(self.look, pitch=pitch)), out)
 
     def edit(self, i, out):
-        # Positions are counted from the corner of the build, or in the world's coordinates if the file names them.
-        x, y, z = self.build.edit_world(i)
+        x, y, z = self.build.edit_clot(i)
         self._save(self.c.tool("edit", {"steps": "fill %d,%d,%d gold_block" % (x, y, z), "view": "same"}), out)
 
     def close(self):
@@ -838,7 +840,7 @@ class Build:
 
     def prepare(self, ctx, count):
         """The structure file, and the changed files that stand for `count` edits."""
-        self.corner, self.size, blocks, version = read_litematic(self.file)
+        self.corner, self.size, blocks, version, self.stood = read_litematic(self.file)
         self.blocks = len(blocks)
         self.spots = seen(blocks, self.size, count)
         self.hull = hull(blocks)
@@ -849,7 +851,7 @@ class Build:
         before = self.file
         for i in range(count):
             after = ctx.work / ("%s.edit%d.litematic" % (self.name, i))
-            x, y, z = self.edit_world(i)
+            x, y, z = self.edit_clot(i)
             run_once([ctx.clot, "edit", before, "fill %d,%d,%d gold_block" % (x, y, z), "--out", after], ctx.env,
                      ctx.work, ctx.timeout)
             before = after
@@ -860,7 +862,11 @@ class Build:
                 write_structure(nbt, self.size, blocks, version)
                 self.variant_nbts.append(nbt)
 
+    def edit_clot(self, i):
+        return tuple(v + self.stood[k] for k, v in enumerate(self.edit_world(i)))
+
     def edit_world(self, i):
+        """The i-th edit, counted from the origin of the file."""
         x, y, z = self.spots[i]
         return x + self.corner[0], y + self.corner[1], z + self.corner[2]
 
