@@ -8,6 +8,8 @@ const FOV: f32 = 40.0
 /// Radians for each pixel that the mouse moves.
 const TURN: f32 = 0.006
 
+pub const NOT_HERE: str = "a window is only on Windows so far"
+
 const TITLE: str = "drag: turn - right drag: move - wheel: nearer - PgUp/PgDn: layers - 1 2 3: day dusk night - F: all of it"
 
 struct Window {

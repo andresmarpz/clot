@@ -614,11 +614,16 @@ pub service Screen {
     fn window(file: str) fails { clot.Bad }
 }
 
+/// The card of Windows. Elsewhere it refuses as `Nowhere` does, and says why.
 pub layer Direct: Screen needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.tasks.Tasks } {
-    fn picture(mut c: Card, j: Job, d: clot.scene.Drawing, textures: Vec<clot.raster.Texture>, sun: clot.raster.Sun, panes: Vec<clot.raster.Quad>) -> Picture fails { clot.Bad } { c.picture(j, d, textures, sun, panes)? }
-    fn open(mut c: Card) fails { clot.Bad } { c.open()? }
-    fn window(file: str) fails { clot.Bad } { clot.window.start(file)? }
+    fn picture(mut c: Card, j: Job, d: clot.scene.Drawing, textures: Vec<clot.raster.Texture>, sun: clot.raster.Sun, panes: Vec<clot.raster.Quad>) -> Picture fails { clot.Bad } {
+        if std.os.target() is .Windows { c.picture(j, d, textures, sun, panes)? } else { fail bad(NO_CARD) }
+    }
+    fn open(mut c: Card) fails { clot.Bad } { if std.os.target() is .Windows { c.open()? } else { fail bad(NO_CARD) } }
+    fn window(file: str) fails { clot.Bad } { if std.os.target() is .Windows { clot.window.start(file)? } else { fail bad(clot.window.NOT_HERE) } }
 }
+
+const NO_CARD: str = "the graphics card is used only on Windows; draw without --gpu"
 
 pub layer Nowhere: Screen {
     fn picture(mut _c: Card, _j: Job, _d: clot.scene.Drawing, _textures: Vec<clot.raster.Texture>, _sun: clot.raster.Sun, _panes: Vec<clot.raster.Quad>) -> Picture fails { clot.Bad } { fail bad("no graphics card is used here") }

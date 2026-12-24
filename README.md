@@ -9,7 +9,8 @@ The one command to draw all of a build, from above its south-east corner:
 
     clot draw GAME.jar FILE.litematic OUT.png
 
-`GAME.jar` is `.minecraft/versions/26.4.1/26.4.1.jar`. More of what it can do:
+`GAME.jar` is `.minecraft/versions/26.4.1/26.4.1.jar`; on macOS `.minecraft` is `~/Library/Application Support/minecraft`.
+More of what it can do:
 
     clot draw GAME.jar FILE.litematic OUT.png --view top --cut 3 --grid    as a map with coordinates, without what is
                                                                       above layer 3
@@ -53,9 +54,18 @@ What it draws and what not:
 
 ## Build
 
-It needs Blood **0.0.22** exactly (`toolchain` in `package.blood`): the language changes with every release. On Windows
-it also needs Clang 16 or newer with `lld-link.exe`, the Visual Studio Build Tools with C++, and a Windows SDK. Install
-Blood from its [release](https://github.com/anomalyco/blood/releases/tag/v0.0.22) with `install.ps1 -Version 0.0.22`;
+It needs Blood **0.0.22** exactly (`toolchain` in `package.blood`): the language changes with every release.
+
+On macOS (Apple silicon) it also needs the Xcode Command Line Tools, on Linux (x86-64 with AVX2, or arm64) Clang 16 or
+newer. Install Blood with its `install.sh --version 0.0.22`, then:
+
+    blood build clot.main -o clot
+
+There it draws on the processor only: `view`, `--gpu` and the window of the MCP server are for Windows so far. CI builds
+and tests all three systems (`.github/workflows/ci.yml`) and keeps the programs for macOS and Linux as artifacts.
+
+On Windows it needs Clang 16 or newer with `lld-link.exe`, the Visual Studio Build Tools with C++, and a Windows SDK.
+Install Blood from its [release](https://github.com/anomalyco/blood/releases/tag/v0.0.22) with `install.ps1 -Version 0.0.22`;
 `-InstallRoot` and `-NoPathUpdate` keep it apart from another version. Name Clang in `BLOOD_CC` if it isn't on the PATH.
 Then, in this folder, in PowerShell:
 
@@ -100,7 +110,8 @@ For a new version of the game, `States.java` asks the game itself about every bl
 Not verified:
 
 - **A computer without the Visual Studio Build Tools.** Only the list of DLLs was checked. Processors without AVX2 can't
-  run it: Blood builds for x86-64-v3. Linux and macOS were not tried.
+  run it: Blood builds for x86-64-v3.
+- **macOS and Linux** beyond CI: the tests, `bench` and `sample`. No picture with a game's jar was looked at there.
 - Files with entities that Litematica itself wrote, or with regions of a negative size.
 - Pictures beside screenshots of the game, and whether monsters do appear on the places that `--dark` marks.
 - Other versions of the game, resource packs, and blocks of other mods, which become magenta boxes.

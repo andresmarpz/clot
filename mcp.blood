@@ -84,6 +84,10 @@ pub fn write(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoE
 
 pub fn now() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000 }
 
+priv fn temp() -> str needs { std.sys.Env } {
+    if std.os.windows() { std.os.env("TEMP") ?? "." } else { std.os.env("TMPDIR") ?? "/tmp" }
+}
+
 /// Writes the build for the window, if there is one.
 priv fn live(s: clot.studio.Studio) needs { std.sys.Clock, std.sys.Fs } fails { clot.Bad, std.sys.IoError } {
     if s.live.len() > 0 && s.build.extent() is .Some(_) { write(s.live, s.bytes(now())?)? }
@@ -105,9 +109,12 @@ priv fn opened(mut s: clot.studio.Studio, c: std.json.Cursor) -> Answer needs { 
 
 priv fn call(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> Answer needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error, std.json.Bad, std.sys.IoError } {
     if name == "open" {
+        let window = (word(c, "window")? ?? "") == "true"
+        // Before the file is opened, so that nothing has happened when this is refused.
+        if window && !std.os.windows() { fail bad("${clot.window.NOT_HERE}; open without window") }
         let said = opened(mut s, c)?
-        if (word(c, "window")? ?? "") == "true" {
-            s.live = "${std.os.env("TEMP") ?? "."}/clot-live-${now()}.litematic"
+        if window {
+            s.live = "${temp()}/clot-live-${now()}.litematic"
             live(s)?
             // An empty build has no file yet; its window comes with the first blocks.
             if s.build.extent() is .Some(_) { clot.gpu.Screen.window(s.live)? } else { s.waiting = true }

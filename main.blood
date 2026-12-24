@@ -58,7 +58,8 @@ const USAGE: str = """
     clot look FILE.litematic OUT.png [options]
         As draw, but says only what is needed, takes up to four views for one picture, such as --view south-east,top, and
         --only AREA to draw just that part.
-    clot view FILE.litematic          a window that shows the build and follows the file when somebody changes it
+    clot view FILE.litematic          a window that shows the build and follows the file when somebody changes it. Windows
+                                      only, as is --gpu
     clot blocks WORDS                 finds blocks: dark oak, *_stairs, an exact name for its properties, or #a08050 for full
                                         cubes of such a colour
     clot mcp [FILE.litematic]         the server for agents, over standard input and output
@@ -233,11 +234,20 @@ priv fn version_of(name: str) -> Option<[u64; 4]> {
     .Some(out)
 }
 
+/// Where the launcher of each system puts the versions of the game.
+pub fn versions(os: std.os.Os, appdata: str, home: str) -> str {
+    match os {
+        .Windows => "$appdata/.minecraft/versions"
+        .MacOs => "$home/Library/Application Support/minecraft/versions"
+        _ => "$home/.minecraft/versions"
+    }
+}
+
 /// The jar of the game: the one that CLOT_JAR names, or the newest release that the launcher has.
 priv fn jar_path() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, Bad } {
     let named = std.os.env("CLOT_JAR") ?? ""
     if named.len() > 0 { return named }
-    let folder = "${std.os.env("APPDATA") ?? ""}/.minecraft/versions"
+    let folder = versions(std.os.target(), std.os.env("APPDATA") ?? "", std.os.env("HOME") ?? "")
     let best: [u64; 4] = [0, 0, 0, 0]
     let out = ""
     if std.sys.Fs.exists(folder)? {
@@ -343,7 +353,7 @@ priv fn studio(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
         return
     }
     if args[0] == "view" {
-        clot.window.run(mut s, args[1])?
+        if std.os.target() is .Windows { clot.window.run(mut s, args[1])? }
         return
     }
     let steps = clot.steps.Steps.new()
@@ -371,6 +381,8 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         std.sys.Stdio.write_out(clot.edit.HELP)?
         return 0
     }
+    // Before anything is loaded: there is nothing to do here.
+    if n > 1 && args[0] == "view" && !std.os.windows() { fail Bad { why: clot.window.NOT_HERE.clone() } }
     let live = n > 0 && args[0] == "mcp" || n > 1 && (args[0] is "blocks" | "view") || n > 2 && (args[0] is "edit" | "ask" | "look")
     if live || (n == 3 || n == 4) && args[0] == "asset" || n == 3 && args[0] == "states" || n > 0 && args[0] == "draw" {
         try {
