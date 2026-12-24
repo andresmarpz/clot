@@ -290,12 +290,12 @@ test "light that follows changes is the light that is worked out anew" {
             s.place(mut l, [r.clone()])?
             let old = Field { bodies: [], size: f.size, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone() }
             let fresh = both(s)
-            if f.follow(s) is .Some(rows) {
+            if f.follow(s) is .Some(change) {
                 followed += 1
                 assert f.lamp == fresh.lamp
                 assert f.sky == fresh.sky
                 assert f.cells == fresh.cells
-                assert rows == (fresh.changes(old) ?? [])
+                assert change.rows == (fresh.changes(old) ?? [])
             } else {
                 f = move fresh
             }

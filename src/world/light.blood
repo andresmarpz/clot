@@ -111,6 +111,16 @@ struct Range {
     high: [u64; 3]
 }
 
+/// What a change of blocks did.
+pub struct Change {
+    /// Which rows of the grid, layer by layer, have other blocks or another light than before.
+    pub rows: Vec<bool>
+    /// The box around the blocks themselves, from the lowest corner of the build: `low` up to and without `high`. Empty if
+    /// there are none.
+    pub low: [i64; 3]
+    pub high: [i64; 3]
+}
+
 /// One of the two lights, while it is worked out again.
 struct Job {
     lamp: bool
@@ -120,9 +130,9 @@ struct Job {
     rows: Vec<bool>
 }
 
-/// Brings the light of a scene without a cut up to date after a change of blocks, and says which rows of the grid, layer by
-/// layer, have other blocks or another light than before. None, and nothing done, if all has to be worked out anew.
-pub fn Field.follow(mut f: Field, s: clot.scene.Scene) -> Option<Vec<bool>> needs { std.tasks.Tasks } {
+/// Brings the light of a scene without a cut up to date after a change of blocks, and says what
+/// changed. None, and nothing done, if all has to be worked out anew.
+pub fn Field.follow(mut f: Field, s: clot.scene.Scene) -> Option<Change> needs { std.tasks.Tasks } {
     let n = f.cells.len()
     if n == 0 || f.size != s.grid || n != s.cells.len() || f.lamp.len() != n || f.sky.len() != n { return .None }
     let wide = f.size[0]
@@ -154,8 +164,12 @@ pub fn Field.follow(mut f: Field, s: clot.scene.Scene) -> Option<Vec<bool>> need
             r.high = [std.num.max(r.high[0], c.2), std.num.max(r.high[1], y), std.num.max(r.high[2], c.0)]
         }
     }
-    if !any { return .Some(all) }
+    if !any { return .Some(Change { rows: move all, low: [0, 0, 0], high: [0, 0, 0] }) }
+    let low: [i64; 3] = [0, 0, 0]
+    let high: [i64; 3] = [0, 0, 0]
     for i in 0u64..3 {
+        low[i] = r.low[i].to_i64() - RIM.to_i64()
+        high[i] = r.high[i].to_i64() - RIM.to_i64() + 1
         r.low[i] = if r.low[i] > REACH + 1 { r.low[i] - REACH } else { 1 }
         r.high[i] = std.num.min(r.high[i] + REACH, f.size[i] - 2)
     }
@@ -182,7 +196,7 @@ pub fn Field.follow(mut f: Field, s: clot.scene.Scene) -> Option<Vec<bool>> need
     let lamp = jobs.pop() ?? Job { lamp: true, range: r, level: [], rows: [] }
     f.sky = std.mem.replace(mut sky.level, [])
     f.lamp = std.mem.replace(mut lamp.level, [])
-    .Some(all)
+    .Some(Change { rows: move all, low, high })
 }
 
 /// Works the light in a range out again. What lies around it is as it was, and shines in.

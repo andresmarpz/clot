@@ -296,6 +296,24 @@ test "after many edits the picture is still that of a build drawn from nothing" 
     }
 }
 
+/// By day the sun looks again only at what is near a change.
+test "after edits the shadows are still those of a build drawn from nothing" {
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+        let steps = clot.steps.Steps.new()
+        let args: Vec<str> = ["--size", "120x90", "--fine", "1", "--view", "south-west"]
+        let s = studio()?
+        s.edit("fill 0..23,0,0..23 stone\nfill 0..23,9,0..23 oak_planks\nfill 3,1..8,3 oak_fence")?
+        let _ = s.look(args, mut steps)?
+        for line in ["fill 5..9,9,12..16 air", "fill 12,1..7,14 oak_planks", "fill 20..22,9,20 oak_slab", "undo", "fill 3,1..8,3 air\nfill 8,0,14 air", "fill 11,10..12,11 stone"] {
+            s.edit(line)?
+            let t = studio()?
+            t.build = s.build.clone()
+            t.change = 2
+            assert s.look(args, mut steps)?.0.colour == t.look(args, mut steps)?.0.colour
+        }
+    }
+}
+
 test "the server answers calls, tells what went wrong, and is silent for notifications" {
     let empty = std.sys.EnvMap.empty()
     provide { clot.gpu.Nowhere, std.tasks.PoolTasks, std.sys.MemFs, std.sys.Env.Fixed(move empty), std.sys.Clock.Live } {

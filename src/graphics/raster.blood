@@ -128,6 +128,14 @@ pub fn Sheet.new(w: u64, h: u64, sky: u32) -> Sheet needs { std.tasks.Tasks } {
     Sheet { w, h, bands: move bands }
 }
 
+/// Only with depths, for what the sun sees.
+pub fn Sheet.dark(w: u64, h: u64) -> Sheet needs { std.tasks.Tasks } {
+    let tops: Vec<u64> = []
+    for i in 0..(h + ROWS - 1) / ROWS { tops.push(i * ROWS) }
+    let bands = std.tasks.par_map(tops) { y => Band { top: y.to_i64(), colour: [], depth: Vec.filled(std.num.min(ROWS, h - y) * w, 0.0), written: 0 } }
+    Sheet { w, h, bands: move bands }
+}
+
 pub fn Sheet.clear(mut s: Sheet, sky: u32) needs { std.tasks.Tasks } {
     std.tasks.par_for_chunks_mut(mut s.bands, 1) { _, mut some =>
         for b in mut some {
@@ -335,7 +343,7 @@ pub fn dive(mut s: Sheet, l: Lens, water: u32) needs { std.tasks.Tasks } {
 }
 
 /// Draws the part of a triangle that lies in a band of a picture of `w` by `h`.
-priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot, t: clot.picture.Texture, q: Skin, back: bool, lit: bool, sun: Sun) {
+priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot, t: clot.picture.Texture, q: Skin, back: bool, lit: bool, sun: Sun, first: bool) {
     let light = q.light
     let kind = q.kind
     let twice = edge(a, b, d.x, d.y)
@@ -392,8 +400,9 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
         for i in 0..depth.len() {
             let k = i.to_f32()
             let f = f0 + front.dx * k
-            // Of two faces in one place the later counts: the game lays coloured grass over the side of its block so.
-            if f >= depth[i] {
+            // Of two faces in one place the later counts: the game lays coloured grass over the side of its block so. The
+            // later one is drawn first if all go backwards.
+            if f > depth[i] || !first && f == depth[i] {
                 let far = 1.0 / (n0 + near.dx * k)
                 let tx = std.num.clamp(((u0 + us.dx * k) * far * tw).to_i64(), 0, last_x)
                 let ty = std.num.clamp(((v0 + vs.dx * k) * far * th).to_i64(), 0, last_y)
@@ -438,12 +447,12 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
 
 /// Draws every quad that faces the camera, in the order given: solid ones first, then the others from far to near.
 pub fn draw(mut s: Sheet, quads: [clot.quad.Quad], textures: [clot.picture.Texture], camera: math.Mat4) needs { std.tasks.Tasks } {
-    paint(mut s, quads, textures, camera, false, no_sun())
+    draw_lists(mut s, [quads.to_vec()], textures, camera, false, no_sun(), false)
 }
 
 /// The same with the light of their corners, and of the sun if there is one.
 pub fn draw_lit(mut s: Sheet, quads: [clot.quad.Quad], textures: [clot.picture.Texture], camera: math.Mat4, sun: Sun) needs { std.tasks.Tasks } {
-    paint(mut s, quads, textures, camera, true, sun)
+    draw_lists(mut s, [quads.to_vec()], textures, camera, true, sun, false)
 }
 /// The place of a quad's corner in the picture of the sun. It is taken a little before the face, so that this one doesn't
 /// lie in its own shadow.
@@ -455,127 +464,420 @@ priv fn Sun.place(s: Sun, p: math.Vec3, out: math.Vec3) -> [f32; 3] {
 /// What the pixels of a quad ask of it.
 @derive(Copy)
 struct Skin {
-    texture: u64
     light: u32
     kind: clot.quad.Kind
     sun: f32
 }
 
-/// A quad on the screen: its corners among those of its batch, and the first and last row that it can touch.
+/// A quad on the screen: its number in its list, the first and last column and row that it can touch, and the nearest that any
+/// of it can be. It is small, as most quads turn out to be hidden, and only those that aren't are worked out.
 @derive(Copy)
 struct Shard {
-    skin: Skin
-    from: u64
-    to: u64
-    top: i64
-    end: i64
+    quad: u32
+    left: i32
+    right: i32
+    top: i32
+    end: i32
+    near: f32
 }
 
-/// Quads that are ready to be drawn, in their order.
+/// Pixels of a tile of `Veil`, each way. It divides `ROWS`.
+const TILE: u64 = 16
+
+/// Pixels up to which the box around a shard is asked one by one.
+const SMALL: u64 = 400
+
+/// How far the farthest pixel of each tile of a band is, so that what lies behind all of them needn't be drawn. It may lag
+/// behind the depths, which only makes it hide less.
+struct Veil {
+    across: u64
+    low: Vec<f32>
+    /// Pixels drawn into each tile since `low` was found.
+    fresh: Vec<u64>
+}
+
+priv fn Veil.new(w: u64) -> Veil {
+    let across = (w + TILE - 1) / TILE
+    Veil { across, low: Vec.filled(across * ROWS / TILE, 0.0), fresh: Vec.filled(across * ROWS / TILE, 0) }
+}
+
+/// The tiles of a band that a shard touches: from and up to and without, across and down.
+@inline
+priv fn Veil.tiles(v: Veil, c: Band, s: Shard) -> (u64, u64, u64, u64) {
+    let tile = TILE.to_i64()
+    (
+        (std.num.max(s.left.to_i64(), 0) / tile).to_u64(),
+        std.num.min((std.num.max(s.right.to_i64(), 0) / tile).to_u64() + 1, v.across),
+        (std.num.max(s.top.to_i64() - c.top, 0) / tile).to_u64(),
+        std.num.min((std.num.max(s.end.to_i64() - c.top, 0) / tile).to_u64() + 1, ROWS / TILE),
+    )
+}
+
+priv fn Veil.hides(mut v: Veil, c: Band, w: u64, s: Shard) -> bool {
+    // A small one is asked pixel by pixel.
+    let left = std.num.max(s.left.to_i64(), 0).to_u64()
+    let right = std.num.min((std.num.max(s.right.to_i64(), 0) + 1).to_u64(), w)
+    let top = std.num.max(s.top.to_i64() - c.top, 0).to_u64()
+    let end = std.num.min((std.num.max(s.end.to_i64() - c.top, 0) + 1).to_u64(), c.depth.len() / w)
+    if left >= right || top >= end { return true }
+    if (right - left) * (end - top) <= SMALL {
+        for y in top..end {
+            for d in c.depth.view_of()[y * w + left..y * w + right] { if s.near >= d { return false } }
+        }
+        return true
+    }
+    let r = v.tiles(c, s)
+    for j in r.2..r.3 {
+        for i in r.0..r.1 {
+            let n = j * v.across + i
+            if v.fresh[n] > 0 {
+                v.fresh[n] = 0
+                let low: f32 = std.f32.MAX
+                for y in j * TILE..std.num.min((j + 1) * TILE, c.depth.len() / w) {
+                    let row = y * w
+                    for d in c.depth.view_of()[row + i * TILE..row + std.num.min((i + 1) * TILE, w)] { if d < low { low = d } }
+                }
+                v.low[n] = low
+            }
+            if s.near >= v.low[n] { return false }
+        }
+    }
+    true
+}
+
+/// Remembers that so many pixels of a shard were drawn.
+@inline
+priv fn Veil.drew(mut v: Veil, c: Band, s: Shard, pixels: u64) {
+    if pixels == 0 { return }
+    let r = v.tiles(c, s)
+    for j in r.2..r.3 { for i in r.0..r.1 { v.fresh[j * v.across + i] += pixels } }
+}
+
+/// Quads of a list that may be seen, in their order.
 struct Batch {
+    list: u64
     shards: Vec<Shard>
-    spots: Vec<Spot>
+    /// The numbers of the shards that touch each band, one band after the other, and where those of a band begin.
+    order: Vec<u32>
+    begins: Vec<u32>
 }
 
-/// Puts the quads from `first` up to `last` through the camera. Those that look away or lie beside the picture are left out.
-priv fn prepare(quads: [clot.quad.Quad], first: u64, last: u64, w: u64, h: u64, camera: math.Mat4, lit: bool, sun: Sun) -> Batch {
-    let out = Batch { shards: Vec.with_capacity(last - first), spots: Vec.with_capacity((last - first) * 4) }
-    let poly: Vec<Clip> = Vec.with_capacity(16)
-    let spare: Vec<Clip> = Vec.with_capacity(16)
-    let half_w = w.to_f32() * 0.5
-    let half_h = h.to_f32() * 0.5
+/// A camera and the size of its picture.
+struct Screen {
+    camera: math.Mat4
+    half_w: f32
+    half_h: f32
+    flat: bool
+    /// The place of the eye, or without perspective the way to it.
+    eye: math.Vec3
+}
+
+priv fn Screen.of(m: math.Mat4, w: u64, h: u64) -> Screen {
+    let s = Screen { camera: m, half_w: w.to_f32() * 0.5, half_h: h.to_f32() * 0.5, flat: is_flat(m), eye: math.Vec3.ZERO }
+    if s.flat {
+        s.eye = math.Vec3.new(-m.x_axis.z, -m.y_axis.z, -m.z_axis.z)
+        return s
+    }
+    // There x, y and w of the camera are all 0.
+    let x = math.Vec3.new(m.x_axis.x, m.y_axis.x, m.z_axis.x)
+    let y = math.Vec3.new(m.x_axis.y, m.y_axis.y, m.z_axis.y)
+    let w = math.Vec3.new(m.x_axis.w, m.y_axis.w, m.z_axis.w)
+    let sum = y.cross(w).scale(m.w_axis.x).add(w.cross(x).scale(m.w_axis.y)).add(x.cross(y).scale(m.w_axis.w))
+    s.eye = sum.scale(-1.0 / x.dot(y.cross(w)))
+    s
+}
+
+/// A point after the camera.
+@inline
+priv fn Screen.clip(s: Screen, at: math.Vec3) -> Clip {
+    let p = s.camera.mul_vec4(at.extend(1.0))
+    Clip { x: p.x, y: p.y, z: p.z, w: p.w, more: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+}
+
+/// Where that is on the screen, one over the distance, and what the depth buffer would hold.
+@inline
+priv fn Screen.spot(s: Screen, p: Clip) -> (i64, i64, f32, f32) {
     let sub = SUB.to_f32()
-    let flat = is_flat(camera)
+    let near = 1.0 / p.w
+    (((p.x * near + 1.0) * s.half_w * sub).round().to_i64(), ((1.0 - p.y * near) * s.half_h * sub).round().to_i64(), near, if s.flat { 2.0 - p.z } else { near })
+}
+
+/// Whether a quad clearly looks away. Those that are seen almost from the side are left to the exact test on the screen.
+@inline
+priv fn Screen.behind(v: Screen, q: clot.quad.Quad) -> bool {
+    let a = q.corners[0].at
+    let out = q.corners[1].at.sub(a).cross(q.corners[2].at.sub(a))
+    let way = if v.flat { v.eye } else { v.eye.sub(a) }
+    let d = out.dot(way)
+    d < 0.0 && d * d > 0.000_1 * out.dot(out) * way.dot(way)
+}
+
+/// Finds which quads of a list, from `first` up to `last`, lie in an area of the picture and look at the eye.
+priv fn prepare(lists: Vec<Vec<clot.quad.Quad>>, list: u64, first: u64, h: u64, screen: Screen, area: [i64; 4]) -> Batch {
+    let quads = lists[list].view_of()
+    let last = std.num.min(first + BATCH, quads.len())
+    let bands = (h + ROWS - 1) / ROWS
+    let out = Batch { list, shards: Vec.with_capacity(last - first), order: [], begins: Vec.filled(bands + 1, 0) }
     for number in first..last {
         let q = quads[number]
-        poly.clear()
-        // Of its two diagonals the brighter one is the seam, so that a single dark corner stays small.
-        let from: u64 = if lit && q.tones[0].y + q.tones[2].y > q.tones[1].y + q.tones[3].y { 1 } else { 0 }
-        let shone = lit && q.sun > 0.0
-        let out_of = if shone { q.corners[1].at.sub(q.corners[0].at).cross(q.corners[2].at.sub(q.corners[0].at)).normalize_or_zero() } else { math.Vec3.ZERO }
-        for n in 0u64..4 {
-            let i = (n + from) % 4
-            let k = q.corners[i]
-            let p = camera.mul_vec4(k.at.extend(1.0))
-            let more: [f32; 8] = [k.u, k.v, q.tones[i].x, q.tones[i].y, q.tones[i].z, 0.0, 0.0, 0.0]
-            if shone {
-                let s = sun.place(k.at, out_of)
-                for j in 0u64..3 { more[5 + j] = s[j] }
-            }
-            poly.push(Clip { x: p.x, y: p.y, z: p.z, w: p.w, more })
-        }
-        cut(mut poly, mut spare)
-        if poly.len() < 3 { continue }
-        let begin = out.spots.len()
-        let top = std.i64.MAX
-        let end = std.i64.MIN
+        if q.kind != .Water && screen.behind(q) { continue }
         let left = std.i64.MAX
         let right = std.i64.MIN
-        // Backwards: the screen's y runs down, which turns the corners round.
-        for i in 0..poly.len() {
-            let p = poly[poly.len() - 1 - i]
-            let near = 1.0 / p.w
-            let more = p.more
-            for j in 0..EXTRAS { more[j] *= near }
-            let x = ((p.x * near + 1.0) * half_w * sub).round().to_i64()
-            let y = ((1.0 - p.y * near) * half_h * sub).round().to_i64()
-            top = std.num.min(top, y)
-            end = std.num.max(end, y)
+        let top = std.i64.MAX
+        let end = std.i64.MIN
+        let near: f32 = 0.0
+        let far: f32 = std.f32.MAX
+        let across = false
+        let beside: [u64; 5] = [0, 0, 0, 0, 0]
+        for i in 0u64..4 {
+            let p = screen.clip(q.corners[i].at)
+            let cut = false
+            for plane in 0u64..5 {
+                if inside(p, plane) < 0.0 {
+                    beside[plane] += 1
+                    cut = true
+                }
+            }
+            across = across || cut
+            if cut { continue }
+            let (x, y, _, front) = screen.spot(p)
             left = std.num.min(left, x)
             right = std.num.max(right, x)
-            out.spots.push(Spot { x, y, near, front: if flat { 2.0 - p.z } else { near }, more })
+            top = std.num.min(top, y)
+            end = std.num.max(end, y)
+            near = std.f32.max(near, front)
+            far = std.f32.min(far, front)
         }
-        let seen = q.kind == .Water
-        for i in begin + 2..out.spots.len() { seen = seen || edge(out.spots[begin], out.spots[i - 1], out.spots[i].x, out.spots[i].y) > 0 }
-        if !seen || end < 0 || right < 0 || top >= h.to_i64() * SUB || left >= w.to_i64() * SUB {
-            out.spots.truncate(begin)
-            continue
+        if across {
+            // All of it beside the picture, or else it may be anywhere.
+            if beside[0] == 4 || beside[1] == 4 || beside[2] == 4 || beside[3] == 4 || beside[4] == 4 { continue }
+            left = area[0] * SUB
+            right = area[2] * SUB - 1
+            top = area[1] * SUB
+            end = area[3] * SUB - 1
+            near = std.f32.MAX
         }
-        out.shards.push(Shard { skin: Skin { texture: q.texture, light: q.light, kind: q.kind, sun: q.sun }, from: begin, to: out.spots.len(), top: floor_div(top, SUB), end: floor_div(end, SUB) })
+        if end < area[1] * SUB || right < area[0] * SUB || top >= area[3] * SUB || left >= area[2] * SUB { continue }
+        // Between its corners it is reckoned with a little error.
+        let most = if across { near } else { near + (near - far) * 0.02 + near * 0.000_01 }
+        out.shards.push(Shard { quad: number.to_u32(), left: floor_div(left, SUB).to_i32(), right: floor_div(right, SUB).to_i32(), top: floor_div(top, SUB).to_i32(), end: floor_div(end, SUB).to_i32(), near: most })
+    }
+    // How many there are for each band, then where each begins, then the numbers themselves.
+    for s in out.shards {
+        let r = s.bands(bands)
+        for b in r.0..r.1 { out.begins[b + 1] += 1 }
+    }
+    for b in 0..bands { out.begins[b + 1] += out.begins[b] }
+    let next = out.begins.clone()
+    out.order = Vec.filled(out.begins[bands].to_u64(), 0)
+    for n in 0..out.shards.len() {
+        let r = out.shards[n].bands(bands)
+        for b in r.0..r.1 {
+            out.order[next[b].to_u64()] = n.to_u32()
+            next[b] += 1
+        }
     }
     out
 }
 
-/// Draws the lists one after another, as if they were one.
-pub fn draw_lists(mut s: Sheet, lists: Vec<Vec<clot.quad.Quad>>, textures: [clot.picture.Texture], camera: math.Mat4, lit: bool, sun: Sun) needs { std.tasks.Tasks } {
-    let w = s.w
-    let h = s.h
+/// The batches of some of the lists, in their order.
+priv fn batches(lists: Vec<Vec<clot.quad.Quad>>, some: Vec<u64>, h: u64, screen: Screen, area: [i64; 4]) -> Vec<Batch> needs { std.tasks.Tasks } {
     let starts: Vec<(u64, u64)> = []
-    for n in 0..lists.len() { for i in 0..(lists[n].len() + BATCH - 1) / BATCH { starts.push((n, i * BATCH)) } }
-    if starts.len() == 0 { return }
-    let batches = std.tasks.par_map_dynamic(starts, 1) { p => prepare(lists[p.0], p.1, std.num.min(p.1 + BATCH, lists[p.0].len()), w, h, camera, lit, sun) }
-    spread(mut s, batches, textures, camera, lit, sun)
+    for n in some { for i in 0..(lists[n].len() + BATCH - 1) / BATCH { starts.push((n, i * BATCH)) } }
+    std.tasks.par_map_dynamic(starts, 1) { p => prepare(lists, p.0, p.1, h, screen, area) }
 }
 
-/// First all cores prepare quads, a batch each, then they draw bands. Each band sees all quads in the order given, so the
-/// picture doesn't depend on the number of cores.
-priv fn paint(mut s: Sheet, quads: [clot.quad.Quad], textures: [clot.picture.Texture], camera: math.Mat4, lit: bool, sun: Sun) needs { std.tasks.Tasks } {
-    if quads.len() == 0 { return }
+/// The first band that a shard touches, and the one behind the last, of so many.
+@inline
+priv fn Shard.bands(s: Shard, n: u64) -> (u64, u64) {
+    let rows = ROWS.to_i64()
+    ((std.num.max(s.top.to_i64(), 0) / rows).to_u64(), std.num.min((std.num.max(s.end.to_i64(), 0) / rows).to_u64() + 1, n))
+}
+
+/// Room for the corners of one quad at a time.
+struct Desk {
+    poly: Vec<Clip>
+    spare: Vec<Clip>
+    spots: Vec<Spot>
+}
+
+priv fn Desk.new() -> Desk { Desk { poly: Vec.with_capacity(16), spare: Vec.with_capacity(16), spots: Vec.with_capacity(16) } }
+
+/// Puts the corners of a quad on the screen, cut where it leaves the view. There may be none.
+priv fn Desk.lay(mut b: Desk, q: clot.quad.Quad, screen: Screen, lit: bool, sun: Sun) {
+    b.poly.clear()
+    b.spots.clear()
+    // Of its two diagonals the brighter one is the seam, so that a single dark corner stays small.
+    let from: u64 = if lit && q.tones[0].y + q.tones[2].y > q.tones[1].y + q.tones[3].y { 1 } else { 0 }
+    let shone = lit && q.sun > 0.0
+    let out_of = if shone { q.corners[1].at.sub(q.corners[0].at).cross(q.corners[2].at.sub(q.corners[0].at)).normalize_or_zero() } else { math.Vec3.ZERO }
+    for n in 0u64..4 {
+        let i = (n + from) % 4
+        let k = q.corners[i]
+        let p = screen.clip(k.at)
+        p.more = [k.u, k.v, q.tones[i].x, q.tones[i].y, q.tones[i].z, 0.0, 0.0, 0.0]
+        if shone {
+            let s = sun.place(k.at, out_of)
+            for j in 0u64..3 { p.more[5 + j] = s[j] }
+        }
+        b.poly.push(p)
+    }
+    cut(mut b.poly, mut b.spare)
+    if b.poly.len() < 3 { return }
+    // Backwards: the screen's y runs down, which turns the corners round.
+    for i in 0..b.poly.len() {
+        let p = b.poly[b.poly.len() - 1 - i]
+        let (x, y, near, front) = screen.spot(p)
+        let more = p.more
+        for j in 0..EXTRAS { more[j] *= near }
+        b.spots.push(Spot { x, y, near, front, more })
+    }
+}
+
+/// Draws the depths of the solid quads of some of the lists, in an area of a dark sheet: from x and y up to and without x and
+/// y. What was there before is wiped away.
+pub fn shade(mut s: Sheet, lists: Vec<Vec<clot.quad.Quad>>, some: Vec<u64>, textures: [clot.picture.Texture], camera: math.Mat4, area: [i64; 4]) needs { std.tasks.Tasks } {
     let w = s.w
-    let h = s.h
-    let starts: Vec<u64> = []
-    for i in 0..(quads.len() + BATCH - 1) / BATCH { starts.push(i * BATCH) }
-    let batches = std.tasks.par_map_dynamic(starts, 1) { first => prepare(quads, first, std.num.min(first + BATCH, quads.len()), w, h, camera, lit, sun) }
-    spread(mut s, batches, textures, camera, lit, sun)
+    if area[0] >= area[2] || area[1] >= area[3] { return }
+    let none = no_sun()
+    let screen = Screen.of(camera, w, s.h)
+    let ready = batches(lists, some, s.h, screen, area)
+    let whole: Vec<bool> = []
+    for t in textures {
+        let all = true
+        for p in t.texels { all = all && p >> 24 >= HOLE }
+        whole.push(all)
+    }
+    std.tasks.par_for_chunks_mut(mut s.bands, 1) { number, mut part =>
+        for band in mut part {
+            let rows = (band.depth.len() / w).to_i64()
+            if band.top >= area[3] || band.top + rows <= area[1] { continue }
+            for y in std.num.max(area[1] - band.top, 0)..std.num.min(area[3] - band.top, rows) {
+                let row = y.to_u64() * w
+                std.slice.fill(mut band.depth.slice_mut(row + area[0].to_u64(), row + area[2].to_u64()), 0.0)
+            }
+            let veil = Veil.new(w)
+            let desk = Desk.new()
+            for back in 0..ready.len() {
+                let b = ready[ready.len() - 1 - back]
+                let n = b.begins[number + 1].to_u64()
+                while n > b.begins[number].to_u64() {
+                    n -= 1
+                    let shard = b.shards[b.order[n].to_u64()]
+                    if veil.hides(band, w, shard) { continue }
+                    let q = lists[b.list][shard.quad.to_u64()]
+                    desk.lay(q, screen, false, none)
+                    let before = band.written
+                    for i in 2..desk.spots.len() { cover(mut band, w, desk.spots[0], desk.spots[i - 1], desk.spots[i], textures[q.texture], whole[q.texture], area) }
+                    veil.drew(band, shard, band.written - before)
+                }
+            }
+        }
+    }
 }
 
-priv fn spread(mut s: Sheet, batches: Vec<Batch>, textures: [clot.picture.Texture], camera: math.Mat4, lit: bool, sun: Sun) needs { std.tasks.Tasks } {
+/// The depths of a triangle without perspective, reckoned as `triangle` does.
+priv fn cover(mut c: Band, w: u64, a: Spot, b: Spot, d: Spot, t: clot.picture.Texture, whole: bool, area: [i64; 4]) {
+    let twice = edge(a, b, d.x, d.y)
+    if twice <= 0 { return }
+    let top = std.num.max(floor_div(std.num.min(a.y, std.num.min(b.y, d.y)), SUB), std.num.max(c.top, area[1]))
+    let end = std.num.min(floor_div(std.num.max(a.y, std.num.max(b.y, d.y)), SUB) + 1, std.num.min(c.top + (c.depth.len() / w).to_i64(), area[3]))
+    let left = std.num.max(floor_div(std.num.min(a.x, std.num.min(b.x, d.x)), SUB), 0)
+    let right = std.num.min(floor_div(std.num.max(a.x, std.num.max(b.x, d.x)), SUB) + 1, w.to_i64())
+    if top >= end || left >= right { return }
+    let size = twice.to_f32() / (SUB * SUB).to_f32()
+    let front = plane_of(a, b, d, a.front, b.front, d.front, size)
+    let us = plane_of(a, b, d, a.more[0], b.more[0], d.more[0], size)
+    let vs = plane_of(a, b, d, a.more[1], b.more[1], d.more[1], size)
+    let half = SUB / 2
+    let s0 = (a.y - b.y) * SUB
+    let s1 = (b.y - d.y) * SUB
+    let s2 = (d.y - a.y) * SUB
+    let tw = t.w.to_f32()
+    let th = t.h.to_f32()
+    let last_x = t.w.to_i64() - 1
+    let last_y = t.h.to_i64() - 1
+    let texels = t.texels.view_of()
+    for y in top..end {
+        let py = y * SUB + half
+        let from = left
+        let to = right
+        narrow(edge(a, b, half, py) + bias(a, b), s0, mut from, mut to)
+        narrow(edge(b, d, half, py) + bias(b, d), s1, mut from, mut to)
+        narrow(edge(d, a, half, py) + bias(d, a), s2, mut from, mut to)
+        // The numbers count from where the row begins without the area, so that they are the same with any.
+        let first = std.num.max(from, area[0])
+        let stop = std.num.min(to, area[2])
+        if first >= stop { continue }
+        let row = (y - c.top).to_u64() * w
+        let depth = c.depth.slice_mut(row + first.to_u64(), row + stop.to_u64())
+        let fy = y.to_f32()
+        let fx = from.to_f32()
+        let skip = (first - from).to_u64()
+        let f0 = front.base + front.dy * fy + front.dx * fx
+        if whole {
+            for i in 0..depth.len() {
+                let f = f0 + front.dx * (i + skip).to_f32()
+                if f >= depth[i] { depth[i] = f }
+            }
+            c.written += depth.len()
+            continue
+        }
+        let u0 = us.base + us.dy * fy + us.dx * fx
+        let v0 = vs.base + vs.dy * fy + vs.dx * fx
+        let drawn: u64 = 0
+        for i in 0..depth.len() {
+            let k = (i + skip).to_f32()
+            let f = f0 + front.dx * k
+            if f < depth[i] { continue }
+            let tx = std.num.clamp(((u0 + us.dx * k) * tw).to_i64(), 0, last_x)
+            let ty = std.num.clamp(((v0 + vs.dx * k) * th).to_i64(), 0, last_y)
+            if texels[(ty * (last_x + 1) + tx).to_u64()] >> 24 >= HOLE {
+                depth[i] = f
+                drawn += 1
+            }
+        }
+        c.written += drawn
+    }
+}
+
+/// Draws lists of quads one after another, as if they were one. First all cores look which quads each band needs, then they
+/// draw the bands. Each band sees its quads in the order given, so the picture doesn't depend on the number of cores.
+///
+/// If all are solid, each band goes from the last to the first and keeps the first of two that are equally near, which
+/// gives the same picture. Those that were made last tend to lie high, and so in front, and hide the others.
+pub fn draw_lists(mut s: Sheet, lists: Vec<Vec<clot.quad.Quad>>, textures: [clot.picture.Texture], camera: math.Mat4, lit: bool, sun: Sun, solid: bool) needs { std.tasks.Tasks } {
     let w = s.w
     let h = s.h
     let lens = Lens.of(camera, lit)
-    std.tasks.par_for_chunks_mut(mut s.bands, 1) { _, mut some =>
+    let screen = Screen.of(camera, w, h)
+    let all: Vec<u64> = []
+    for i in 0..lists.len() { all.push(i) }
+    let ready = batches(lists, all, h, screen, [0, 0, w.to_i64(), h.to_i64()])
+    if ready.len() == 0 { return }
+    std.tasks.par_for_chunks_mut(mut s.bands, 1) { number, mut some =>
         for band in mut some {
-            let last = band.top + ROWS.to_i64() - 1
-            for b in batches {
-                for shard in b.shards {
-                    if shard.end < band.top || shard.top > last { continue }
-                    let q = shard.skin
+            let veil = Veil.new(w)
+            let desk = Desk.new()
+            for turn in 0..ready.len() {
+                let b = ready[if solid { ready.len() - 1 - turn } else { turn }]
+                let from = b.begins[number].to_u64()
+                let to = b.begins[number + 1].to_u64()
+                for k in from..to {
+                    let shard = b.shards[b.order[if solid { to - 1 - (k - from) } else { k }].to_u64()]
+                    if solid && veil.hides(band, w, shard) { continue }
+                    let q = lists[b.list][shard.quad.to_u64()]
+                    desk.lay(q, screen, lit, sun)
+                    if desk.spots.len() < 3 { continue }
                     let t = textures[q.texture]
-                    for i in shard.from + 2..shard.to {
-                        triangle(mut band, w, h, lens, b.spots[shard.from], b.spots[i - 1], b.spots[i], t, q, false, lit, sun)
+                    let skin = Skin { light: q.light, kind: q.kind, sun: q.sun }
+                    let before = band.written
+                    for i in 2..desk.spots.len() {
+                        triangle(mut band, w, h, lens, desk.spots[0], desk.spots[i - 1], desk.spots[i], t, skin, false, lit, sun, solid)
                         // The far side of water is not seen, but it says where the water ends.
-                        if q.kind == .Water { triangle(mut band, w, h, lens, b.spots[shard.from], b.spots[i], b.spots[i - 1], t, q, true, lit, sun) }
+                        if q.kind == .Water { triangle(mut band, w, h, lens, desk.spots[0], desk.spots[i], desk.spots[i - 1], t, skin, true, lit, sun, false) }
                     }
+                    if solid { veil.drew(band, shard, band.written - before) }
                 }
             }
         }

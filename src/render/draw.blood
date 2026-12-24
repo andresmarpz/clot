@@ -9,6 +9,8 @@ const FINER: u64 = 4
 const NAMED: u64 = 12
 /// Pixels of the picture from the sun, each way.
 const SUN: u64 = 2048
+/// Blocks around a change that may look different to the sun.
+const REACH: f32 = 3.0
 
 priv fn bad(why: str) -> clot.Bad { clot.Bad { why: why.clone() } }
 
@@ -197,14 +199,48 @@ priv fn gloom(o: clot.options.Options, dark: Vec<[i64; 3]>, cut: i64) -> str {
     out
 }
 
-/// The sun with what it sees of a drawing. The graphics card draws that by itself.
-priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, hour: clot.hour.Hour, card: bool) -> clot.raster.Sun needs { std.tasks.Tasks } {
+/// The sun with what it sees of a drawing. The graphics card draws that by itself. `old` is the sun of the drawing before it,
+/// at the same time of day, if since then only blocks between `low` and `high` changed: then only their part is drawn again.
+priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, hour: clot.hour.Hour, card: bool, move old: clot.raster.Sun, near: Option<([i64; 3], [i64; 3])>) -> clot.raster.Sun needs { std.tasks.Tasks } {
     if !hour.sunny() { return clot.raster.no_sun() }
     let (c, wide, deep) = clot.camera.from_sun(vec(d.low), vec(d.high), hour.sun)
     let side = if card { 0 } else { SUN }
-    let seen = clot.raster.Sheet.new(side, side, 0)
-    if !card { clot.raster.draw_lists(mut seen, d.quads, textures, c.matrix, false, clot.raster.no_sun()) }
-    clot.raster.Sun { seen: move seen, matrix: c.matrix, beam: hour.beam, span: deep, grain: wide / SUN.to_f32() }
+    let now = clot.raster.Sun { seen: clot.raster.Sheet.dark(0, 0), matrix: c.matrix, beam: hour.beam, span: deep, grain: wide / SUN.to_f32() }
+    if card { return now }
+    let area: [i64; 4] = [0, 0, side.to_i64(), side.to_i64()]
+    let some: Vec<u64> = []
+    if near is .Some(b) && old.seen.w == side && old.matrix == c.matrix {
+        if b.0 == b.1 { return old }
+        // The faces of the blocks beside a change come and go too, and a model may reach out of its block.
+        area = c.covers(vec(b.0).sub(math.Vec3.splat(REACH)), vec(b.1).add(math.Vec3.splat(REACH)), side)
+        for i in 0..d.quads.len() {
+            if d.quads[i].len() == 0 { continue }
+            let (low, high) = d.boxes[i]
+            // Entities have no box.
+            if low[0] > high[0] {
+                some.push(i)
+                continue
+            }
+            let own = c.covers(vec(low).sub(math.Vec3.splat(REACH)), vec(high).add(math.Vec3.splat(REACH)), side)
+            if own[0] < area[2] && area[0] < own[2] && own[1] < area[3] && area[1] < own[3] { some.push(i) }
+        }
+        now.seen = std.mem.replace(mut old.seen, clot.raster.Sheet.dark(0, 0))
+    } else {
+        for i in 0..d.quads.len() { some.push(i) }
+        now.seen = clot.raster.Sheet.dark(side, side)
+    }
+    clot.raster.shade(mut now.seen, d.quads, some, textures, c.matrix, area)
+    now
+}
+
+/// Whether two lists have the same quads in the same places.
+priv fn same_places(a: Vec<clot.quad.Quad>, b: Vec<clot.quad.Quad>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].texture != b[i].texture { return false }
+        for k in 0u64..4 { if a[i].corners[k].at != b[i].corners[k].at { return false } }
+    }
+    true
 }
 
 /// Everything from the bytes of the files to the picture, with what there is to say about it.
@@ -302,9 +338,15 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
     let same = h.made == made
     h.made = ""
     let changed: Option<Vec<bool>> = .None
+    let near: Option<([i64; 3], [i64; 3])> = .None
     if !hour.flat || o.dark {
         // The lamps above a cut shine too, but the light that is held knows nothing of what is there.
-        if same && cut >= s.size[1].to_i64() - 1 { changed = old.follow(s) }
+        if same && cut >= s.size[1].to_i64() - 1 {
+            if old.follow(s) is .Some(change) {
+                near = .Some((change.low, change.high))
+                changed = .Some(change.rows)
+            }
+        }
         if changed is .Some {
             light = move old
         } else {
@@ -317,14 +359,18 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
     }
     steps.done("light")
     h.number += 1
+    // The entities are the last part. If another one came, or went, the sun looks at all again.
+    let beings: Vec<clot.quad.Quad> = if h.drawing.quads.len() > 0 { h.drawing.quads[h.drawing.quads.len() - 1].clone() } else { [] }
     s.draw_over(mut l, light, hour, mut h.drawing, changed, h.number)?
+    if !same_places(beings, h.drawing.quads[h.drawing.quads.len() - 1]) { near = .None }
     if o.dark {
         let drawn: Vec<[i64; 3]> = []
         for at in dark { if at[1] <= s.cut { drawn.push(at) } }
         h.drawing.mark(drawn, clot.bake.danger(mut l))
     }
     steps.done("faces")
-    h.sun = shine(h.drawing, l.textures, hour, card)
+    let sun = std.mem.replace(mut h.sun, clot.raster.no_sun())
+    h.sun = shine(h.drawing, l.textures, hour, card, move sun, near)
     h.light = move light
     h.made = move made
     h.dark = move dark
@@ -410,10 +456,9 @@ priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library
     let a = aim(o, s, d, font)?
     let fine = o.fine ?? FINE
     let big = clot.raster.Sheet.new(o.w * fine, o.h * fine, hour.backdrop)
-    clot.raster.draw_lists(mut big, d.quads, l.textures, a.camera.matrix, !hour.flat, sun)
+    clot.raster.draw_lists(mut big, d.quads, l.textures, a.camera.matrix, !hour.flat, sun, true)
     let n = names(o, s, d, a, big)
-    let panes = d.far_first(a.camera)
-    if hour.flat { clot.raster.draw(mut big, panes, l.textures, a.camera.matrix) } else { clot.raster.draw_lit(mut big, panes, l.textures, a.camera.matrix, sun) }
+    clot.raster.draw_lists(mut big, [d.far_first(a.camera)], l.textures, a.camera.matrix, !hour.flat, sun, false)
     if dived(s, l, d, a.camera) is .Some(water) { clot.raster.dive(mut big, clot.raster.Lens.of(a.camera.matrix, !hour.flat), water) }
     let blank = big.written() == 0
     steps.done("draw")

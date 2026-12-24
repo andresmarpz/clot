@@ -48,7 +48,7 @@ pub struct Drawing {
     pub panes: Vec<Vec<Pane>>
     /// The number of the drawing in which a part was made, and the box around it.
     pub stamps: Vec<u64>
-    boxes: Vec<([i64; 3], [i64; 3])>
+    pub boxes: Vec<([i64; 3], [i64; 3])>
     /// The texture of its water, if it has some.
     pub water: Option<u64>
     pub low: [i64; 3]
