@@ -25,6 +25,13 @@ const SHADERS: str = """
     ByteAddressBuffer texels : register(t1);
     ByteAddressBuffer sheet : register(t2);
     Texture2D<float> seen : register(t3);
+    ByteAddressBuffer order : register(t4); // where each quad lies; without it they lie in their order
+
+    uint spot(uint id) {
+        uint n;
+        order.GetDimensions(n);
+        return (n > 0 ? order.Load(id / 6 * 4) : id / 6) * 144;
+    }
 
     struct Point {
         float4 at : SV_Position;
@@ -38,7 +45,7 @@ const SHADERS: str = """
     static const uint ORDER[6] = { 0, 1, 2, 0, 2, 3 };
 
     Point corner(uint id : SV_VertexID) {
-        uint q = id / 6 * 144;
+        uint q = spot(id);
         Point p;
         // Of its two diagonals the brighter one is the seam.
         uint from = 0;
@@ -61,7 +68,7 @@ const SHADERS: str = """
     }
 
     Point corner_sun(uint id : SV_VertexID) {
-        uint q = id / 6 * 144;
+        uint q = spot(id);
         uint i = ORDER[id % 6];
         Point p = (Point)0;
         p.uv = asfloat(quads.Load2(q + i * 20 + 12));
@@ -191,6 +198,11 @@ pub struct Card {
     nearer: u64
     no_test: u64
     quads: Store
+    /// Where each quad of the drawing lies in `quads`, in the order in which they are drawn.
+    order: Store
+    /// For each part of the drawing: its stamp, where it begins, and how many quads have room there. Behind `end` all is free.
+    parts: Vec<(u64, u64, u64)>
+    end: u64
     panes: Store
     texels: Store
     sheet: Store
@@ -256,7 +268,7 @@ priv fn nothing() -> Store { Store { it: 0, view_: 0, words: 0 } }
 pub fn none() -> Card {
     Card {
         scratch: 0, device: 0, context: 0, compiler: 0, corner: 0, corner_sun: 0, solid: 0, depth_only: 0, pane: 0, cover: 0, shrink: 0, frame: 0
-        one_side: 0, both_sides: 0, nearer: 0, no_test: 0, quads: nothing(), panes: nothing(), texels: nothing(), sheet: nothing(), textures: 0, key: "", count: 0, sunned: ""
+        one_side: 0, both_sides: 0, nearer: 0, no_test: 0, quads: nothing(), order: nothing(), parts: [], end: 0, panes: nothing(), texels: nothing(), sheet: nothing(), textures: 0, key: "", count: 0, sunned: ""
         sun: 0, sun_target: 0, sun_view: 0, w: 0, h: 0, big: 0, big_target: 0, big_rw: 0, big_view: 0, deep: 0, deep_target: 0, far: 0, far_rw: 0, far_view: 0
         small_w: 0, small_h: 0, small: 0, small_target: 0, small_copy: 0, far_copy: 0
     }
@@ -357,52 +369,65 @@ pub fn Card.open(mut c: Card) needs { std.Unsafe, clot.win.Kernel, clot.win.Call
 
 /// Brings words into a buffer, a larger one if they don't fit.
 priv fn Card.store(c: Card, mut s: Store, words: Vec<u32>) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
-    if words.len() > s.words || s.it == 0 {
+    c.widen(mut s, words.len())?
+    c.send(s, 0, words)
+}
+
+/// Brings words to a place in a buffer.
+priv fn Card.send(c: Card, s: Store, at: u64, words: Vec<u32>) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } {
+    if words.len() == 0 { return }
+    clot.win.Kernel.put(c.scratch, [(at * 4).to_u32(), 0, 0, ((at + words.len()) * 4).to_u32(), 1, 1], 24)
+    let _ = clot.win.Call.update(clot.win.method(c.context, 48), c.context, s.it, 0, c.scratch, words, 0, 0)
+}
+
+/// Makes sure that a buffer has room for so many words. What was in a smaller one is lost.
+priv fn Card.widen(c: Card, mut s: Store, words: u64) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
+    if words > s.words || s.it == 0 {
         clot.win.release(s.view_)
         clot.win.release(s.it)
         s = nothing()
         // Some more, as builds grow.
-        let n = words.len() + words.len() / 2 + 1024
+        let n = words + words / 2 + 1024
         if n * 4 >= 0x80000000 { fail bad("the build is too large for the graphics card") }
         s.it = c.resource(3, [(n * 4).to_u32(), 0, 8, 0, 0x20, 0], "the build")?
         s.view_ = c.look(7, s.it, [39, 11, 0, n.to_u32(), 1, 0])?
         s.words = n
     }
-    if words.len() == 0 { return }
-    clot.win.Kernel.put(c.scratch, [0, 0, 0, (words.len() * 4).to_u32(), 1, 1], 24)
-    let _ = clot.win.Call.update(clot.win.method(c.context, 48), c.context, s.it, 0, c.scratch, words, 0, 0)
 }
 
 /// Quads as the shaders read them.
 priv fn packed(quads: [clot.raster.Quad]) -> Vec<u32> needs { std.tasks.Tasks } {
     let out: Vec<u32> = Vec.filled(quads.len() * WORDS, 0)
     let batch: u64 = 2048
-    std.tasks.par_for_chunks_mut(mut out, batch * WORDS) { n, mut to =>
-        for i in 0..to.len() / WORDS {
-            let q = quads[n * batch + i]
-            let at = i * WORDS
-            for k in 0u64..4 {
-                let p = q.corners[k]
-                to[at + k * 5] = std.f32.to_bits(p.at.x)
-                to[at + k * 5 + 1] = std.f32.to_bits(p.at.y)
-                to[at + k * 5 + 2] = std.f32.to_bits(p.at.z)
-                to[at + k * 5 + 3] = std.f32.to_bits(p.u)
-                to[at + k * 5 + 4] = std.f32.to_bits(p.v)
-                to[at + 20 + k * 3] = std.f32.to_bits(q.tones[k].x)
-                to[at + 21 + k * 3] = std.f32.to_bits(q.tones[k].y)
-                to[at + 22 + k * 3] = std.f32.to_bits(q.tones[k].z)
-            }
-            to[at + 32] = std.f32.to_bits(q.sun)
-            to[at + 33] = q.texture.to_u32()
-            to[at + 34] = q.light
-            to[at + 35] = match q.kind {
-                .Solid => 0
-                .Clear => 1
-                .Water => 2
-            }
+    std.tasks.par_for_chunks_mut(mut out, batch * WORDS) { n, mut to => pack(mut to, quads, n * batch) }
+    out
+}
+
+/// As many quads as fit, from a first one on.
+priv fn pack(mut to: [u32], quads: [clot.raster.Quad], first: u64) {
+    for i in 0..to.len() / WORDS {
+        let q = quads[first + i]
+        let at = i * WORDS
+        for k in 0u64..4 {
+            let p = q.corners[k]
+            to[at + k * 5] = std.f32.to_bits(p.at.x)
+            to[at + k * 5 + 1] = std.f32.to_bits(p.at.y)
+            to[at + k * 5 + 2] = std.f32.to_bits(p.at.z)
+            to[at + k * 5 + 3] = std.f32.to_bits(p.u)
+            to[at + k * 5 + 4] = std.f32.to_bits(p.v)
+            to[at + 20 + k * 3] = std.f32.to_bits(q.tones[k].x)
+            to[at + 21 + k * 3] = std.f32.to_bits(q.tones[k].y)
+            to[at + 22 + k * 3] = std.f32.to_bits(q.tones[k].z)
+        }
+        to[at + 32] = std.f32.to_bits(q.sun)
+        to[at + 33] = q.texture.to_u32()
+        to[at + 34] = q.light
+        to[at + 35] = match q.kind {
+            .Solid => 0
+            .Clear => 1
+            .Water => 2
         }
     }
-    out
 }
 
 /// Pictures of the needed sizes, new ones if they are others than the last time.
@@ -496,12 +521,56 @@ pub fn Card.load(mut c: Card, key: str, d: clot.scene.Drawing, textures: Vec<clo
         c.textures = textures.len()
     }
     if c.key == key && key.len() > 0 { return }
-    let quads = c.quads
-    c.quads = nothing()
     c.key = ""
-    c.store(mut quads, packed(d.quads))?
-    c.quads = quads
-    c.count = d.quads.len()
+    // Only parts that are newer than what lies there go over: into their old place, or behind all others if they grew.
+    let had = std.mem.replace(mut c.parts, [])
+    let parts: Vec<(u64, u64, u64)> = []
+    let fresh: Vec<u64> = []
+    let end = c.end
+    if had.len() == d.quads.len() {
+        for i in 0..had.len() {
+            let p = had[i]
+            if p.0 != d.stamps[i] {
+                fresh.push(i)
+                p.0 = d.stamps[i]
+                if d.quads[i].len() > p.2 {
+                    p.1 = end
+                    p.2 = d.quads[i].len()
+                    end += p.2
+                }
+            }
+            parts.push(p)
+        }
+    }
+    if parts.len() == 0 || end * WORDS > c.quads.words {
+        parts.clear()
+        fresh.clear()
+        end = 0
+        for i in 0..d.quads.len() {
+            fresh.push(i)
+            parts.push((d.stamps[i], end, d.quads[i].len()))
+            end += d.quads[i].len()
+        }
+        let quads = c.quads
+        c.quads = nothing()
+        c.widen(mut quads, end * WORDS)?
+        c.quads = quads
+    }
+    let words = std.tasks.par_map_dynamic(fresh, 4) { i =>
+        let out: Vec<u32> = Vec.filled(d.quads[i].len() * WORDS, 0)
+        pack(mut out, d.quads[i], 0)
+        out
+    }
+    for i in 0..fresh.len() { c.send(c.quads, parts[fresh[i]].1 * WORDS, words[i]) }
+    let list: Vec<u32> = []
+    for i in 0..parts.len() { for k in 0..d.quads[i].len() { list.push((parts[i].1 + k).to_u32()) } }
+    let order = c.order
+    c.order = nothing()
+    c.store(mut order, list)?
+    c.order = order
+    c.count = list.len()
+    c.end = end
+    c.parts = move parts
     c.key = key.clone()
 }
 
@@ -531,7 +600,7 @@ pub fn Card.paint(mut c: Card, j: Job, sun: clot.raster.Sun, panes: Vec<clot.ras
     let _ = clot.win.Call.c2(clot.win.method(c.context, 43), c.context, c.one_side)
     c.set(36, c.nearer, 0)
     c.bind(8, [0, 0, 0, 0])
-    c.bind(25, [c.quads.view_])
+    c.bind(25, [c.quads.view_, 0, 0, 0, c.order.view_])
     // The sun sees the same until the drawing changes.
     if sunny && c.sunned != j.key {
         c.sunned = j.key.clone()
@@ -566,7 +635,7 @@ pub fn Card.paint(mut c: Card, j: Job, sun: clot.raster.Sun, panes: Vec<clot.ras
         let _ = clot.win.Call.c8(clot.win.method(c.context, 34), c.context, 0, 0, 0, 0, 2, c.scratch + 512, 0)
         c.set(36, c.no_test, 0)
         let _ = clot.win.Call.c2(clot.win.method(c.context, 43), c.context, c.both_sides)
-        c.bind(25, [c.panes.view_])
+        c.bind(25, [c.panes.view_, 0, 0, 0, 0])
         c.set(9, c.pane, 0)
         c.draw(panes.len() * 6)
         clot.win.put_long(c.scratch + 512, 0)

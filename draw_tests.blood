@@ -183,7 +183,7 @@ priv fn quads(size: [i64; 3], cells: Vec<str>, cut: i64) -> u64 needs { std.task
     let l = clot.bake.Library.new(clot.assets.open(small_jar()?)?)
     let s = clot.scene.build(mut l, clot.litematic.read(one([0, 0, 0], size, cells))?, cut)?
     let d = s.draw(mut l)?
-    d.quads.len() + d.panes.len()
+    d.count()
 }
 
 test "faces between full blocks are left out, and no others" {
@@ -344,7 +344,7 @@ priv fn pointed(view_name: str, at: [i64; 3]) -> str needs { std.tasks.Tasks } f
     let d = s.draw(mut l)?
     let (c, _) = camera(o, d, (0.0, 0.0))?
     let big = clot.raster.Sheet.new(400, 400, SKY)
-    clot.raster.draw(mut big, d.quads, l.textures, c.matrix)
+    clot.raster.draw(mut big, d.flat(), l.textures, c.matrix)
     let .Some(p) = clot.label.find(big, c, clot.label.Label { at, text: "" }) else { return "outside" }
     if p.hidden { return "hidden" }
     hue(big.pixel((p.x * 400.0).to_u64(), (p.y * 400.0).to_u64()))
@@ -483,7 +483,7 @@ test "of a cell with structure_void nothing is said, and what lies there in anot
         clot.sample.put_region(mut b, "b", [0, 0, 0], [1, 1, 1], ["structure_void"])
         let l = clot.bake.Library.new(clot.assets.open(small_jar()?)?)
         let s = clot.scene.build(mut l, clot.litematic.read(clot.sample.close(mut b))?, 9)?
-        assert s.shapes[s.at(0, 0, 0).to_u64()].id == "die" && s.draw(mut l)?.quads.len() == 6
+        assert s.shapes[s.at(0, 0, 0).to_u64()].id == "die" && s.draw(mut l)?.count() == 6
     }
 }
 

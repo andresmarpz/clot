@@ -419,7 +419,7 @@ priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.raster.Texture>, hour: c
     let (c, wide, deep) = clot.camera.from_sun(vec(d.low), vec(d.high), hour.sun)
     let side = if card { 0 } else { SUN }
     let seen = clot.raster.Sheet.new(side, side, 0)
-    if !card { clot.raster.draw(mut seen, d.quads, textures, c.matrix) }
+    if !card { clot.raster.draw_lists(mut seen, d.quads, textures, c.matrix, false, clot.raster.no_sun()) }
     clot.raster.Sun { seen: move seen, matrix: c.matrix, beam: hour.beam, span: deep, grain: wide / SUN.to_f32() }
 }
 
@@ -485,12 +485,15 @@ pub struct Held {
     /// Counts the drawings.
     number: u64
     pub drawing: clot.scene.Drawing
+    /// The light that the drawing was made with, and its cut and time. Empty if there is none to go on from.
+    light: clot.light.Field
+    made: str
     sun: clot.raster.Sun
     dark: Vec<[i64; 3]>
 }
 
 pub fn nothing_held() -> Held {
-    Held { key: "", number: 0, drawing: clot.scene.Drawing { quads: [], panes: [], water: .None, low: [0, 0, 0], high: [0, 0, 0], outline: [] }, sun: clot.raster.no_sun(), dark: [] }
+    Held { key: "", number: 0, drawing: clot.scene.nothing_drawn(), light: clot.light.none(), made: "", sun: clot.raster.no_sun(), dark: [] }
 }
 
 priv fn hour_of(o: Options) -> clot.hour.Hour { if o.flat { clot.hour.flat() } else { clot.hour.named(o.time ?? "day") ?? clot.hour.flat() } }
@@ -511,16 +514,21 @@ pub fn Held.ready(mut h: Held, o: Options, mut l: clot.bake.Library, mut s: clot
         light = clot.light.both(s)
     }
     steps.done("light")
-    let d = s.draw_at(mut l, light, hour)?
+    // From here on what is held is of no use if something fails.
+    let made = "$cut ${o.time ?? "day"} ${o.flat}"
+    let changed: Option<Vec<bool>> = if h.made == made { light.changes(h.light) } else { .None }
+    h.made = ""
+    h.number += 1
+    s.draw_over(mut l, light, hour, mut h.drawing, changed, h.number)?
     if o.dark {
         let drawn: Vec<[i64; 3]> = []
         for at in dark { if at[1] <= s.cut { drawn.push(at) } }
-        d.mark(drawn, clot.bake.danger(mut l))
+        h.drawing.mark(drawn, clot.bake.danger(mut l))
     }
     steps.done("faces")
-    h.number += 1
-    h.sun = shine(d, l.textures, hour, card)
-    h.drawing = move d
+    h.sun = shine(h.drawing, l.textures, hour, card)
+    h.light = move light
+    h.made = move made
     h.dark = move dark
     h.key = move key
     steps.done("sun")
@@ -542,7 +550,7 @@ struct Aim {
 
 priv fn aim(o: Options, s: clot.scene.Scene, d: clot.scene.Drawing, font: Option<clot.font.Font>) -> Aim fails { clot.Bad } {
     let b = base(o)
-    if d.quads.len() + d.panes.len() == 0 {
+    if d.count() == 0 {
         fail bad(if o.cut is .Some(y) { "there is nothing at or below layer $y; the build has layers ${b[1]} to ${b[1] + s.size[1].to_i64() - 1}" } else { "${o.file} has no block that can be seen" })
     }
     let scale = clot.font.scale_for(o.w, o.h)
@@ -604,7 +612,7 @@ priv fn paint(o: Options, s: clot.scene.Scene, l: clot.bake.Library, d: clot.sce
     let a = aim(o, s, d, font)?
     let fine = o.fine ?? FINE
     let big = clot.raster.Sheet.new(o.w * fine, o.h * fine, hour.backdrop)
-    if hour.flat { clot.raster.draw(mut big, d.quads, l.textures, a.camera.matrix) } else { clot.raster.draw_lit(mut big, d.quads, l.textures, a.camera.matrix, sun) }
+    clot.raster.draw_lists(mut big, d.quads, l.textures, a.camera.matrix, !hour.flat, sun)
     let n = names(o, s, d, a, big)
     let panes = d.far_first(a.camera)
     if hour.flat { clot.raster.draw(mut big, panes, l.textures, a.camera.matrix) } else { clot.raster.draw_lit(mut big, panes, l.textures, a.camera.matrix, sun) }

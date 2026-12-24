@@ -40,16 +40,43 @@ pub struct Pane {
     pub cell: [i64; 3]
 }
 
-/// The quads of a scene, and the box around all that is drawn, in blocks: `low` up to and without `high`.
+/// The quads of a scene, and the box around all that is drawn, in blocks: `low` up to and without `high`. They lie in parts,
+/// each some rows of one layer, so that after an edit only few are made anew; the last part are the entities. All parts in
+/// their order are the drawing.
 pub struct Drawing {
-    pub quads: Vec<clot.raster.Quad>
-    pub panes: Vec<Pane>
+    pub quads: Vec<Vec<clot.raster.Quad>>
+    pub panes: Vec<Vec<Pane>>
+    /// The number of the drawing in which a part was made, and the box around it.
+    pub stamps: Vec<u64>
+    boxes: Vec<([i64; 3], [i64; 3])>
     /// The texture of its water, if it has some.
     pub water: Option<u64>
     pub low: [i64; 3]
     pub high: [i64; 3]
     /// Corners of blocks and entities: no part of the drawing lies outside of what they span, but for a rim of some models.
     pub outline: Vec<math.Vec3>
+}
+
+/// Rows of a part.
+const DEEP: u64 = 16
+/// The box around nothing.
+const NO_BOX: ([i64; 3], [i64; 3]) = ([std.i64.MAX, std.i64.MAX, std.i64.MAX], [0, 0, 0])
+
+pub fn nothing_drawn() -> Drawing { Drawing { quads: [], panes: [], stamps: [], boxes: [], water: .None, low: [0, 0, 0], high: [0, 0, 0], outline: [] } }
+
+/// How many faces there are.
+pub fn Drawing.count(d: Drawing) -> u64 {
+    let n: u64 = 0
+    for p in d.quads { n += p.len() }
+    for p in d.panes { n += p.len() }
+    n
+}
+
+/// All solid faces in one list.
+pub fn Drawing.flat(d: Drawing) -> Vec<clot.raster.Quad> {
+    let out: Vec<clot.raster.Quad> = []
+    for p in d.quads { out.append_cloned(p) }
+    out
 }
 
 /// Whether there is room for a build of this size.
@@ -204,9 +231,10 @@ priv fn placed(f: clot.bake.Face, at: math.Vec3, kind: clot.raster.Kind) -> clot
 
 /// Lays a mark on the top of each of these blocks. It is as bright at night as by day.
 pub fn Drawing.mark(mut d: Drawing, blocks: Vec<[i64; 3]>, texture: u64) {
+    let last = d.panes.len() - 1
     for b in blocks {
         let f = clot.bake.cuboid(math.Vec3.ZERO, math.Vec3.new(1.0, 1.0 + ABOVE, 1.0), 1, texture)
-        d.panes.push(Pane { quad: placed(f, math.Vec3.new(b[0].to_f32(), b[1].to_f32(), b[2].to_f32()), .Clear), cell: [b[0], b[1] + 1, b[2]] })
+        d.panes[last].push(Pane { quad: placed(f, math.Vec3.new(b[0].to_f32(), b[1].to_f32(), b[2].to_f32()), .Clear), cell: [b[0], b[1] + 1, b[2]] })
     }
 }
 
@@ -216,9 +244,11 @@ pub fn Drawing.mark(mut d: Drawing, blocks: Vec<[i64; 3]>, texture: u64) {
 pub fn Drawing.far_first(d: Drawing, c: clot.camera.Camera) -> Vec<clot.raster.Quad> {
     let eye: [i64; 3] = [c.eye.x.floor().to_i64(), c.eye.y.floor().to_i64(), c.eye.z.floor().to_i64()]
     let ahead: [f32; 3] = [c.ahead.x, c.ahead.y, c.ahead.z]
-    let keys: Vec<u64> = Vec.with_capacity(d.panes.len())
-    for n in 0..d.panes.len() {
-        let p = d.panes[n]
+    let all: Vec<Pane> = []
+    for p in d.panes { all.append_cloned(p) }
+    let keys: Vec<u64> = Vec.with_capacity(all.len())
+    for n in 0..all.len() {
+        let p = all[n]
         let steps: i64 = 0
         for i in 0u64..3 {
             if !c.flat {
@@ -242,7 +272,7 @@ pub fn Drawing.far_first(d: Drawing, c: clot.camera.Camera) -> Vec<clot.raster.Q
     }
     keys.sort_u64()
     let out: Vec<clot.raster.Quad> = Vec.with_capacity(keys.len())
-    for k in keys { out.push(d.panes[k & 0xffffffff].quad) }
+    for k in keys { out.push(all[k & 0xffffffff].quad) }
     out
 }
 
@@ -360,23 +390,24 @@ pub fn Scene.draw(s: Scene, mut l: clot.bake.Library) -> Drawing needs { std.tas
     s.draw_at(mut l, clot.light.none(), clot.hour.flat())?
 }
 
-/// The faces of some layers.
+/// The faces of some rows of a layer.
 struct Slab {
+    part: u64
     quads: Vec<clot.raster.Quad>
     panes: Vec<Pane>
     low: [i64; 3]
     high: [i64; 3]
 }
 
-/// The faces of the blocks from layer `first` up to `last`.
-priv fn Scene.slab(s: Scene, clear: Vec<bool>, water: u64, lava: u64, first: i64, last: i64, light: clot.light.Field, hour: clot.hour.Hour) -> Slab {
+/// The faces of a part: the rows from `first` up to `last` of layer `y`.
+priv fn Scene.slab(s: Scene, clear: Vec<bool>, water: u64, lava: u64, part: u64, y: i64, first: i64, last: i64, light: clot.light.Field, hour: clot.hour.Hour) -> Slab {
     let out: Vec<clot.raster.Quad> = []
     let panes: Vec<Pane> = []
     let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
     let high: [i64; 3] = [0, 0, 0]
     let layer = s.grid[0] * s.grid[2]
-    for y in first..last {
-        for z in 0i64..s.size[2].to_i64() {
+    {
+        for z in first..last {
             let row = s.spot(0, y, z)
             for i in 0..s.size[0] {
                 let here = row + i
@@ -416,14 +447,21 @@ priv fn Scene.slab(s: Scene, clear: Vec<bool>, water: u64, lava: u64, first: i64
             }
         }
     }
-    Slab { quads: move out, panes: move panes, low, high }
+    Slab { part, quads: move out, panes: move panes, low, high }
 }
-
-/// Layers that one core turns into faces at a time.
-const THICK: i64 = 2
 
 /// The same with the light of that time.
 pub fn Scene.draw_at(s: Scene, mut l: clot.bake.Library, light: clot.light.Field, hour: clot.hour.Hour) -> Drawing needs { std.tasks.Tasks } fails { clot.assets.Error } {
+    let d = nothing_drawn()
+    s.draw_over(mut l, light, hour, mut d, .None, 1)?
+    d
+}
+
+/// Brings an older drawing up to date. `changed` says for each row of the grid whether its blocks or their light are others
+/// than in the old one, which had the same cut and time; without it all is made anew. What a face looks like depends on
+/// nothing farther than `RIM` blocks away: beyond the rim of the grid there would be nothing to ask. New parts get the
+/// number of the drawing as their stamp.
+pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Field, hour: clot.hour.Hour, mut d: Drawing, changed: Option<Vec<bool>>, number: u64) needs { std.tasks.Tasks } fails { clot.assets.Error } {
     let water: Option<u64> = .None
     let lava: Option<u64> = .None
     for i in 0..s.shapes.len() {
@@ -432,24 +470,51 @@ pub fn Scene.draw_at(s: Scene, mut l: clot.bake.Library, light: clot.light.Field
         if s.shapes[i].fluid is .Lava && lava is .None { lava = .Some(clot.bake.fluid_texture(mut l, true)?) }
     }
     let top = if s.cut < s.size[1].to_i64() { s.cut + 1 } else { s.size[1].to_i64() }
-    let starts: Vec<i64> = []
-    for i in 0i64..(top + THICK - 1) / THICK { starts.push(i * THICK) }
-    let clear = l.clear.clone()
-    let slabs = std.tasks.par_map_dynamic(starts, 1) { y => s.slab(clear, water ?? 0, lava ?? 0, y, std.num.min(y + THICK, top), light, hour) }
-    let n: u64 = 0
-    for p in slabs { n += p.quads.len() }
-    let out: Vec<clot.raster.Quad> = Vec.with_capacity(n)
-    let panes: Vec<Pane> = []
-    let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
-    let high: [i64; 3] = [0, 0, 0]
-    for p in slabs {
-        out.append_cloned(p.quads)
-        panes.append_cloned(p.panes)
-        for i in 0u64..3 {
-            low[i] = std.num.min(low[i], p.low[i])
-            high[i] = std.num.max(high[i], p.high[i])
+    let across = (s.size[2] + DEEP - 1) / DEEP
+    let n = std.num.max(top, 0).to_u64() * across
+    let old: Vec<bool> = []
+    if d.quads.len() == n + 1 { if changed is .Some(rows) { old = rows.clone() } }
+    if old.len() == 0 {
+        d = nothing_drawn()
+        for _ in 0..n + 1 {
+            d.quads.push([])
+            d.panes.push([])
+            d.stamps.push(0)
+            d.boxes.push(NO_BOX)
         }
     }
-    settle(s, clear, mut out, mut panes, light, hour)
-    Drawing { quads: move out, panes: move panes, water, low, high, outline: outline(s, low, high) }
+    let stale: Vec<u64> = []
+    for i in 0..n {
+        let hit = old.len() == 0
+        for y in i / across..i / across + 2 * RIM + 1 {
+            if hit { break }
+            for z in i % across * DEEP..std.num.min((i % across + 1) * DEEP + 2 * RIM, s.grid[2]) { hit = hit || old[y * s.grid[2] + z] }
+        }
+        if hit { stale.push(i) }
+    }
+    let clear = l.clear.clone()
+    let made = std.tasks.par_map_dynamic(stale, 1) { i => s.slab(clear, water ?? 0, lava ?? 0, i, (i / across).to_i64(), (i % across * DEEP).to_i64(), std.num.min((i % across + 1) * DEEP, s.size[2]).to_i64(), light, hour) }
+    let more: Vec<clot.raster.Quad> = []
+    let clearer: Vec<Pane> = []
+    settle(s, clear, mut more, mut clearer, light, hour)
+    made.push(Slab { part: n, quads: move more, panes: move clearer, low: NO_BOX.0, high: NO_BOX.1 })
+    loop {
+        let next: Option<Slab> = try made.pop()
+        let .Some(p) = next else { break }
+        d.stamps[p.part] = number
+        d.boxes[p.part] = (p.low, p.high)
+        d.quads[p.part] = p.quads
+        d.panes[p.part] = p.panes
+    }
+    let all = NO_BOX
+    for b in d.boxes {
+        for i in 0u64..3 {
+            all.0[i] = std.num.min(all.0[i], b.0[i])
+            all.1[i] = std.num.max(all.1[i], b.1[i])
+        }
+    }
+    d.low = all.0
+    d.high = all.1
+    d.water = water
+    d.outline = outline(s, d.low, d.high)
 }

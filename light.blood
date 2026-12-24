@@ -71,6 +71,28 @@ pub fn both(s: clot.scene.Scene) -> Field needs { std.tasks.Tasks } {
     open
 }
 
+/// Which rows of the grid, layer by layer, have other blocks or another light than in an older field. None if the two can't
+/// be compared.
+pub fn Field.changes(now: Field, old: Field) -> Option<Vec<bool>> needs { std.tasks.Tasks } {
+    if now.cells.len() == 0 || now.size != old.size || now.cells.len() != old.cells.len() || now.lamp.len() != old.lamp.len() || now.sky.len() != old.sky.len() { return .None }
+    let layers: Vec<u64> = []
+    for y in 0..now.size[1] { layers.push(y) }
+    let wide = now.size[0]
+    let deep = now.size[2]
+    let found = std.tasks.par_map(layers) { y =>
+        let out: Vec<bool> = Vec.filled(deep, false)
+        for z in 0..deep {
+            let a = (y * deep + z) * wide
+            let b = a + wide
+            out[z] = now.cells.view_of()[a..b] != old.cells.view_of()[a..b] || now.lamp.view_of()[a..b] != old.lamp.view_of()[a..b] || now.sky.view_of()[a..b] != old.sky.view_of()[a..b]
+        }
+        out
+    }
+    let rows: Vec<bool> = []
+    for f in found { rows.append_cloned(f) }
+    .Some(rows)
+}
+
 /// Takes away all above a height, as the cut of a picture does.
 priv fn Field.lift(mut f: Field, cut: i64) {
     if cut >= f.size[1].to_i64() - 2 * RIM.to_i64() - 1 { return }

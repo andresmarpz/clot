@@ -392,7 +392,7 @@ pub fn dive(mut s: Sheet, l: Lens, water: u32) needs { std.tasks.Tasks } {
 }
 
 /// Draws the part of a triangle that lies in a band of a picture of `w` by `h`.
-priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot, t: Texture, q: Quad, back: bool, lit: bool, sun: Sun) {
+priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot, t: Texture, q: Skin, back: bool, lit: bool, sun: Sun) {
     let light = q.light
     let kind = q.kind
     let twice = edge(a, b, d.x, d.y)
@@ -509,10 +509,19 @@ priv fn Sun.place(s: Sun, p: math.Vec3, out: math.Vec3) -> [f32; 3] {
     [(v.x + 1.0) * 0.5 * s.seen.w.to_f32(), (1.0 - v.y) * 0.5 * s.seen.h.to_f32(), 2.0 - v.z + SLACK / s.span]
 }
 
+/// What the pixels of a quad ask of it.
+@derive(Copy)
+struct Skin {
+    texture: u64
+    light: u32
+    kind: Kind
+    sun: f32
+}
+
 /// A quad on the screen: its corners among those of its batch, and the first and last row that it can touch.
 @derive(Copy)
 struct Shard {
-    quad: u64
+    skin: Skin
     from: u64
     to: u64
     top: i64
@@ -579,9 +588,20 @@ priv fn prepare(quads: [Quad], first: u64, last: u64, w: u64, h: u64, camera: ma
             out.spots.truncate(begin)
             continue
         }
-        out.shards.push(Shard { quad: number, from: begin, to: out.spots.len(), top: floor_div(top, SUB), end: floor_div(end, SUB) })
+        out.shards.push(Shard { skin: Skin { texture: q.texture, light: q.light, kind: q.kind, sun: q.sun }, from: begin, to: out.spots.len(), top: floor_div(top, SUB), end: floor_div(end, SUB) })
     }
     out
+}
+
+/// Draws the lists one after another, as if they were one.
+pub fn draw_lists(mut s: Sheet, lists: Vec<Vec<Quad>>, textures: [Texture], camera: math.Mat4, lit: bool, sun: Sun) needs { std.tasks.Tasks } {
+    let w = s.w
+    let h = s.h
+    let starts: Vec<(u64, u64)> = []
+    for n in 0..lists.len() { for i in 0..(lists[n].len() + BATCH - 1) / BATCH { starts.push((n, i * BATCH)) } }
+    if starts.len() == 0 { return }
+    let batches = std.tasks.par_map_dynamic(starts, 1) { p => prepare(lists[p.0], p.1, std.num.min(p.1 + BATCH, lists[p.0].len()), w, h, camera, lit, sun) }
+    spread(mut s, batches, textures, camera, lit, sun)
 }
 
 /// First all cores prepare quads, a batch each, then they draw bands. Each band sees all quads in the order given, so the
@@ -590,17 +610,23 @@ priv fn paint(mut s: Sheet, quads: [Quad], textures: [Texture], camera: math.Mat
     if quads.len() == 0 { return }
     let w = s.w
     let h = s.h
-    let lens = Lens.of(camera, lit)
     let starts: Vec<u64> = []
     for i in 0..(quads.len() + BATCH - 1) / BATCH { starts.push(i * BATCH) }
     let batches = std.tasks.par_map_dynamic(starts, 1) { first => prepare(quads, first, std.num.min(first + BATCH, quads.len()), w, h, camera, lit, sun) }
+    spread(mut s, batches, textures, camera, lit, sun)
+}
+
+priv fn spread(mut s: Sheet, batches: Vec<Batch>, textures: [Texture], camera: math.Mat4, lit: bool, sun: Sun) needs { std.tasks.Tasks } {
+    let w = s.w
+    let h = s.h
+    let lens = Lens.of(camera, lit)
     std.tasks.par_for_chunks_mut(mut s.bands, 1) { _, mut some =>
         for band in mut some {
             let last = band.top + ROWS.to_i64() - 1
             for b in batches {
                 for shard in b.shards {
                     if shard.end < band.top || shard.top > last { continue }
-                    let q = quads[shard.quad]
+                    let q = shard.skin
                     let t = textures[q.texture]
                     for i in shard.from + 2..shard.to {
                         triangle(mut band, w, h, lens, b.spots[shard.from], b.spots[i - 1], b.spots[i], t, q, false, lit, sun)

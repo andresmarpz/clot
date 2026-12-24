@@ -220,7 +220,7 @@ test "an entity is as bright as its place, and far outside of the build it does 
         let light = clot.light.lamps(s)
         light.open(99)
         let hour = clot.hour.named("night") ?? clot.hour.flat()
-        let q = s.draw_at(mut l, light, hour)?.quads
+        let q = s.draw_at(mut l, light, hour)?.flat()
         let first = q.len() - 18
         assert q[first].tones[0].x > q[first + 6].tones[0].x * 2.0
     }

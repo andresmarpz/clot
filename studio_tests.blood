@@ -246,6 +246,55 @@ test "the picture after a change is that of a new build of the same blocks" {
     }
 }
 
+/// Only the parts around an edit are drawn anew, so whatever is forgotten shows as an old face. Lamps, holes in a roof, undo
+/// and a build that grows each change other parts than their own.
+test "after many edits the picture is still that of a build drawn from nothing" {
+    provide { std.Unsafe } {
+        provide { std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
+            let steps = clot.steps.Steps.new()
+            let args: Vec<str> = ["--size", "200x150", "--fine", "1", "--view", "south-east"]
+            let s = studio()?
+            s.edit("fill 0..39,0,0..39 stone\nfill 0..39,9,0..39 oak_planks")?
+            s.hurry()
+            let card = s.fast
+            let wrong: Vec<str> = []
+            let roll: u64 = 7
+            for turn in 0u64..40 {
+                let dice: Vec<u64> = []
+                for _ in 0u64..4 {
+                    roll = (roll * 1103515245 + 12345) % 2147483648
+                    dice.push(roll >> 8)
+                }
+                let x = dice[0] % 40
+                let y = dice[1] % 9 + 1
+                let z = dice[2] % 40
+                let line = match dice[3] % 8 {
+                    0 => "undo"
+                    1 => "fill $x,$y,$z glowstone"
+                    2 => "fill $x..${x + 3},9,$z..${z + 2} air"
+                    3 => "fill $x,0..9,$z air"
+                    4 => "fill $x,${y + 3},$z oak_fence"
+                    5 => "fill $x,1..$y,$z oak_planks"
+                    6 => "fill $x..${x + 20},$y,$z oak_slab"
+                    _ => "fill $x..${x + 2},$y..${y + 2},$z air"
+                }
+                let _ = s.edit(line) catch { clot.Bad => "" }
+                let t = studio()?
+                t.build = s.build.clone()
+                t.change = 2
+                for fast in [false, true] {
+                    if fast && !card { continue }
+                    s.fast = fast
+                    t.fast = false
+                    if fast { t.hurry() }
+                    if s.look(args, mut steps)?.0.colour != t.look(args, mut steps)?.0.colour { wrong.push("turn $turn, on the card $fast: $line") }
+                }
+            }
+            assert std.text.join(wrong, "\n") == ""
+        }
+    }
+}
+
 test "the server answers calls, tells what went wrong, and is silent for notifications" {
     let empty = std.sys.EnvMap.empty()
     provide { clot.gpu.Nowhere, std.tasks.PoolTasks, std.sys.MemFs, std.sys.Env.Fixed(move empty), std.sys.Clock.Live } {
