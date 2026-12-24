@@ -1,16 +1,12 @@
 # Changelog
 
-## Unreleased
-
-- The processor also draws only the changed part again in pictures as large as 1920x1080.
-
 ## 0.2.0
 
 - Behind the build there is a sky, brightest at the horizon, by day, at dusk and at night. Maps and `--flat` stay plain.
 - A live view in the browser, on all systems: the page draws the build itself and gets only what changed. The player can
   point at blocks, and the agent is told.
-- After an edit the processor draws only the part of the picture again that can have changed, and an edit changes the build
-  where it is instead of a copy.
+- After an edit the processor draws only the part of the picture again that can have changed, up to 1920x1080, and an edit
+  changes the build where it is instead of a copy.
 - The graphics card cuts lit faces along the same diagonal as the processor. Before, light ran over some of them in
   another way.
 - `none` is taken for the sides of walls, as in the game.
