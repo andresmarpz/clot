@@ -456,6 +456,7 @@ priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library
     let a = aim(o, s, d, font)?
     let fine = o.fine ?? FINE
     let big = clot.raster.Sheet.new(o.w * fine, o.h * fine, hour.backdrop)
+    if !hour.flat { big.back(hour.behind(a.camera, big.h)) }
     clot.raster.draw_lists(mut big, d.quads, l.textures, a.camera.matrix, !hour.flat, sun, true)
     let n = names(o, s, d, a, big)
     clot.raster.draw_lists(mut big, [d.far_first(a.camera)], l.textures, a.camera.matrix, !hour.flat, sun, false)
@@ -469,24 +470,32 @@ priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library
     (move small, move out)
 }
 
+/// Whether two colours differ by no more than neighbouring rows of the sky.
+priv fn alike(a: u32, b: u32) -> bool {
+    for shift in [0u32, 8, 16] { if ((a >> shift & 255).to_i64() - (b >> shift & 255).to_i64()).abs() > 3 { return false } }
+    true
+}
+
 /// The same picture from the graphics card.
 pub fn compose_on(mut card: clot.gpu.Card, o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library, held: Held, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { clot.gpu.Screen } fails { clot.Bad } {
     let hour = hour_of(o)
     let a = aim(o, s, held.drawing, font)?
     let fine = o.fine ?? FINER
     let panes = held.drawing.far_first(a.camera)
-    let job = clot.gpu.Job { key: "${held.number}", camera: a.camera.clone(), w: o.w, h: o.h, fine, backdrop: hour.backdrop, lit: !hour.flat, dive: dived(s, l, held.drawing, a.camera), depths: o.labels.len() > 0 || o.grid && !a.ruled }
+    let job = clot.gpu.Job { key: "${held.number}", camera: a.camera.clone(), w: o.w, h: o.h, fine, sky: hour.behind(a.camera, o.h * fine), lit: !hour.flat, dive: dived(s, l, held.drawing, a.camera), depths: o.labels.len() > 0 || o.grid && !a.ruled }
     let p = clot.gpu.Screen.picture(mut card, job, held.drawing, l.textures, held.sun, panes)?
     let n = names(o, s, held.drawing, a, clot.raster.sheet_of(if job.depths { o.w * fine } else { 0 }, if job.depths { o.h * fine } else { 0 }, p.depths))
+    // Only sky: each row has one colour, about that of the sky.
     let blank = true
-    for c in p.canvas.colour {
-        if c != p.canvas.colour[0] {
+    for i in 0..p.canvas.colour.len() {
+        let y = i / o.w
+        if p.canvas.colour[i] != p.canvas.colour[y * o.w] || i % o.w == 0 && !alike(p.canvas.colour[i], job.sky[y * fine]) {
             blank = false
             break
         }
     }
     steps.done("draw")
-    let out = tell(o, s, l, held.drawing, held.dark, a, n, font, blank && p.canvas.colour[0] == hour.backdrop, mut p.canvas)
+    let out = tell(o, s, l, held.drawing, held.dark, a, n, font, blank, mut p.canvas)
     steps.done("names")
     (move p.canvas, move out)
 }
@@ -496,7 +505,7 @@ pub fn Held.show(h: Held, mut card: clot.gpu.Card, o: clot.options.Options, came
     let hour = hour_of(o)
     let panes = h.drawing.far_first(camera)
     card.load("${h.number}", h.drawing, l.textures)?
-    card.paint(clot.gpu.Job { key: "${h.number}", dive: dived(s, l, h.drawing, camera), camera: camera.clone(), w: o.w, h: o.h, fine, backdrop: hour.backdrop, lit: !hour.flat, depths: false }, h.sun, panes)?
+    card.paint(clot.gpu.Job { key: "${h.number}", dive: dived(s, l, h.drawing, camera), camera: camera.clone(), w: o.w, h: o.h, fine, sky: hour.behind(camera, o.h * fine), lit: !hour.flat, depths: false }, h.sun, panes)?
 }
 
 /// Writes names and numbers into the picture, and says what there is to say about it.

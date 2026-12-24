@@ -143,6 +143,16 @@ pub fn Sheet.new(w: u64, h: u64, sky: u32) -> Sheet needs { std.tasks.Tasks } {
     Sheet { w, h, bands: move bands }
 }
 
+/// Gives each row the colour of the sky behind it.
+pub fn Sheet.back(mut s: Sheet, rows: Vec<u32>) needs { std.tasks.Tasks } {
+    let w = s.w
+    std.tasks.par_for_chunks_mut(mut s.bands, 1) { number, mut some =>
+        for band in mut some {
+            for y in 0..band.colour.len() / w { std.slice.fill(mut band.colour.slice_mut(y * w, (y + 1) * w), rows[number * ROWS + y]) }
+        }
+    }
+}
+
 /// Only with depths, for what the sun sees.
 pub fn Sheet.dark(w: u64, h: u64) -> Sheet needs { std.tasks.Tasks } {
     let tops: Vec<u64> = []

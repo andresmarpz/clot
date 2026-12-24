@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Behind the build there is a sky, brightest at the horizon, by day, at dusk and at night. Maps and `--flat` stay plain.
+
 ## 0.1.0
 
 The first release.

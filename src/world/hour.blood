@@ -10,8 +10,10 @@ const AMBIENT: f32 = 0.039
 pub struct Hour {
     /// No light at all: every face has only the fixed shade of its direction.
     pub flat: bool
-    /// The colour of what is behind the build, 0xAABBGGRR.
+    /// The colour of what is behind the build where the sky is plain, 0xAABBGGRR.
     pub backdrop: u32
+    /// The colours of the sky at the heights `HEIGHTS`, from straight below to straight above, red first.
+    priv heaven: [math.Vec3; 5]
     /// The colour of the sky's light, times its strength.
     priv sky: math.Vec3
     /// What even the darkest place has. The game has none; a picture for planning has to show what is there.
@@ -31,6 +33,7 @@ pub fn named(name: str) -> Option<Hour> {
         return .Some(Hour {
             flat: false
             backdrop: 0xfff0c99c
+            heaven: [math.Vec3.new(74.0, 112.0, 160.0), math.Vec3.new(128.0, 172.0, 214.0), math.Vec3.new(214.0, 232.0, 246.0), math.Vec3.new(142.0, 190.0, 238.0), math.Vec3.new(70.0, 124.0, 208.0)]
             sky: math.Vec3.ONE
             least: 0.32
             shadow: 0.76
@@ -42,6 +45,7 @@ pub fn named(name: str) -> Option<Hour> {
         return .Some(Hour {
             flat: false
             backdrop: 0xff78a0e6
+            heaven: [math.Vec3.new(44.0, 34.0, 66.0), math.Vec3.new(132.0, 84.0, 104.0), math.Vec3.new(252.0, 178.0, 112.0), math.Vec3.new(190.0, 112.0, 120.0), math.Vec3.new(46.0, 48.0, 104.0)]
             sky: math.Vec3.new(0.25, 0.25, 0.42)
             least: 0.12
             shadow: 0.9
@@ -50,14 +54,36 @@ pub fn named(name: str) -> Option<Hour> {
         })
     }
     if name == "night" {
-        return .Some(Hour { flat: false, backdrop: 0xff26120b, sky: math.Vec3.new(0.045, 0.05, 0.11), least: 0.06, shadow: 1.0, sun: math.Vec3.ZERO, beam: math.Vec3.ZERO })
+        return .Some(Hour { flat: false, backdrop: 0xff26120b, heaven: [math.Vec3.new(4.0, 6.0, 14.0), math.Vec3.new(9.0, 14.0, 32.0), math.Vec3.new(30.0, 42.0, 82.0), math.Vec3.new(14.0, 21.0, 50.0), math.Vec3.new(5.0, 8.0, 22.0)], sky: math.Vec3.new(0.045, 0.05, 0.11), least: 0.06, shadow: 1.0, sun: math.Vec3.ZERO, beam: math.Vec3.ZERO })
     }
     .None
 }
 
 /// As pictures were before there was light in them.
 pub fn flat() -> Hour {
-    Hour { flat: true, backdrop: 0xfff0c99c, sky: math.Vec3.ONE, least: 1.0, shadow: 1.0, sun: math.Vec3.ZERO, beam: math.Vec3.ZERO }
+    Hour { flat: true, backdrop: 0xfff0c99c, heaven: [math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO], sky: math.Vec3.ONE, least: 1.0, shadow: 1.0, sun: math.Vec3.ZERO, beam: math.Vec3.ZERO }
+}
+
+/// Heights in the sky, as sines, that have a colour of their own. Pictures mostly look down, so below the horizon there are
+/// colours too.
+const HEIGHTS: [f32; 5] = [-1.0, -0.45, 0.02, 0.3, 1.0]
+
+/// What is behind the build in each row of a picture that is `h` high. Without light and on maps it is one colour. All of a
+/// row has the same, so both renderers have it exactly, and the file stays small.
+pub fn Hour.behind(t: Hour, c: clot.camera.Camera, h: u64) -> Vec<u32> {
+    if t.flat || c.flat { return Vec.filled(h, t.backdrop) }
+    let m = c.matrix
+    let tall = 1.0 / math.Vec3.new(m.x_axis.y, m.y_axis.y, m.z_axis.y).length()
+    let out: Vec<u32> = []
+    for y in 0..h {
+        let way = c.ahead.add(c.up.scale((1.0 - (y.to_f32() + 0.5) * 2.0 / h.to_f32()) * tall)).normalize_or_zero()
+        let i: u64 = 0
+        while i < 3 && way.y > HEIGHTS[i + 1] { i += 1 }
+        let part = std.f32.clamp((way.y - HEIGHTS[i]) / (HEIGHTS[i + 1] - HEIGHTS[i]), 0.0, 1.0)
+        let k = t.heaven[i].lerp(t.heaven[i + 1], part * part * (3.0 - 2.0 * part))
+        out.push(0xff000000 | k.x.round().to_u32() | k.y.round().to_u32() << 8 | k.z.round().to_u32() << 16)
+    }
+    out
 }
 
 pub fn Hour.sunny(h: Hour) -> bool { h.sun.y > 0.0 }

@@ -1,0 +1,19 @@
+namespace clot.hour
+
+priv fn light(p: u32) -> u32 { (p & 255) + (p >> 8 & 255) + (p >> 16 & 255) }
+
+test "the sky is brightest at the horizon, and plain on maps and without light" {
+    // Level, so the horizon lies in the middle of the picture.
+    let c = clot.camera.look(math.Vec3.ZERO, math.Vec3.NEG_Z, 90.0, 1.0)
+    for name in ["day", "dusk", "night"] {
+        let .Some(h) = named(name) else { continue }
+        let rows = h.behind(c, 101)
+        assert rows.len() == 101 && light(rows[49]) > light(rows[0]) && light(rows[49]) > light(rows[100])
+        // Without a visible step from one row to the next.
+        for i in 1u64..101 { assert (light(rows[i]).to_i64() - light(rows[i - 1]).to_i64()).abs() < 24 }
+    }
+    let map = clot.camera.above(math.Vec3.ZERO, math.Vec3.ONE, 1.0, 0.0, 0.0)
+    let .Some(day) = named("day") else { return }
+    for p in day.behind(map, 9) { assert p == day.backdrop }
+    for p in flat().behind(c, 9) { assert p == flat().backdrop }
+}

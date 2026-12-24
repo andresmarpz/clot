@@ -32,6 +32,8 @@ out.
 
 ## What looks different from the game
 
+- The sky behind the build is only a colour for each height above and below the horizon, chosen by eye: no sun, clouds or
+  stars. Maps and `--flat` have one plain colour.
 - Dusk and night are chosen by eye. The shadows of the sun have smooth edges, a little wider in large builds, and there
   are none under water.
 - At the edge of the file, and with `--cut`, the sky shines into what is opened.
