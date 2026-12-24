@@ -39,7 +39,7 @@ that they get. The folder is removed at the end, and every process that was star
 
 - **Cold**: a new process until the picture is on the disk. deepslate-mcp has no command line, so it is: start the
   server, ask once, until the answer.
-- **Warm**: one more picture from a process that stays open: `clot mcp`, `blockscope serve`, `nucleation-mcp`,
+- **Warm**: a picture from another angle each time, from a process that stays open: `clot mcp`, `blockscope serve`, `nucleation-mcp`,
   deepslate-mcp. It is the same build each time, so whatever a program keeps of it counts for it.
 - **Edit**: one block changes, until the new picture is there. Clot and Nucleation change the block themselves and draw.
   Blockscope and deepslate-mcp can't edit: they get another file that already has the change, so the time of making it

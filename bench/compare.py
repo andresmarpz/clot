@@ -38,6 +38,8 @@ WINDOWS = os.name == "nt"
 MAC = sys.platform == "darwin"
 EXE = ".exe" if WINDOWS else ""
 SKY = "#99c9f0"
+# How steeply all look down, in degrees.
+PITCH = 35
 
 # ---------------------------------------------------------------------------------------------------------------------
 # The rivals, pinned. The hashes are the ones that GitHub lists for the assets of the releases.
@@ -433,8 +435,8 @@ class Lines:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The adapters. `cold` runs a whole process that leaves a picture at `out`. `open` returns a session with `warm(out)`,
-# `edit(i, out)` and `close()`.
+# The adapters. `cold` runs a whole process that leaves a picture at `out`. `open` returns a session with
+# `warm(out, pitch)`, `edit(i, out)` and `close()`. An edit is seen from `PITCH`.
 
 
 class Tool:
@@ -490,8 +492,8 @@ class ClotSession:
                 return
         raise RuntimeError("no picture: " + content[-1].get("text", "")[:400])
 
-    def warm(self, out):
-        self._save(self.c.tool("look", self.look), out)
+    def warm(self, out, pitch=PITCH):
+        self._save(self.c.tool("look", dict(self.look, pitch=pitch)), out)
 
     def edit(self, i, out):
         # Positions are counted from the corner of the build, or in the world's coordinates if the file names them.
@@ -555,19 +557,19 @@ class BlockscopeSession:
         if self.c.next().get("type") != "hello":
             raise RuntimeError("no hello")
 
-    def _render(self, file, out):
+    def _render(self, file, out, pitch=PITCH):
         self.n += 1
         job = "j%d" % self.n
         self.c.send({"type": "render", "id": job, "input": {"path": str(file)}, "width": self.size[0],
-                     "height": self.size[1], "views": [315], "elevation": 35, "background": SKY,
+                     "height": self.size[1], "views": [315], "elevation": pitch, "background": SKY,
                      "outputDir": str(self.dir)})
         r = self.c.next()
         if not r.get("ok"):
             raise RuntimeError(str(r)[:500])
         os.replace(r["outputs"][0]["path"], out)
 
-    def warm(self, out):
-        self._render(self.build.file, out)
+    def warm(self, out, pitch=PITCH):
+        self._render(self.build.file, out, pitch)
 
     def edit(self, i, out):
         self._render(self.build.variants[i], out)
@@ -615,8 +617,8 @@ class NucleationSession:
         self.c.tool("workspace", {"action": "create", "id": "default", "kind": "schematic"})
         self.c.tool("schematic_load", {"path": str(build.file)})
 
-    def warm(self, out):
-        self.c.tool("render_screenshot", {"width": self.size[0], "height": self.size[1], "yaw": 45, "pitch": 35,
+    def warm(self, out, pitch=PITCH):
+        self.c.tool("render_screenshot", {"width": self.size[0], "height": self.size[1], "yaw": 45, "pitch": pitch,
                                           "zoom": 1.0, "path": str(out), "inline_png": False})
 
     def edit(self, i, out):
@@ -655,9 +657,9 @@ class Deepslate(Tool):
         c.hello()
         return c
 
-    def _render(self, c, build, file, w, h, out):
+    def _render(self, c, build, file, w, h, out, pitch=PITCH):
         c.tool("render_structure", {
-            "nbt_path": str(file), "output_path": str(out), "angle": "custom", "rotation_x": math.radians(35),
+            "nbt_path": str(file), "output_path": str(out), "angle": "custom", "rotation_x": math.radians(pitch),
             "rotation_y": math.radians(-45), "zoom": fit_zoom(build, w / h), "width": w, "height": h,
             "background": SKY, "show_outline": False})
 
@@ -678,8 +680,8 @@ class DeepslateSession:
         self.tool, self.build, self.size = tool, build, (w, h)
         self.c = tool._start()
 
-    def warm(self, out):
-        self.tool._render(self.c, self.build, self.build.nbt, *self.size, out)
+    def warm(self, out, pitch=PITCH):
+        self.tool._render(self.c, self.build, self.build.nbt, *self.size, out, pitch)
 
     def edit(self, i, out):
         self.tool._render(self.c, self.build, self.build.variant_nbts[i], *self.size, out)
@@ -1059,7 +1061,9 @@ def measure_open(ctx, results, tool, build, w, h):
     session = None
     try:
         session = tool.open(build, w, h)
-        warm = repeat(ctx, lambda i: timed(session.warm, out))
+        # Each from another angle, or a program that keeps its last picture would have nothing to draw.
+        warm = repeat(ctx, lambda i: timed(session.warm, out, PITCH + 1 + i % 40))
+        session.warm(out)
         shutil.copyfile(out, ctx.out / "pictures" / ("%s_%dx%d_%s-open.png" % (build.name, w, h, tool.name)))
         picture = check_picture(out, w, h)
         edit = repeat(ctx, lambda i: timed(session.edit, i, out))
@@ -1125,8 +1129,8 @@ def report(results):
         if "leaves_out" in t:
             lines.append("- **%s**: %s Edit: %s." % (name, t["leaves_out"], t["edit_is"]))
     lines += ["", "## Times", "",
-              "Milliseconds, median / min / p90. Cold: a new process until the picture is on the disk. Warm: one more "
-              "picture from a process that stays open. Edit: from a change to its picture. MB: peak memory of the "
+              "Milliseconds, median / min / p90. Cold: a new process until the picture is on the disk. Warm: a "
+              "picture from another angle, from a process that stays open. Edit: from a change to its picture. MB: peak memory of the "
               "cold process.", ""]
 
     def cell(r):

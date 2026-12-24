@@ -71,32 +71,24 @@ All 75 pictures were the same, pixel for pixel, as those of a new process for ea
 
 ## From one version to the next
 
-An edit of the open build and its picture on the same Mac, in milliseconds. `c067d9c` comes after 0.1.0 and is in no release
-yet. It was measured in a run of its own, the oldest version directly after it, 0.1.0 some time before:
+An edit of the open build and its picture on the same Mac, in milliseconds, with light and shadows. Each version was measured
+in a run of its own, at different times of the same day. Commit `74bb96b` draws as release 0.2.0 does:
 
-| Build | 768 x 512: `a4559e5` | 0.1.0 | `c067d9c` | 1600 x 900: `a4559e5` | `c067d9c` |
-|---|---|---|---|---|---|
-| house-20 | 6 | 5 | **4** | 11 | **9** |
-| hills-64 | 11 | 6 | **5** | 17 | **10** |
-| village-128 | 24 | 14 | **10** | 33 | **17** |
-| city-200 | 73 | 30 | **20** | 88 | **28** |
+| Build | 768 x 512: `a4559e5` | 0.1.0 | `c067d9c` | `74bb96b` | Blockscope | 1600 x 900: `a4559e5` | `c067d9c` | `74bb96b` | Blockscope |
+|---|---|---|---|---|---|---|---|---|---|
+| house-20 | 6 | 5 | 4 | **3** | 6 | 11 | 9 | **5** | 20 |
+| hills-64 | 11 | 6 | 5 | **2** | 9 | 17 | 10 | **5** | 24 |
+| village-128 | 24 | 14 | 10 | **5** | 16 | 33 | 18 | **8** | 35 |
+| city-200 | 73 | 30 | 20 | **8** | 45 | 88 | 27 | **11** | 74 |
 
-Since `a4559e5` only what is near an edit gets new shadows, and hidden faces are skipped early; since 0.1.0 an edit changes
-the build where it is instead of a copy. In the run of `c067d9c` Blockscope took 45 ms for the city at 768 x 512. After three
-edits, and after 12 harder ones with lamps, holes and roofs, the picture was that of a fresh process, pixel for pixel.
+- `0.1.0`: only what is near an edit gets new shadows, and hidden faces are skipped early.
+- `c067d9c`: an edit changes the build where it is instead of a copy.
+- `74bb96b`: with the same camera and size, only what an edit can have changed is drawn again. An edit that makes the build
+  larger moves the camera, and then all is drawn.
 
-## Drawing over the last picture, on the processor
+What the last step costs: a first picture of the city takes 1.0 to 1.4 ms longer, and a new view in an open process up to
+0.8 ms. An open process takes up to 16 MB more. It brings nothing at 1920 x 1080, where the picture is too large to be kept,
+nor on the graphics card.
 
-After an edit with the same camera and size only what may have changed is drawn again. On a busy Windows computer without
-the card, from the edit of a few blocks to the new picture, 768 x 512, in milliseconds, medians before and after:
-
-| Build | With light | `--flat` |
-|---|---|---|
-| house | 31 to 20 | 17 to 6 |
-| village-128 | 77 to 18 | 49 to 14 |
-| city-200 | 155 to 57 | 114 to 35 |
-
-The drawing alone went from 14 to 1 ms for the house and from 105 to 10 for the city; shrinking, from 3 to 4 ms down to
-half a millisecond. The first picture and new views took as long as before. It holds about 12 MB more at 768 x 512
-after one view and 30 MB after many, and 50 MB at 1600 x 900. Not measured on the Mac, and the tables above are from
-before this.
+The pictures of `74bb96b` were those of `c067d9c`, pixel for pixel: 2,548 pairs from two open processes side by side, 1,328
+of them right after an edit, with lamps, water, glass, undo, and changes of time, view and cut.
