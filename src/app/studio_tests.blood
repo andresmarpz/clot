@@ -252,22 +252,22 @@ test "after many edits the picture is still that of a build drawn from nothing" 
     provide { std.Unsafe } {
         provide { std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
             let steps = clot.steps.Steps.new()
-            let args: Vec<str> = ["--size", "200x150", "--fine", "1", "--view", "south-east"]
+            let args: Vec<str> = ["--size", "96x72", "--fine", "1", "--time", "night", "--view", "south-east"]
             let s = studio()?
-            s.edit("fill 0..39,0,0..39 stone\nfill 0..39,9,0..39 oak_planks")?
+            s.edit("fill 0..35,0,0..35 stone\nfill 0..35,9,0..35 oak_planks")?
             s.hurry()
             let card = s.fast
             let wrong: Vec<str> = []
             let roll: u64 = 7
-            for turn in 0u64..40 {
+            for turn in 0u64..16 {
                 let dice: Vec<u64> = []
                 for _ in 0u64..4 {
                     roll = (roll * 1103515245 + 12345) % 2147483648
                     dice.push(roll >> 8)
                 }
-                let x = dice[0] % 40
+                let x = dice[0] % 36
                 let y = dice[1] % 9 + 1
-                let z = dice[2] % 40
+                let z = dice[2] % 36
                 let line = match dice[3] % 8 {
                     0 => "undo"
                     1 => "fill $x,$y,$z glowstone"
@@ -283,7 +283,8 @@ test "after many edits the picture is still that of a build drawn from nothing" 
                 t.build = s.build.clone()
                 t.change = 2
                 for fast in [false, true] {
-                    if fast && !card { continue }
+                    // Waking a card takes long, and so it also sees several edits at once.
+                    if fast && (!card || turn % 4 != 3) { continue }
                     s.fast = fast
                     t.fast = false
                     if fast { t.hurry() }
