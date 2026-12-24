@@ -439,14 +439,40 @@ priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, texture: u64
     }
 }
 
+/// Tones that were worked out, as working one out takes long and a wall has the same light on many of its corners.
+struct Tints {
+    /// What a tone was asked for, and the tone. A place holds the last one that fell on it.
+    keys: Vec<(u64, u64)>
+    tones: Vec<math.Vec3>
+}
+
+/// How many tones are remembered, a power of 2.
+const TINTS: u64 = 256
+
+priv fn Tints.new() -> Tints { Tints { keys: Vec.filled(TINTS, (0u64, std.u64.MAX)), tones: Vec.filled(TINTS, math.Vec3.ZERO) } }
+
+/// The same as `hour.tone`.
+@inline
+@overflow(wrap)
+priv fn Tints.tone(mut t: Tints, hour: clot.hour.Hour, s: clot.light.Sample, light: u32, wet: bool) -> math.Vec3 {
+    let a = std.f32.to_bits(s.shade).to_u64() | std.f32.to_bits(s.lamp).to_u64() << 32
+    let b = std.f32.to_bits(s.sky).to_u64() | light.to_u64() << 33 | (if wet { 1u64 << 32 } else { 0u64 })
+    let at = (a ^ b * 0x9e3779b97f4a7c15) * 0xbf58476d1ce4e5b9 >> 56 & (TINTS - 1)
+    if t.keys[at].0 == a && t.keys[at].1 == b { return t.tones[at] }
+    let tone = hour.tone(s, light, wet)
+    t.keys[at] = (a, b)
+    t.tones[at] = tone
+    tone
+}
+
 /// Gives a face of the block at a place its light.
 @inline(always)
-priv fn lighten(s: Scene, mut q: clot.quad.Quad, f: clot.bake.Face, x: i64, y: i64, z: i64, light: clot.light.Field, hour: clot.hour.Hour) {
+priv fn lighten(s: Scene, mut q: clot.quad.Quad, f: clot.bake.Face, x: i64, y: i64, z: i64, light: clot.light.Field, hour: clot.hour.Hour, mut tints: Tints) {
     let on = light.on(x, y, z, f)
     let d = step(f.side)
     let wet = s.shapes[s.at(x, y, z).to_u64()].fluid is .Water
     if f.edge != clot.bake.INSIDE { wet = s.shapes[s.at(x + d.0, y + d.1, z + d.2).to_u64()].fluid is .Water }
-    for i in 0u64..4 { q.tones[i] = hour.tone(on[i], f.light, wet) }
+    for i in 0u64..4 { q.tones[i] = tints.tone(hour, on[i], f.light, wet) }
     if !wet { sunlit(mut q, hour) }
 }
 
@@ -502,6 +528,7 @@ priv fn Scene.slab(s: Scene, clear: Vec<bool>, water: u64, lava: u64, part: u64,
     let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
     let high: [i64; 3] = [0, 0, 0]
     let layer = s.grid[0] * s.grid[2]
+    let tints = Tints.new()
     {
         for z in first..last {
             let row = s.spot(0, y, z)
@@ -536,7 +563,7 @@ priv fn Scene.slab(s: Scene, clear: Vec<bool>, water: u64, lava: u64, part: u64,
                     for f in ways[w].faces {
                         if hidden[f.edge] { continue }
                         let q = placed(f, at, if clear[f.texture] { .Clear } else { .Solid })
-                        if !hour.flat { lighten(s, mut q, f, x, y, z, light, hour) }
+                        if !hour.flat { lighten(s, mut q, f, x, y, z, light, hour, mut tints) }
                         if clear[f.texture] { panes.push(Pane { quad: q, cell: [x, y, z] }) } else { out.push(q) }
                     }
                 }
