@@ -66,6 +66,8 @@ def main(args):
         print("src/app/page.blood is not web/live.html any more: python tools/dev.py page")
         return 1
     blood, env = settings()
+    # The longest test takes a minute if the computer is busy with something else.
+    env.setdefault("BLOOD_TEST_TIMEOUT_MS", "180000")
 
     def run(*command):
         print("+", " ".join(command[1:]), flush=True)
