@@ -1,0 +1,34 @@
+/// What both renderers draw.
+namespace clot.quad
+
+/// A corner: its place in the world, and in its texture from 0 to 1.
+@derive(Copy)
+pub struct Corner {
+    pub at: math.Vec3
+    pub u: f32
+    pub v: f32
+}
+
+/// How a face treats what is behind it.
+@derive(Copy, Eq)
+pub enum Kind {
+    /// Hides it, but for the holes in its texture.
+    Solid
+    /// Mixes with it by the alpha of its texture, such as coloured glass and ice.
+    Clear
+    /// The skin of a body of water: seen from outside it mixes too, the more the longer the way through the water is.
+    Water
+}
+
+/// Four corners, anticlockwise as seen from its front. `light` is 0 to 256.
+@derive(Copy)
+pub struct Quad {
+    pub corners: [Corner; 4]
+    pub texture: u64
+    pub light: u32
+    pub kind: Kind = Kind.Solid
+    /// For pictures with light, in place of `light`: what each corner leaves of red, green and blue.
+    pub tones: [math.Vec3; 4] = [math.Vec3.ONE, math.Vec3.ONE, math.Vec3.ONE, math.Vec3.ONE]
+    /// How straight the sun shines on it, 0 to 1.
+    pub sun: f32 = 0.0
+}

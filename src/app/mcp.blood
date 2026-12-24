@@ -1,0 +1,247 @@
+/// The server for agents: the Model Context Protocol over standard input and output, a JSON message in each line. It has
+/// few tools with short descriptions, as an agent pays for them in every conversation, and one build that stays open.
+namespace clot.mcp
+
+/// The versions of the protocol that this server speaks alike; the newest is offered to whoever asks for another.
+const VERSIONS: [str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+const LONGEST: u64 = 67_108_864
+/// Large enough to judge a building, and some 500 tokens.
+const SIZE: str = "768x512"
+
+const TELL: str = "Builds and shows Minecraft schematics (.litematic) with the player's own game files. Work in this order: open, then edit with view to see each change, then save. Prefer ask (text, exact, cheap) over look (a picture). Many steps in one edit are faster than many edits. A wrong step changes nothing and says why; {\"steps\":\"undo\"} takes the last change back."
+
+/// The fields that a picture takes, in the schemas of two tools.
+const PICTURE: str = """
+    "view":{"type":"string","description":"south-east (corner, default), other corners, north, south, east, west, top; up to 4 with commas give one sheet"},"cut":{"type":"integer","description":"hide all above this y, to see inside"},"only":{"type":"string","description":"AREA: draw just this part"},"focus":{"type":"string","description":"AREA: come close to this part"},"from":{"type":"string","description":"x,y,z of the eye, with to; a player's eye is 1.6 above the floor"},"to":{"type":"string"},"time":{"enum":["day","dusk","night"]},"grid":{"type":"boolean","description":"coordinates in the picture"},"labels":{"type":"array","items":{"type":"string"},"description":"x,y,z=TEXT"},"size":{"type":"string","description":"768x512 if left out"}
+    """
+
+priv fn quote(text: str) -> str { std.json.encode(text) }
+
+priv fn tool(name: str, words: str, fields: str, needed: str) -> str {
+    "{\"name\":\"$name\",\"description\":${quote(words)},\"inputSchema\":{\"type\":\"object\",\"properties\":{${fields.trim()}},\"required\":[$needed]}}"
+}
+
+pub fn tools() -> str {
+    let list: Vec<str> = [
+        tool("open", "Opens a .litematic, or begins an empty build if there is no such file. Returns size and blocks.", "\"file\":{\"type\":\"string\"},\"origin\":{\"type\":\"string\",\"description\":\"x,y,z of its lowest corner in the world, if you want such coordinates\"},\"discard\":{\"type\":\"boolean\",\"description\":\"drop unsaved changes of the build before\"},\"window\":{\"type\":\"boolean\",\"description\":\"also shows the player a window that follows each edit\"}", "\"file\"")
+        tool("edit", "Changes the open build. With view it also returns a picture (with the other options of the last look).\n${clot.edit.HELP.trim_end()}\nundo [N], redo [N]                   alone, without other steps", "\"steps\":{\"type\":\"string\"},\"view\":{\"type\":\"string\",\"description\":\"as in look, or same for the last views\"}", "\"steps\"")
+        tool("look", "A picture of the open build, with light and shadows.", PICTURE, "")
+        tool("ask", "Exact answers as text:\n${clot.ask.HELP}", "\"question\":{\"type\":\"string\"}", "\"question\"")
+        tool("blocks", "Finds blocks of the game: by words (dark oak), pattern (*_stairs), exact name (gives its properties), or full cubes by colour (#a08050).", "\"query\":{\"type\":\"string\"}", "\"query\"")
+        tool("save", "Writes the build, to the opened file if none is named.", "\"file\":{\"type\":\"string\"},\"overwrite\":{\"type\":\"boolean\",\"description\":\"needed to replace another file\"}", "")
+    ]
+    "{\"tools\":[${std.text.join(list, ",")}]}"
+}
+
+priv fn bad(why: str) -> clot.Bad { clot.Bad { why: why.clone() } }
+
+/// A field as text, also if it was sent as a number. None if it is missing or null.
+priv fn word(c: std.json.Cursor, name: str) -> Option<str> fails { std.json.Bad } {
+    let .Some(v) = c.opt_field(name)? else { return .None }
+    if v.kind()? is .Null { return .None }
+    if v.kind()? is .Str { return .Some(v.as_str()?) }
+    .Some(std.text.from_utf8_lossy(v.raw()?))
+}
+
+/// The options of `clot draw` in the fields of a call.
+priv fn options(c: std.json.Cursor) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = []
+    for name in ["view", "cut", "only", "focus", "from", "to", "time", "size", "pitch", "fov"] {
+        if word(c, name)? is .Some(v) { if v.len() > 0 { out.append_cloned(["--$name", v]) } }
+    }
+    for name in ["grid", "dark", "flat"] { if (word(c, name)? ?? "false") == "true" { out.push("--$name") } }
+    if c.opt_field("labels")? is .Some(list) {
+        let at = list
+        while at.next_elem()? is .Some(e) { out.append_cloned(["--label", e.as_str()?]) }
+    }
+    out
+}
+
+/// The answer of a tool: some text, and maybe a picture.
+struct Answer {
+    text: str
+    picture: Vec<u8>
+}
+
+priv fn only(text: str) -> Answer { Answer { text: text.clone(), picture: [] } }
+
+priv fn picture(mut s: clot.studio.Studio, args: Vec<str>) -> Answer needs { std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error } {
+    let steps = clot.steps.Steps.new()
+    let sized = false
+    for a in args { sized = sized || a == "--size" }
+    let all = args.clone()
+    if !sized { all.append_cloned(["--size", SIZE]) }
+    let (c, said) = s.look(all, mut steps)?
+    s.last = args.clone()
+    Answer { text: said, picture: clot.png.encode(c) }
+}
+
+/// Writes a file by way of another beside it, so that nobody ever reads a half one.
+pub fn write(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write("$path.part", bytes)?
+    std.sys.Fs.rename("$path.part", path)?
+}
+
+pub fn now() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000 }
+
+priv fn temp() -> str needs { std.sys.Env } {
+    if std.os.windows() { std.os.env("TEMP") ?? "." } else { std.os.env("TMPDIR") ?? "/tmp" }
+}
+
+/// Writes the build for the window, if there is one.
+priv fn live(s: clot.studio.Studio) needs { std.sys.Clock, std.sys.Fs } fails { clot.Bad, std.sys.IoError } {
+    if s.live.len() > 0 && s.build.extent() is .Some(_) { write(s.live, s.bytes(now())?)? }
+}
+
+priv fn opened(mut s: clot.studio.Studio, c: std.json.Cursor) -> Answer needs { std.sys.Fs } fails { clot.Bad, clot.assets.Error, std.json.Bad, std.sys.IoError } {
+    let file = c.field("file")?.as_str()?
+    if !file.ends_with(".litematic") { fail bad("a build is a file that ends in .litematic, not $file") }
+    if s.at != s.saved && (word(c, "discard")? ?? "") != "true" { fail bad("${s.file} is still open and has changes that are not saved; save it, or open with discard") }
+    if !std.sys.Fs.exists(file)? {
+        s.begin(file)
+        return only("new and empty; nothing is on the disk before save")
+    }
+    let origin: Option<[i64; 3]> = .None
+    if word(c, "origin")? is .Some(p) { origin = .Some(clot.area.point(p)?) }
+    let said = s.open(file, std.sys.Fs.read(file)?, origin)?
+    only("$said${s.doubts()?}")
+}
+
+priv fn call(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> Answer needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error, std.json.Bad, std.sys.IoError } {
+    if name == "open" {
+        let window = (word(c, "window")? ?? "") == "true"
+        // Before the file is opened, so that nothing has happened when this is refused.
+        if window && !std.os.windows() { fail bad("${clot.launch.NOT_HERE}; open without window") }
+        let said = opened(mut s, c)?
+        if window {
+            s.live = "${temp()}/clot-live-${now()}.litematic"
+            live(s)?
+            // An empty build has no file yet; its window comes with the first blocks.
+            if s.build.extent() is .Some(_) { clot.gpu.Screen.window(s.live)? } else { s.waiting = true }
+        }
+        return said
+    }
+    if name == "edit" {
+        let said = s.edit(c.field("steps")?.as_str()?)?
+        live(s)?
+        if s.waiting && s.build.extent() is .Some(_) {
+            s.waiting = false
+            clot.gpu.Screen.window(s.live)?
+        }
+        let view = word(c, "view")? ?? ""
+        if view.len() == 0 { return only(said) }
+        // All as in the last picture, but for the view.
+        let args: Vec<str> = []
+        let old = s.last.clone()
+        let i: u64 = 0
+        while i < old.len() {
+            let taken = old[i] is "--view" | "--from" | "--to"
+            if view == "same" || !taken { args.push(old[i].clone()) } else { i += 1 }
+            i += 1
+        }
+        if view != "same" { args.append_cloned(["--view", view]) }
+        let a = picture(mut s, args) catch {
+            clot.Bad { why } => only("no picture: $why")
+            _ => ?
+        }
+        return Answer { text: "$said${a.text}", picture: move a.picture }
+    }
+    if name == "look" { return picture(mut s, options(c)?)? }
+    if name == "ask" { return only(s.answer(c.field("question")?.as_str()?)?) }
+    if name == "blocks" { return only(s.blocks(c.field("query")?.as_str()?)) }
+    if name == "save" {
+        let file = word(c, "file")? ?? s.file
+        if !file.ends_with(".litematic") { fail bad("name a file that ends in .litematic") }
+        if file != s.file && std.sys.Fs.exists(file)? && (word(c, "overwrite")? ?? "") != "true" { fail bad("$file is there already; use another name or overwrite") }
+        let bytes = s.bytes(now())?
+        let n = bytes.len()
+        write(file, bytes)?
+        s.file = file.clone()
+        s.saved = s.at
+        return only("wrote $file, $n bytes")
+    }
+    fail bad("there is no tool $name")
+}
+
+/// The result of a call as JSON. What goes wrong in a tool is an answer too: the agent can do better the next time.
+priv fn called(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks, clot.gpu.Screen } {
+    let failed = false
+    let a = call(mut s, name, c) catch {
+        clot.Bad { why } => {
+            failed = true
+            only(why)
+        }
+        clot.assets.Error.Missing { path } => {
+            failed = true
+            only("the jar has no $path")
+        }
+        clot.assets.Error.Zip | clot.assets.Error.Damaged => {
+            failed = true
+            only("the jar of the game is damaged")
+        }
+        std.json.Bad => {
+            failed = true
+            only("the arguments of $name are not as its schema says")
+        }
+        std.sys.IoError { path, kind } => {
+            failed = true
+            only("$path: $kind")
+        }
+    }
+    let out = "{\"content\":["
+    if a.picture.len() > 0 {
+        out.push("{\"type\":\"image\",\"data\":\"")
+        std.enc.push_base64(mut out, a.picture, a.picture.len(), .Standard)
+        out.push("\",\"mimeType\":\"image/png\"},")
+    }
+    out.push("{\"type\":\"text\",\"text\":${quote(a.text.trim())}}]${if failed { ",\"isError\":true" } else { "" }}}")
+    out
+}
+
+/// The answer to one message, or nothing if it wants none.
+pub fn reply(mut s: clot.studio.Studio, line: [u8]) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks, clot.gpu.Screen } {
+    let id = "null"
+    let result = ""
+    try {
+        let c = std.json.Cursor.new(line)
+        let method = c.opt_str("method")? ?? ""
+        // Notifications have no number, and answers to us no method.
+        let .Some(number) = c.opt_field("id")? else { return .None }
+        id = std.text.from_utf8_lossy(number.raw()?)
+        if method == "" { return .None }
+        if method == "initialize" {
+            let wanted = c.field("params")?.str_or("protocolVersion", "")?
+            let version = VERSIONS[0].clone()
+            for v in VERSIONS { if v == wanted { version = v.clone() } }
+            result = "{\"protocolVersion\":\"$version\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"clot\",\"version\":\"0.2.0\"},\"instructions\":${quote(TELL)}}"
+        } else if method == "ping" {
+            result = "{}"
+        } else if method == "tools/list" {
+            result = tools()
+        } else if method == "tools/call" {
+            let p = c.field("params")?
+            let none = std.json.Cursor.new(std.bytes.of_str("{}"))
+            result = called(mut s, p.field("name")?.as_str()?, p.opt_field("arguments")? ?? none)
+        } else {
+            return .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32601,\"message\":${quote("there is no method $method")}}}")
+        }
+    } catch {
+        std.json.Bad => { return .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":${if id == "null" { "-32700" } else { "-32602" }},\"message\":\"no valid message\"}}") }
+    }
+    .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}")
+}
+
+/// Answers messages until the input ends.
+pub fn serve(mut s: clot.studio.Studio) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, std.io.TooLong } {
+    let first = true
+    let lines = std.io.StdinLineReader.new(std.io.Options.bounded(LONGEST))
+    while lines.next_line_bytes()? is .Some(line) {
+        if line.len() == 0 { continue }
+        if reply(mut s, line) is .Some(out) { std.sys.Stdio.write_out("$out\n")? }
+        // The card takes a while to wake up. That is done while the agent still thinks about its first step.
+        if first {
+            first = false
+            s.hurry()
+        }
+    }
+}

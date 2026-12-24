@@ -1,7 +1,0 @@
-namespace clot
-
-test "the game is looked for where each launcher puts it" {
-    assert versions(.Windows, "C:/a", "/h") == "C:/a/.minecraft/versions"
-    assert versions(.MacOs, "", "/h") == "/h/Library/Application Support/minecraft/versions"
-    assert versions(.Linux, "", "/h") == "/h/.minecraft/versions"
-}

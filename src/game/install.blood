@@ -1,0 +1,51 @@
+/// Where the player's own game is.
+namespace clot.install
+
+/// The numbers of a version such as 26.4.1. None for all else, such as the versions of mod loaders.
+priv fn version_of(name: str) -> Option<[u64; 4]> {
+    let out: [u64; 4] = [0, 0, 0, 0]
+    let p = name.split(".")
+    if p.len() > 4 { return .None }
+    for i in 0..p.len() {
+        let n: Option<u64> = try std.num.parse_u64(p[i])
+        let .Some(v) = n else { return .None }
+        out[i] = v
+    }
+    .Some(out)
+}
+
+/// Where the launcher of each system puts the versions of the game.
+pub fn versions(os: std.os.Os, appdata: str, home: str) -> str {
+    match os {
+        .Windows => "$appdata/.minecraft/versions"
+        .MacOs => "$home/Library/Application Support/minecraft/versions"
+        _ => "$home/.minecraft/versions"
+    }
+}
+
+/// The jar of the game: the one that CLOT_JAR names, or the newest release that the launcher has.
+pub fn jar() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, clot.Bad } {
+    let named = std.os.env("CLOT_JAR") ?? ""
+    if named.len() > 0 { return named }
+    let folder = versions(std.os.target(), std.os.env("APPDATA") ?? "", std.os.env("HOME") ?? "")
+    let best: [u64; 4] = [0, 0, 0, 0]
+    let out = ""
+    if std.sys.Fs.exists(folder)? {
+        for e in std.sys.Fs.list(folder)? {
+            let .Some(v) = version_of(e.name) else { continue }
+            let newer = false
+            for i in 0u64..4 {
+                if v[i] == best[i] { continue }
+                newer = v[i] > best[i]
+                break
+            }
+            let path = "$folder/${e.name}/${e.name}.jar"
+            if newer && std.sys.Fs.exists(path)? {
+                best = v
+                out = path
+            }
+        }
+    }
+    if out.len() == 0 { fail clot.Bad { why: "no Minecraft was found in $folder; set CLOT_JAR to its jar, such as .../26.4.1.jar" } }
+    out
+}

@@ -1,0 +1,74 @@
+/// Places and boxes, and how they are written: `x,y,z`, where each may be a range `a..b`.
+namespace clot.area
+
+priv fn bad(why: str) -> clot.Bad { clot.Bad { why: why.clone() } }
+
+/// A box with both of its corners.
+@derive(Copy, Eq)
+pub struct Area {
+    pub low: [i64; 3]
+    pub high: [i64; 3]
+}
+
+pub fn number(text: str) -> i64 fails { clot.Bad } {
+    let v: Option<i64> = try std.num.parse_i64(text)
+    let .Some(n) = v else { fail bad("\"$text\" is no whole number") }
+    if n > clot.litematic.WORLD || n < 0 - clot.litematic.WORLD { fail bad("$n is outside of any world") }
+    n
+}
+
+pub fn point(text: str) -> [i64; 3] fails { clot.Bad } {
+    let p = text.split(",")
+    if p.len() != 3 { fail bad("\"$text\" is no place; write x,y,z without spaces") }
+    [number(p[0])?, number(p[1])?, number(p[2])?]
+}
+
+pub fn read(text: str) -> Area fails { clot.Bad } {
+    let p = text.split(",")
+    if p.len() != 3 { fail bad("\"$text\" is no area; write x,y,z or x..x,y..y,z..z without spaces") }
+    let a = Area { low: [0, 0, 0], high: [0, 0, 0] }
+    for i in 0u64..3 {
+        let ends = p[i].split("..")
+        if ends.len() > 2 { fail bad("\"${p[i]}\" is no range; write a..b") }
+        let from = number(ends[0])?
+        let to = number(ends[ends.len() - 1])?
+        a.low[i] = std.num.min(from, to)
+        a.high[i] = std.num.max(from, to)
+    }
+    a
+}
+
+pub fn list(text: str) -> Vec<Area> fails { clot.Bad } {
+    let out: Vec<Area> = []
+    for t in text.split(";") { if t.len() > 0 { out.push(read(t)?) } }
+    if out.len() == 0 { fail bad("an area is needed") }
+    out
+}
+
+pub fn Area.size(a: Area) -> [i64; 3] { [a.high[0] - a.low[0] + 1, a.high[1] - a.low[1] + 1, a.high[2] - a.low[2] + 1] }
+
+pub fn Area.text(a: Area) -> str {
+    let out: Vec<str> = []
+    for i in 0u64..3 { out.push(if a.low[i] == a.high[i] { "${a.low[i]}" } else { "${a.low[i]}..${a.high[i]}" }) }
+    std.text.join(out, ",")
+}
+
+pub fn Area.with(a: Area, b: Area) -> Area {
+    let c = a
+    for i in 0u64..3 {
+        c.low[i] = std.num.min(a.low[i], b.low[i])
+        c.high[i] = std.num.max(a.high[i], b.high[i])
+    }
+    c
+}
+
+/// What two areas share. None if nothing.
+pub fn Area.within(a: Area, b: Area) -> Option<Area> {
+    let c = a
+    for i in 0u64..3 {
+        c.low[i] = std.num.max(a.low[i], b.low[i])
+        c.high[i] = std.num.min(a.high[i], b.high[i])
+        if c.low[i] > c.high[i] { return .None }
+    }
+    .Some(c)
+}

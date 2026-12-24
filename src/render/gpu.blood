@@ -1,0 +1,720 @@
+/// Draws on the graphics card, with Direct3D 11. It takes the same quads as `clot.raster` and reckons each pixel in the same
+/// way, down to the rounding, so that one renderer proves the other. What one can look through is mixed in the order in
+/// which it was given, which the card promises by "rasterizer ordered views"; a card without them leaves it to the processor.
+namespace clot.gpu
+
+/// Numbers of 32 bits for each quad: four corners of five, four tones of three, and sun, texture, light and kind.
+const WORDS: u64 = 36
+/// The nearest that anything is drawn, as in `clot.camera`.
+const NEAR: f32 = 0.05
+/// The size of the picture that the sun has, each way.
+const SUN: u64 = 2048
+/// Bytes of memory for descriptions and results.
+const SCRATCH: u64 = 65_536
+
+const SHADERS: str = """
+    cbuffer Frame : register(b0) {
+        float4x4 camera; float4x4 sun;
+        float4 beam;          // and in w: how deep the picture of the sun is
+        float2 size; float flat_; float span;
+        float wide; float tall; float murk; float gloom;
+        float dim; float grain; float slack; float lit;
+        uint fine; uint dive; uint water; uint reverse_;
+    };
+    ByteAddressBuffer quads : register(t0);
+    ByteAddressBuffer texels : register(t1);
+    ByteAddressBuffer sheet : register(t2);
+    Texture2D<float> seen : register(t3);
+    ByteAddressBuffer order : register(t4); // where each quad lies; without it they lie in their order
+
+    uint spot(uint id) {
+        uint n;
+        order.GetDimensions(n);
+        return (n > 0 ? order.Load(id / 6 * 4) : id / 6) * 144;
+    }
+
+    struct Point {
+        float4 at : SV_Position;
+        float2 uv : UV;
+        float3 tone : TONE;
+        float3 place : PLACE;
+        nointerpolation float shine : SHINE;
+        nointerpolation uint3 what : WHAT; // texture, light, kind
+    };
+
+    static const uint ORDER[6] = { 0, 1, 2, 0, 2, 3 };
+
+    Point corner(uint id : SV_VertexID) {
+        uint q = spot(id);
+        Point p;
+        // Of its two diagonals the brighter one is the seam.
+        uint from = 0;
+        if (lit > 0 && asfloat(quads.Load(q + 84)) + asfloat(quads.Load(q + 108)) > asfloat(quads.Load(q + 96)) + asfloat(quads.Load(q + 120))) from = 1;
+        uint i = (ORDER[id % 6] + from) % 4;
+        float3 at = asfloat(quads.Load3(q + i * 20));
+        p.uv = asfloat(quads.Load2(q + i * 20 + 12));
+        p.tone = asfloat(quads.Load3(q + 80 + i * 12));
+        p.shine = asfloat(quads.Load(q + 128));
+        p.what = quads.Load3(q + 132);
+        p.place = 0;
+        if (lit > 0 && p.shine > 0) {
+            float3 a = asfloat(quads.Load3(q)), b = asfloat(quads.Load3(q + 20)), c = asfloat(quads.Load3(q + 40));
+            float4 s = mul(sun, float4(at + normalize(cross(b - a, c - a)) * grain * 1.5, 1));
+            p.place = float3((s.x + 1) * 0.5 * 2048, (1 - s.y) * 0.5 * 2048, 2 - s.z + slack);
+        }
+        p.at = mul(camera, float4(at, 1));
+        p.at.z = flat_ > 0 ? (2 - p.at.z) * 0.5 : 0.05;
+        return p;
+    }
+
+    Point corner_sun(uint id : SV_VertexID) {
+        uint q = spot(id);
+        uint i = ORDER[id % 6];
+        Point p = (Point)0;
+        p.uv = asfloat(quads.Load2(q + i * 20 + 12));
+        p.what = quads.Load3(q + 132);
+        p.at = mul(sun, float4(asfloat(quads.Load3(q + i * 20)), 1));
+        p.at.z = (2 - p.at.z) * 0.5;
+        return p;
+    }
+
+    uint texel(Point p) {
+        uint3 t = sheet.Load3(p.what.x * 12);
+        int2 i = clamp(int2(p.uv * float2(t.yz)), 0, int2(t.yz) - 1);
+        return texels.Load((t.x + i.y * t.y + i.x) * 4);
+    }
+
+    uint3 parts(uint c) { return uint3(c & 255, c >> 8 & 255, c >> 16 & 255); }
+    uint whole(uint3 c) { return 0xff000000 | c.x | c.y << 8 | c.z << 16; }
+
+    uint3 shaded(Point p, uint t) {
+        if (lit == 0) return parts(t) * p.what.y >> 8;
+        float3 tone = p.tone;
+        if (p.shine > 0) {
+            bool reached = true;
+            if (p.place.x >= 0 && p.place.y >= 0 && p.place.x < 2048 && p.place.y < 2048) reached = p.place.z * 0.5 >= seen.Load(int3(p.place.xy, 0));
+            if (reached) tone += beam.rgb * p.shine;
+        }
+        return min(uint3(float3(parts(t)) * max(tone, 0)), 255);
+    }
+
+    float4 solid(Point p) : SV_Target {
+        uint t = texel(p);
+        if (t >> 24 < 26) discard;
+        return float4(float3(shaded(p, t)) / 255.0, 1);
+    }
+
+    void depth_only(Point p) { if (texel(p) >> 24 < 26) discard; }
+
+    float ahead(float z) { return flat_ > 0 ? (2 - z * 2) * span : z > 0.000005 ? 0.05 / z : 10000; }
+    float aslant(float2 at) {
+        if (flat_ > 0) return 1;
+        float a = (at.x * 2 / size.x - 1) * wide, b = (at.y * 2 / size.y - 1) * tall;
+        return sqrt(1 + a * a + b * b);
+    }
+    float stepped(float way) { return floor(clamp(way * 16, 0, 1023)) / 16; }
+    uint kept(float way) { return uint(exp(-murk * way) * 256); }
+    uint glow(float way) { return uint((dim + (1 - dim) * exp(-gloom * way)) * 256); }
+    uint3 mixed(uint3 under, uint3 over, uint keep) { return under * keep + over * (256 - keep) >> 8; }
+
+    RasterizerOrderedTexture2D<uint> colour_rw : register(u0);
+    RasterizerOrderedTexture2D<float> depth_rw : register(u1);
+
+    [earlydepthstencil]
+    void pane(Point p, bool front : SV_IsFrontFace) {
+        uint t = texel(p);
+        uint alpha = t >> 24;
+        uint kind = p.what.z;
+        if (alpha < 26 || !front && kind != 2) return;
+        uint2 at = uint2(p.at.xy);
+        float old = depth_rw[at];
+        if (p.at.z < old) return;
+        if (front) {
+            uint3 under = parts(colour_rw[at]);
+            uint3 over = shaded(p, t);
+            if (kind == 0) under = over;
+            else if (kind == 1) under = mixed(under, over, 255 - alpha);
+            else {
+                float way = stepped((ahead(old) - ahead(p.at.z)) * aslant(p.at.xy));
+                over = lit > 0 ? over * glow(way) >> 8 : parts(t) * (p.what.y * glow(way) >> 8) >> 8;
+                under = mixed(under, over, (255 - alpha) * kept(way) >> 8);
+            }
+            colour_rw[at] = whole(under);
+        }
+        depth_rw[at] = p.at.z;
+    }
+
+    Texture2D<uint4> big : register(t0);
+    Texture2D<float> far_ : register(t1);
+
+    float4 cover(uint id : SV_VertexID) : SV_Position { return float4(id == 1 ? 3 : -1, id == 2 ? -3 : 1, 0, 1); }
+
+    float3 linear_(float3 c) { return c <= 0.04045 ? c / 12.92 : pow(abs((c + 0.055) / 1.055), 2.4); }
+    float3 srgb(float3 c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(abs(c), 1 / 2.4) - 0.055; }
+
+    float4 shrink(float4 p : SV_Position) : SV_Target {
+        int2 from = int2(p.xy) * fine;
+        float3 sum = 0;
+        for (uint j = 0; j < fine; j++) for (uint i = 0; i < fine; i++) {
+            int3 at = int3(from + int2(i, j), 0);
+            uint3 c = big.Load(at).rgb;
+            if (dive) {
+                float way = stepped(ahead(far_.Load(at)) * aslant(float2(at.xy) + 0.5));
+                c = mixed(c, parts(water) * glow(way) >> 8, kept(way));
+            }
+            sum += linear_(float3(c) / 255.0);
+        }
+        float3 c = floor(srgb(sum / (fine * fine)) * 255 + 0.5) / 255;
+        return float4(reverse_ ? c.bgr : c, 1);
+    }
+    """
+
+/// A buffer on the card with its view for shaders.
+@derive(Copy)
+struct Store {
+    it: u64
+    view_: u64
+    words: u64
+}
+
+/// The card, and what lies in its memory from the last picture. All are addresses of objects; 0 is none.
+pub struct Card {
+    scratch: u64
+    device: u64
+    context: u64
+    compiler: u64
+    corner: u64
+    corner_sun: u64
+    solid: u64
+    depth_only: u64
+    pane: u64
+    cover: u64
+    shrink: u64
+    frame: u64
+    /// Culls what looks away, and draws both sides.
+    one_side: u64
+    both_sides: u64
+    /// Nearer counts, and no test at all.
+    nearer: u64
+    no_test: u64
+    quads: Store
+    /// Where each quad of the drawing lies in `quads`, in the order in which they are drawn.
+    order: Store
+    /// For each part of the drawing: its stamp, where it begins, and how many quads have room there. Behind `end` all is free.
+    parts: Vec<(u64, u64, u64)>
+    end: u64
+    panes: Store
+    texels: Store
+    sheet: Store
+    /// How many textures are on the card, and which drawing.
+    textures: u64
+    key: str
+    count: u64
+    /// The drawing that the picture of the sun shows.
+    sunned: str
+    /// The depth picture of the sun.
+    sun: u64
+    sun_target: u64
+    sun_view: u64
+    /// The large picture: colour, depth, and a copy of the depth that panes can read and write.
+    w: u64
+    h: u64
+    big: u64
+    big_target: u64
+    big_rw: u64
+    big_view: u64
+    deep: u64
+    deep_target: u64
+    far: u64
+    far_rw: u64
+    far_view: u64
+    /// The finished picture, and its copy that the processor can read.
+    small_w: u64
+    small_h: u64
+    small: u64
+    small_target: u64
+    small_copy: u64
+    far_copy: u64
+}
+
+/// What a picture is made of.
+pub struct Job {
+    /// Names the drawing: with the same key its quads needn't go to the card again.
+    pub key: str
+    pub camera: clot.camera.Camera
+    pub w: u64
+    pub h: u64
+    /// Drawn at this many times the size.
+    pub fine: u64
+    pub backdrop: u32
+    pub lit: bool
+    /// The eye is in water of this colour.
+    pub dive: Option<u32>
+    /// Asks for the depth of the solid blocks as well.
+    pub depths: bool
+}
+
+pub struct Picture {
+    pub canvas: clot.picture.Canvas
+    /// The depth of the solid blocks at the large size, if it was asked for. Otherwise empty.
+    pub depths: Vec<f32>
+}
+
+priv fn bad(why: str) -> clot.Bad { clot.Bad { why: why.clone() } }
+
+priv fn nothing() -> Store { Store { it: 0, view_: 0, words: 0 } }
+
+/// No card yet. `Card.open` looks for one.
+pub fn none() -> Card {
+    Card {
+        scratch: 0, device: 0, context: 0, compiler: 0, corner: 0, corner_sun: 0, solid: 0, depth_only: 0, pane: 0, cover: 0, shrink: 0, frame: 0
+        one_side: 0, both_sides: 0, nearer: 0, no_test: 0, quads: nothing(), order: nothing(), parts: [], end: 0, panes: nothing(), texels: nothing(), sheet: nothing(), textures: 0, key: "", count: 0, sunned: ""
+        sun: 0, sun_target: 0, sun_view: 0, w: 0, h: 0, big: 0, big_target: 0, big_rw: 0, big_view: 0, deep: 0, deep_target: 0, far: 0, far_rw: 0, far_view: 0
+        small_w: 0, small_h: 0, small: 0, small_target: 0, small_copy: 0, far_copy: 0
+    }
+}
+
+pub fn Card.device(c: Card) -> u64 { c.device }
+
+/// A view of a picture of a window, to draw into.
+pub fn Card.target(c: Card, picture: u64) -> u64 needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } { c.look(9, picture, [28, 4, 0, 0, 0])? }
+
+pub fn Card.ready(c: Card) -> bool { c.shrink != 0 }
+
+/// Calls a method of the device that makes something from a description, as most do: object, description, result.
+priv fn Card.make(c: Card, slot: u64, words: [u32], what: str) -> u64 needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
+    clot.win.Kernel.put(c.scratch, words, words.len() * 4)
+    let r = clot.win.Call.c3(clot.win.method(c.device, slot), c.device, c.scratch, c.scratch + 1024)
+    if clot.win.failed(r) { fail bad("the graphics card gave no $what (${r & 0xffffffff})") }
+    clot.win.long(c.scratch + 1024)
+}
+
+/// A buffer or texture without content.
+priv fn Card.resource(c: Card, slot: u64, words: [u32], what: str) -> u64 needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
+    clot.win.Kernel.put(c.scratch, words, words.len() * 4)
+    let r = clot.win.Call.c4(clot.win.method(c.device, slot), c.device, c.scratch, 0, c.scratch + 1024)
+    if clot.win.failed(r) { fail bad("the graphics card gave no memory for $what (${r & 0xffffffff})") }
+    clot.win.long(c.scratch + 1024)
+}
+
+/// A view of a resource: 7 for shaders to read, 8 to read and write, 9 to draw into, 10 for depth.
+priv fn Card.look(c: Card, slot: u64, it: u64, words: [u32]) -> u64 needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
+    clot.win.Kernel.put(c.scratch, words, words.len() * 4)
+    let r = clot.win.Call.c4(clot.win.method(c.device, slot), c.device, it, c.scratch, c.scratch + 1024)
+    if clot.win.failed(r) { fail bad("the graphics card gave no view of its memory (${r & 0xffffffff})") }
+    clot.win.long(c.scratch + 1024)
+}
+
+/// Compiles a shader. `slot` is 12 for corners and 15 for pixels.
+priv fn Card.shader(c: Card, entry: str, slot: u64) -> u64 needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
+    let target = if slot == 12 { "vs_5_0\0" } else { "ps_5_0\0" }
+    clot.win.put_long(c.scratch + 8, 0)
+    // Skips the validation, which takes time and was done by the tests.
+    let r = clot.win.Call.compile(c.compiler, std.bytes.of_str(SHADERS), SHADERS.len(), 0, 0, 0, std.bytes.of_str("$entry\0"), std.bytes.of_str(target), 1 << 15, 0, c.scratch, c.scratch + 8)
+    if clot.win.failed(r) {
+        let why = ""
+        let e = clot.win.long(c.scratch + 8)
+        if e != 0 {
+            let at = clot.win.Call.c1(clot.win.method(e, 3), e)
+            let n = std.num.min(clot.win.Call.c1(clot.win.method(e, 4), e), 2000)
+            let words: Vec<u32> = Vec.filled(n / 4 + 1, 0)
+            let _ = clot.win.Kernel.take(mut words, at, n)
+            let text: Vec<u8> = []
+            for w in words { for i in 0u32..4 { if w >> (8 * i) & 255 != 0 { text.push((w >> (8 * i) & 255).to_u8()) } } }
+            why = std.text.from_utf8_lossy(text)
+        }
+        fail bad("the shader $entry doesn't compile: $why")
+    }
+    let code = clot.win.long(c.scratch)
+    let at = clot.win.Call.c1(clot.win.method(code, 3), code)
+    let n = clot.win.Call.c1(clot.win.method(code, 4), code)
+    let made = clot.win.Call.c5(clot.win.method(c.device, slot), c.device, at, n, 0, c.scratch + 16)
+    clot.win.release(code)
+    if clot.win.failed(made) { fail bad("the graphics card doesn't take the shader $entry (${made & 0xffffffff})") }
+    clot.win.long(c.scratch + 16)
+}
+
+/// Finds the card and prepares all that every picture needs.
+pub fn Card.open(mut c: Card) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
+    if c.ready() { return }
+    let start = clot.win.function("d3d11.dll", "D3D11CreateDevice")
+    c.compiler = clot.win.function("d3dcompiler_47.dll", "D3DCompile")
+    if start == 0 || c.compiler == 0 { fail bad("this system has no Direct3D 11") }
+    if c.scratch == 0 { c.scratch = clot.win.room(SCRATCH) }
+    // The feature levels, the best first.
+    clot.win.Kernel.put(c.scratch + 64, [0xc100, 0xc000, 0xb100, 0xb000], 16)
+    // No adapter named, 1 for hardware, no flags, four levels, version 7 of the headers.
+    let r = clot.win.Call.c10(start, 0, 1, 0, 0, c.scratch + 64, 4, 7, c.scratch, c.scratch + 8, c.scratch + 16)
+    if clot.win.failed(r) { fail bad("there is no graphics card for Direct3D 11 (${r & 0xffffffff})") }
+    c.device = clot.win.long(c.scratch)
+    c.context = clot.win.long(c.scratch + 16)
+    c.corner = c.shader("corner", 12)?
+    c.corner_sun = c.shader("corner_sun", 12)?
+    c.cover = c.shader("cover", 12)?
+    c.solid = c.shader("solid", 15)?
+    c.depth_only = c.shader("depth_only", 15)?
+    c.pane = c.shader("pane", 15)?
+    // Solid, no culling or that of the back, whose corners run clockwise; depth is clipped.
+    c.one_side = c.make(22, [3, 3, 1, 0, 0, 0, 1, 0, 0, 0], "rasterizer state")?
+    c.both_sides = c.make(22, [3, 1, 1, 0, 0, 0, 1, 0, 0, 0], "rasterizer state")?
+    // Of two faces in one place the later counts.
+    c.nearer = c.make(21, [1, 1, 7, 0, 0xffff, 1, 1, 1, 8, 1, 1, 1, 8], "depth state")?
+    c.no_test = c.make(21, [0, 0, 8, 0, 0xffff, 1, 1, 1, 8, 1, 1, 1, 8], "depth state")?
+    c.frame = c.resource(3, [256, 0, 4, 0, 0, 0], "the frame")?
+    c.sun = c.resource(5, [SUN.to_u32(), SUN.to_u32(), 1, 1, 39, 1, 0, 0, 0x48, 0, 0], "the sun")?
+    c.sun_target = c.look(10, c.sun, [40, 3, 0, 0, 0, 0])?
+    c.sun_view = c.look(7, c.sun, [41, 4, 0, 1, 0, 0])?
+    c.shrink = c.shader("shrink", 15)?
+}
+
+/// Brings words into a buffer, a larger one if they don't fit.
+priv fn Card.store(c: Card, mut s: Store, words: Vec<u32>) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
+    c.widen(mut s, words.len())?
+    c.send(s, 0, words)
+}
+
+/// Brings words to a place in a buffer.
+priv fn Card.send(c: Card, s: Store, at: u64, words: Vec<u32>) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } {
+    if words.len() == 0 { return }
+    clot.win.Kernel.put(c.scratch, [(at * 4).to_u32(), 0, 0, ((at + words.len()) * 4).to_u32(), 1, 1], 24)
+    let _ = clot.win.Call.update(clot.win.method(c.context, 48), c.context, s.it, 0, c.scratch, words, 0, 0)
+}
+
+/// Makes sure that a buffer has room for so many words. What was in a smaller one is lost.
+priv fn Card.widen(c: Card, mut s: Store, words: u64) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
+    if words > s.words || s.it == 0 {
+        clot.win.release(s.view_)
+        clot.win.release(s.it)
+        s = nothing()
+        // Some more, as builds grow.
+        let n = words + words / 2 + 1024
+        if n * 4 >= 0x80000000 { fail bad("the build is too large for the graphics card") }
+        s.it = c.resource(3, [(n * 4).to_u32(), 0, 8, 0, 0x20, 0], "the build")?
+        s.view_ = c.look(7, s.it, [39, 11, 0, n.to_u32(), 1, 0])?
+        s.words = n
+    }
+}
+
+/// Quads as the shaders read them.
+priv fn packed(quads: [clot.quad.Quad]) -> Vec<u32> needs { std.tasks.Tasks } {
+    let out: Vec<u32> = Vec.filled(quads.len() * WORDS, 0)
+    let batch: u64 = 2048
+    std.tasks.par_for_chunks_mut(mut out, batch * WORDS) { n, mut to => pack(mut to, quads, n * batch) }
+    out
+}
+
+/// As many quads as fit, from a first one on.
+priv fn pack(mut to: [u32], quads: [clot.quad.Quad], first: u64) {
+    for i in 0..to.len() / WORDS {
+        let q = quads[first + i]
+        let at = i * WORDS
+        for k in 0u64..4 {
+            let p = q.corners[k]
+            to[at + k * 5] = std.f32.to_bits(p.at.x)
+            to[at + k * 5 + 1] = std.f32.to_bits(p.at.y)
+            to[at + k * 5 + 2] = std.f32.to_bits(p.at.z)
+            to[at + k * 5 + 3] = std.f32.to_bits(p.u)
+            to[at + k * 5 + 4] = std.f32.to_bits(p.v)
+            to[at + 20 + k * 3] = std.f32.to_bits(q.tones[k].x)
+            to[at + 21 + k * 3] = std.f32.to_bits(q.tones[k].y)
+            to[at + 22 + k * 3] = std.f32.to_bits(q.tones[k].z)
+        }
+        to[at + 32] = std.f32.to_bits(q.sun)
+        to[at + 33] = q.texture.to_u32()
+        to[at + 34] = q.light
+        to[at + 35] = match q.kind {
+            .Solid => 0
+            .Clear => 1
+            .Water => 2
+        }
+    }
+}
+
+/// Pictures of the needed sizes, new ones if they are others than the last time.
+priv fn Card.frames(mut c: Card, w: u64, h: u64, fine: u64) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
+    let bw = (w * fine).to_u32()
+    let bh = (h * fine).to_u32()
+    if w * fine > 16_384 || h * fine > 16_384 { fail bad("the picture is too large for the graphics card") }
+    if c.w != w * fine || c.h != h * fine {
+        c.w = 0
+        for it in [c.big_target, c.big_rw, c.big_view, c.big, c.deep_target, c.deep, c.far_rw, c.far_view, c.far, c.far_copy] { clot.win.release(it) }
+        // If one of the new ones fails nothing may be let go twice.
+        c.big_target = 0
+        c.big_rw = 0
+        c.big_view = 0
+        c.big = 0
+        c.deep_target = 0
+        c.deep = 0
+        c.far_rw = 0
+        c.far_view = 0
+        c.far = 0
+        c.far_copy = 0
+        c.big = c.resource(5, [bw, bh, 1, 1, 27, 1, 0, 0, 0xa8, 0, 0], "the picture")?
+        c.big_target = c.look(9, c.big, [28, 4, 0, 0, 0])?
+        c.big_rw = c.look(8, c.big, [42, 4, 0, 0, 0])?
+        c.big_view = c.look(7, c.big, [30, 4, 0, 1, 0, 0])?
+        c.deep = c.resource(5, [bw, bh, 1, 1, 39, 1, 0, 0, 0x40, 0, 0], "the depth")?
+        c.deep_target = c.look(10, c.deep, [40, 3, 0, 0, 0, 0])?
+        c.far = c.resource(5, [bw, bh, 1, 1, 39, 1, 0, 0, 0x88, 0, 0], "the depth")?
+        c.far_rw = c.look(8, c.far, [41, 4, 0, 0, 0])?
+        c.far_view = c.look(7, c.far, [41, 4, 0, 1, 0, 0])?
+        c.w = w * fine
+        c.h = h * fine
+    }
+    if c.small_w != w || c.small_h != h {
+        c.small_w = 0
+        for it in [c.small_target, c.small, c.small_copy] { clot.win.release(it) }
+        c.small_target = 0
+        c.small = 0
+        c.small_copy = 0
+        c.small = c.resource(5, [w.to_u32(), h.to_u32(), 1, 1, 28, 1, 0, 0, 0x20, 0, 0], "the picture")?
+        c.small_target = c.look(9, c.small, [28, 4, 0, 0, 0])?
+        c.small_copy = c.resource(5, [w.to_u32(), h.to_u32(), 1, 1, 28, 1, 0, 3, 0, 0x20000, 0], "the picture")?
+        c.small_w = w
+        c.small_h = h
+    }
+}
+
+/// Calls a method of the context that takes a first place, a number and a list, such as those that set views.
+priv fn Card.bind(c: Card, slot: u64, list: [u64]) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } {
+    for i in 0..list.len() { clot.win.put_long(c.scratch + 512 + i * 8, list[i]) }
+    let _ = clot.win.Call.c4(clot.win.method(c.context, slot), c.context, 0, list.len(), c.scratch + 512)
+}
+
+priv fn Card.set(c: Card, slot: u64, a: u64, b: u64) needs { std.Unsafe, clot.win.Call } { let _ = clot.win.Call.c4(clot.win.method(c.context, slot), c.context, a, b, 0) }
+
+priv fn Card.viewport(c: Card, w: u64, h: u64) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } {
+    clot.win.Kernel.put(c.scratch, [0, 0, std.f32.to_bits(w.to_f32()), std.f32.to_bits(h.to_f32()), 0, std.f32.to_bits(1.0)], 24)
+    let _ = clot.win.Call.c3(clot.win.method(c.context, 44), c.context, 1, c.scratch)
+}
+
+priv fn Card.draw(c: Card, corners: u64) needs { std.Unsafe, clot.win.Call } { let _ = clot.win.Call.c3(clot.win.method(c.context, 13), c.context, corners, 0) }
+
+/// Draws into this and with this depth, or into nothing.
+priv fn Card.into(c: Card, target: u64, depth: u64) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } {
+    clot.win.put_long(c.scratch + 512, target)
+    let _ = clot.win.Call.c4(clot.win.method(c.context, 33), c.context, if target == 0 { 0 } else { 1 }, if target == 0 { 0 } else { c.scratch + 512 }, depth)
+}
+
+priv fn push_matrix(mut f: Vec<u32>, m: math.Mat4) {
+    for v in [m.x_axis, m.y_axis, m.z_axis, m.w_axis] { for x in [v.x, v.y, v.z, v.w] { f.push(std.f32.to_bits(x)) } }
+}
+
+/// Brings a drawing to the card, and draws what the sun sees of it.
+pub fn Card.load(mut c: Card, key: str, d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>) needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.tasks.Tasks } fails { clot.Bad } {
+    if textures.len() != c.textures {
+        let all: Vec<u32> = []
+        let list: Vec<u32> = []
+        for t in textures {
+            list.append_cloned([all.len().to_u32(), t.w.to_u32(), t.h.to_u32()])
+            all.append_cloned(t.texels)
+        }
+        c.textures = 0
+        let texels = c.texels
+        c.texels = nothing()
+        c.store(mut texels, all)?
+        c.texels = texels
+        let sheet = c.sheet
+        c.sheet = nothing()
+        c.store(mut sheet, list)?
+        c.sheet = sheet
+        c.textures = textures.len()
+    }
+    if c.key == key && key.len() > 0 { return }
+    c.key = ""
+    // Only parts that are newer than what lies there go over: into their old place, or behind all others if they grew.
+    let had = std.mem.replace(mut c.parts, [])
+    let parts: Vec<(u64, u64, u64)> = []
+    let fresh: Vec<u64> = []
+    let end = c.end
+    if had.len() == d.quads.len() {
+        for i in 0..had.len() {
+            let p = had[i]
+            if p.0 != d.stamps[i] {
+                fresh.push(i)
+                p.0 = d.stamps[i]
+                if d.quads[i].len() > p.2 {
+                    p.1 = end
+                    p.2 = d.quads[i].len()
+                    end += p.2
+                }
+            }
+            parts.push(p)
+        }
+    }
+    if parts.len() == 0 || end * WORDS > c.quads.words {
+        parts.clear()
+        fresh.clear()
+        end = 0
+        for i in 0..d.quads.len() {
+            fresh.push(i)
+            parts.push((d.stamps[i], end, d.quads[i].len()))
+            end += d.quads[i].len()
+        }
+        let quads = c.quads
+        c.quads = nothing()
+        c.widen(mut quads, end * WORDS)?
+        c.quads = quads
+    }
+    let words = std.tasks.par_map_dynamic(fresh, 4) { i =>
+        let out: Vec<u32> = Vec.filled(d.quads[i].len() * WORDS, 0)
+        pack(mut out, d.quads[i], 0)
+        out
+    }
+    for i in 0..fresh.len() { c.send(c.quads, parts[fresh[i]].1 * WORDS, words[i]) }
+    let list: Vec<u32> = []
+    for i in 0..parts.len() { for k in 0..d.quads[i].len() { list.push((parts[i].1 + k).to_u32()) } }
+    let order = c.order
+    c.order = nothing()
+    c.store(mut order, list)?
+    c.order = order
+    c.count = list.len()
+    c.end = end
+    c.parts = move parts
+    c.key = key.clone()
+}
+
+/// Draws a picture up to the shrinking, which goes into any target. `panes` come from far to near.
+pub fn Card.paint(mut c: Card, j: Job, sun: clot.raster.Sun, panes: Vec<clot.quad.Quad>) needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.tasks.Tasks } fails { clot.Bad } {
+    c.frames(j.w, j.h, j.fine)?
+    let near = c.panes
+    c.panes = nothing()
+    c.store(mut near, packed(panes))?
+    c.panes = near
+    let lens = clot.raster.Lens.of(j.camera.matrix, j.lit)
+    let sunny = sun.span > 1.0 && j.lit
+    let f: Vec<u32> = []
+    push_matrix(mut f, j.camera.matrix)
+    push_matrix(mut f, sun.matrix)
+    let (span, wide, tall, murk, gloom, dim) = lens.numbers()
+    let numbers: [f32; 16] = [sun.beam.x, sun.beam.y, sun.beam.z, sun.span, c.w.to_f32(), c.h.to_f32(), if j.camera.flat { 1.0 } else { 0.0 }, span, wide, tall, murk, gloom, dim, sun.grain, clot.raster.SLACK / sun.span, if j.lit { 1.0 } else { 0.0 }]
+    for v in numbers { f.push(std.f32.to_bits(v)) }
+    f.append_cloned([j.fine.to_u32(), if j.dive.is_some() { 1 } else { 0 }, j.dive ?? 0, 0])
+    while f.len() < 64 { f.push(0) }
+    let _ = clot.win.Call.update(clot.win.method(c.context, 48), c.context, c.frame, 0, 0, f, 0, 0)
+    c.bind(7, [c.frame])
+    c.bind(16, [c.frame])
+    // Lists of triangles, without any input but their number.
+    let _ = clot.win.Call.c2(clot.win.method(c.context, 24), c.context, 4)
+    let _ = clot.win.Call.c2(clot.win.method(c.context, 17), c.context, 0)
+    let _ = clot.win.Call.c2(clot.win.method(c.context, 43), c.context, c.one_side)
+    c.set(36, c.nearer, 0)
+    c.bind(8, [0, 0, 0, 0])
+    c.bind(25, [c.quads.view_, 0, 0, 0, c.order.view_])
+    // The sun sees the same until the drawing changes.
+    if sunny && c.sunned != j.key {
+        c.sunned = j.key.clone()
+        c.into(0, c.sun_target)
+        let _ = clot.win.Call.clear(clot.win.method(c.context, 53), c.context, c.sun_target, 1, 0.0, 0)
+        c.viewport(SUN, SUN)
+        c.set(11, c.corner_sun, 0)
+        c.set(9, c.depth_only, 0)
+        c.bind(8, [0, c.texels.view_, c.sheet.view_, 0])
+        c.draw(c.count * 6)
+    }
+    c.into(c.big_target, c.deep_target)
+    let sky: Vec<u32> = []
+    for i in 0u32..4 { sky.push(std.f32.to_bits((j.backdrop >> (8 * i) & 255).to_f32() / 255.0)) }
+    clot.win.Kernel.put(c.scratch, sky, 16)
+    let _ = clot.win.Call.c3(clot.win.method(c.context, 50), c.context, c.big_target, c.scratch)
+    let _ = clot.win.Call.clear(clot.win.method(c.context, 53), c.context, c.deep_target, 1, 0.0, 0)
+    c.viewport(c.w, c.h)
+    c.set(11, c.corner, 0)
+    c.set(9, c.solid, 0)
+    c.bind(8, [0, c.texels.view_, c.sheet.view_, c.sun_view])
+    c.draw(c.count * 6)
+    c.into(0, 0)
+    let _ = clot.win.Call.c3(clot.win.method(c.context, 47), c.context, c.far, c.deep)
+    if j.depths {
+        if c.far_copy == 0 { c.far_copy = c.resource(5, [c.w.to_u32(), c.h.to_u32(), 1, 1, 39, 1, 0, 3, 0, 0x20000, 0], "the depth")? }
+        let _ = clot.win.Call.c3(clot.win.method(c.context, 47), c.context, c.far_copy, c.far)
+    }
+    if panes.len() > 0 {
+        clot.win.put_long(c.scratch + 512, c.big_rw)
+        clot.win.put_long(c.scratch + 520, c.far_rw)
+        let _ = clot.win.Call.c8(clot.win.method(c.context, 34), c.context, 0, 0, 0, 0, 2, c.scratch + 512, 0)
+        c.set(36, c.no_test, 0)
+        let _ = clot.win.Call.c2(clot.win.method(c.context, 43), c.context, c.both_sides)
+        c.bind(25, [c.panes.view_, 0, 0, 0, 0])
+        c.set(9, c.pane, 0)
+        c.draw(panes.len() * 6)
+        clot.win.put_long(c.scratch + 512, 0)
+        clot.win.put_long(c.scratch + 520, 0)
+        let _ = clot.win.Call.c8(clot.win.method(c.context, 34), c.context, 0, 0, 0, 0, 2, c.scratch + 512, 0)
+    }
+}
+
+/// Shrinks the large picture into a target.
+pub fn Card.finish(mut c: Card, target: u64, w: u64, h: u64) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } {
+    c.into(target, 0)
+    c.viewport(w, h)
+    c.set(36, c.no_test, 0)
+    let _ = clot.win.Call.c2(clot.win.method(c.context, 43), c.context, c.both_sides)
+    c.set(11, c.cover, 0)
+    c.set(9, c.shrink, 0)
+    c.bind(8, [c.big_view, c.far_view, 0, 0])
+    c.draw(3)
+    c.bind(8, [0, 0, 0, 0])
+    c.into(0, 0)
+}
+
+/// Reads a copy that the processor may see, row by row.
+priv fn Card.read(c: Card, it: u64, w: u64, h: u64) -> Vec<u32> needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
+    let r = clot.win.Call.c6(clot.win.method(c.context, 14), c.context, it, 0, 1, 0, c.scratch)
+    if clot.win.failed(r) { fail bad("the graphics card didn't give its picture (${r & 0xffffffff})") }
+    let from = clot.win.long(c.scratch)
+    let pitch = clot.win.word(c.scratch + 8).to_u64()
+    let out: Vec<u32> = Vec.filled(w * h, 0)
+    if pitch == w * 4 {
+        let _ = clot.win.Kernel.take(mut out, from, w * h * 4)
+    } else {
+        for y in 0..h {
+            let row = out.slice_mut(y * w, (y + 1) * w)
+            let _ = clot.win.Kernel.take(mut row, from + y * pitch, w * 4)
+        }
+    }
+    let _ = clot.win.Call.c3(clot.win.method(c.context, 15), c.context, it, 0)
+    out
+}
+
+/// The picture of a job in the memory of the processor.
+pub fn Card.picture(mut c: Card, j: Job, d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, sun: clot.raster.Sun, panes: Vec<clot.quad.Quad>) -> Picture needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.tasks.Tasks } fails { clot.Bad } {
+    c.open()?
+    c.load(j.key, d, textures)?
+    c.paint(j, sun, panes)?
+    c.finish(c.small_target, j.w, j.h)
+    let _ = clot.win.Call.c3(clot.win.method(c.context, 47), c.context, c.small_copy, c.small)
+    let colour = c.read(c.small_copy, j.w, j.h)?
+    let depths: Vec<f32> = []
+    if j.depths {
+        // As the processor's depth buffer has them.
+        for bits in c.read(c.far_copy, c.w, c.h)? { depths.push(std.f32.from_bits(bits) * (if j.camera.flat { 2.0 } else { 1.0 / NEAR })) }
+    }
+    Picture { canvas: clot.picture.Canvas { w: j.w, h: j.h, colour: move colour }, depths: move depths }
+}
+
+/// Draws for whoever has no authority over the system: `Direct` does it, and `Nowhere` always refuses.
+pub service Screen {
+    fn picture(mut c: Card, j: Job, d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, sun: clot.raster.Sun, panes: Vec<clot.quad.Quad>) -> Picture fails { clot.Bad }
+    /// Finds the card before the first picture asks for it.
+    fn open(mut c: Card) fails { clot.Bad }
+    /// Starts a window that follows a file.
+    fn window(file: str) fails { clot.Bad }
+}
+
+/// The card of Windows. Elsewhere it refuses as `Nowhere` does, and says why.
+pub layer Direct: Screen needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.tasks.Tasks } {
+    fn picture(mut c: Card, j: Job, d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, sun: clot.raster.Sun, panes: Vec<clot.quad.Quad>) -> Picture fails { clot.Bad } {
+        if std.os.target() is .Windows { c.picture(j, d, textures, sun, panes)? } else { fail bad(NO_CARD) }
+    }
+    fn open(mut c: Card) fails { clot.Bad } { if std.os.target() is .Windows { c.open()? } else { fail bad(NO_CARD) } }
+    fn window(file: str) fails { clot.Bad } { if std.os.target() is .Windows { clot.launch.start(file)? } else { fail bad(clot.launch.NOT_HERE) } }
+}
+
+const NO_CARD: str = "the graphics card is used only on Windows; draw without --gpu"
+
+pub layer Nowhere: Screen {
+    fn picture(mut _c: Card, _j: Job, _d: clot.scene.Drawing, _textures: Vec<clot.picture.Texture>, _sun: clot.raster.Sun, _panes: Vec<clot.quad.Quad>) -> Picture fails { clot.Bad } { fail bad("no graphics card is used here") }
+    fn open(mut _c: Card) fails { clot.Bad } { fail bad("no graphics card is used here") }
+    fn window(_file: str) fails { clot.Bad } { fail bad("no window is opened here") }
+}

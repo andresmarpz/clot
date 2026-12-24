@@ -1,0 +1,17 @@
+/// Starts the window as a process of its own.
+namespace clot.launch
+
+pub const NOT_HERE: str = "a window is only on Windows so far"
+
+priv fn bad(why: str) -> clot.Bad { clot.Bad { why: why.clone() } }
+
+/// Starts this program again as a window for a file, apart from this process.
+pub fn start(file: str) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
+    let s = clot.win.room(65_536)
+    let n = clot.win.Call.c3(clot.win.function("kernel32.dll", "GetModuleFileNameW"), 0, s, 2048) & 0xffffffff
+    let f = clot.win.function("shell32.dll", "ShellExecuteW")
+    if n == 0 || f == 0 { fail bad("no window can be started here") }
+    clot.win.put_wide(s + 8192, "view \"$file\"")
+    // Above 32 it worked.
+    if clot.win.Call.c6(f, 0, 0, s, s + 8192, 0, 1) & 0xffffffff <= 32 { fail bad("the window didn't start") }
+}

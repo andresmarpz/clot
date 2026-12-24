@@ -1,0 +1,45 @@
+/// Which command is meant.
+namespace clot.cli
+
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen, std.Unsafe, clot.win.Kernel, clot.win.Call } fails { std.sys.IoError, clot.Bad } {
+    let n = args.len()
+    if n == 2 && args[0] == "info" {
+        info(args[1])?
+        return 0
+    }
+    if n == 1 && (args[0] is "help" | "--help" | "-h") {
+        std.sys.Stdio.write_out(USAGE)?
+        return 0
+    }
+    if (n == 2 || n == 3 && (args[2] is "drawn" | "entities")) && args[0] == "sample" {
+        let what = if n == 3 { args[2].clone() } else { "" }
+        std.sys.Fs.write(args[1], if what == "drawn" { clot.sample.drawn() } else if what == "entities" { clot.sample.lived() } else { clot.sample.file() })?
+        return 0
+    }
+    if n == 2 && args[0] == "help" && args[1] == "edit" {
+        std.sys.Stdio.write_out(clot.edit.HELP)?
+        return 0
+    }
+    // Before anything is loaded: there is nothing to do here.
+    if n > 1 && args[0] == "view" && !std.os.windows() { fail clot.Bad { why: clot.launch.NOT_HERE.clone() } }
+    let live = n > 0 && args[0] == "mcp" || n > 1 && (args[0] is "blocks" | "view") || n > 2 && (args[0] is "edit" | "ask" | "look")
+    if live || (n == 3 || n == 4) && args[0] == "asset" || n == 3 && args[0] == "states" || n > 0 && args[0] == "draw" {
+        try {
+            if live { studio(args)? } else if args[0] == "draw" { draw(args)? } else if args[0] == "states" { states(args)? } else { asset(args)? }
+        } catch {
+            clot.assets.Error.Zip => fail clot.Bad { why: "the jar is no zip, or damaged" }
+            clot.assets.Error.Missing { path } => fail clot.Bad { why: "the jar has no $path" }
+            clot.assets.Error.Damaged { path } => fail clot.Bad { why: "$path in the jar is damaged" }
+            _ => ?
+        }
+        return 0
+    }
+    if (n == 2 || n == 3) && args[0] == "bench" {
+        let scale = if n == 3 { std.num.parse_u64(args[2]) ?? 0 } else { 1 }
+        if scale < 1 || scale > 4 { fail clot.Bad { why: "SCALE is 1 to 4" } }
+        bench(args[1], scale)?
+        return 0
+    }
+    std.sys.Stdio.eprintln(USAGE)
+    2
+}

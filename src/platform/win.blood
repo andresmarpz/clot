@@ -1,0 +1,72 @@
+/// The little of Windows that is needed for the graphics card and a window. Its libraries are loaded only when somebody asks for
+/// them, so that a picture from the processor doesn't wait for them.
+namespace clot.win
+
+/// Other systems have none of these functions, and their linkers would miss them. So the two services exist on Windows
+/// alone, and each way into them stands behind `std.os.target() is .Windows`, by which the compiler leaves it out elsewhere.
+@target(os: "windows")
+pub shareable extern service Kernel {
+    fn load(@ptr name: [u8], file: u64, flags: u32) -> u64 = "LoadLibraryExA"
+    fn find(lib: u64, @ptr name: [u8]) -> u64 = "GetProcAddress"
+    fn put(to: u64, @ptr from: [u32], n: u64) = "RtlMoveMemory"
+    fn take(@ptr mut to: [u32], from: u64, n: u64) -> u64 = "memcpy"
+    fn room(at: u64, n: u64, kind: u32, protect: u32) -> u64 = "VirtualAlloc"
+}
+
+/// Shareable only for the compiler: the context of the graphics card must be used by one thread at a time, and is.
+/// Calls by address: functions of libraries, and methods of COM objects, whose first argument is the object. All whole
+/// numbers and addresses go as u64, as the calling convention has it.
+@target(os: "windows")
+pub shareable extern service Call {
+    @indirect fn c0(f: u64) -> u64
+    @indirect fn c1(f: u64, a: u64) -> u64
+    @indirect fn c2(f: u64, a: u64, b: u64) -> u64
+    @indirect fn c3(f: u64, a: u64, b: u64, c: u64) -> u64
+    @indirect fn c4(f: u64, a: u64, b: u64, c: u64, d: u64) -> u64
+    @indirect fn c5(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> u64
+    @indirect fn c6(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64) -> u64
+    @indirect fn c7(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64) -> u64
+    @indirect fn c8(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64, i: u64) -> u64
+    @indirect fn c10(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64, i: u64, j: u64, k: u64) -> u64
+    @indirect fn c12(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64, i: u64, j: u64, k: u64, l: u64, m: u64) -> u64
+    /// ClearDepthStencilView.
+    @indirect fn clear(f: u64, context: u64, view: u64, flags: u64, depth: f32, stencil: u64) -> u64
+    /// UpdateSubresource.
+    @indirect fn update(f: u64, context: u64, to: u64, part: u64, area: u64, @ptr from: [u32], row: u64, slice: u64) -> u64
+    /// D3DCompile.
+    @indirect fn compile(f: u64, @ptr text: [u8], n: u64, name: u64, defines: u64, include: u64, @ptr entry: [u8], @ptr target: [u8], a: u64, b: u64, out: u64, error: u64) -> u64
+}
+
+/// Only from the folder of the system, so that no file beside a schematic is taken for a library.
+const SYSTEM: u32 = 0x800
+
+/// A function of a library of the system. 0 if there is none.
+pub fn function(library: str, name: str) -> u64 needs { Kernel } {
+    let lib = Kernel.load(std.bytes.of_str("$library\0"), 0, SYSTEM)
+    if lib == 0 { 0 } else { Kernel.find(lib, std.bytes.of_str("$name\0")) }
+}
+
+/// Memory with a fixed address, for what the system reads and writes there. It lives as long as the program.
+pub fn room(bytes: u64) -> u64 needs { Kernel } { Kernel.room(0, bytes, 0x3000, 4) }
+
+pub fn word(at: u64) -> u32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u32>(at).read() }
+
+pub fn long(at: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(at).read() }
+
+pub fn put_long(at: u64, v: u64) needs { Kernel } { Kernel.put(at, [(v & 0xffffffff).to_u32(), (v >> 32).to_u32()], 8) }
+
+/// The address of a method of an object.
+pub fn method(object: u64, n: u64) -> u64 needs { std.Unsafe } { long(long(object) + n * 8) }
+
+pub fn release(object: u64) needs { std.Unsafe, Call } { if object != 0 { let _ = Call.c1(method(object, 2), object) } }
+
+/// Whether an HRESULT is an error.
+pub fn failed(result: u64) -> bool { result & 0x80000000 != 0 }
+
+/// The same in the wide letters of Windows, for paths.
+pub fn put_wide(at: u64, text: str) needs { Kernel } {
+    let b = std.sys.utf8_to_utf16_nul(text)
+    let words: Vec<u32> = Vec.filled(b.len() / 2 + 1, 0)
+    for i in 0..b.len() { words[i / 2] |= b[i].to_u32() << (16 * (i % 2)).to_u32() }
+    Kernel.put(at, words, words.len() * 4)
+}

@@ -1,0 +1,118 @@
+/// Commands that draw, change or serve a build.
+namespace clot.cli
+
+pub fn save(c: clot.picture.Canvas, path: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, clot.png.encode(c))?
+}
+
+/// All of the standard input as text.
+priv fn typed() -> str needs { std.sys.Stdio } fails { std.sys.IoError, clot.Bad } {
+    let all = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut all)? > 0 {}
+    std.text.from_utf8(all.into_vec()) catch { _ => fail clot.Bad { why: "the input is no text in UTF-8" } }
+}
+
+/// A studio with a file open, if there is one of that name.
+priv fn opened(file: str) -> clot.studio.Studio needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
+    let s = clot.studio.new(clot.assets.load(clot.install.jar()?)?)?
+    if file.len() > 0 {
+        if std.sys.Fs.exists(file)? { let _ = s.open(file, std.sys.Fs.read(file)?, .None)? } else { s.begin(file) }
+    }
+    s
+}
+
+pub fn draw(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
+    let steps = clot.steps.Steps.new()
+    let o = clot.options.read(args.slice(1, args.len()))?
+    if o.jar.len() == 0 { o.jar = clot.install.jar()? }
+    let jar = clot.assets.load(o.jar)?
+    steps.done("jar")
+    let file = std.sys.Fs.read(o.file)?
+    if o.label_file.clone() is .Some(path) { clot.options.more_labels(mut o, path, std.sys.Fs.read(path)?)? }
+    let card = clot.gpu.none()
+    if o.gpu {
+        clot.gpu.Screen.open(mut card)?
+        steps.done("card")
+    }
+    let (c, said) = if o.gpu { clot.draw.show_on(mut card, o, move jar, file, mut steps)? } else { clot.draw.show(o, move jar, file, mut steps)? }
+    save(c, o.out)?
+    steps.done("png")
+    said.push("wrote ${o.out}, ${o.w} x ${o.h}, in ${clot.bench.ms(steps.total())}\n${steps.line()}\n")
+    std.sys.Stdio.write_out(said)?
+}
+
+/// `clot edit`: changes a file, or makes a new one.
+priv fn change(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
+    let file = args[1].clone()
+    let to = file.clone()
+    let picture = ""
+    let more: Vec<str> = []
+    let steps = ""
+    let i: u64 = 2
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a is "--out" | "--png" {
+            if i == args.len() { fail clot.Bad { why: "$a needs a file after it" } }
+            if a == "--out" { to = args[i].clone() } else { picture = args[i].clone() }
+            i += 1
+        } else if a.starts_with("--") {
+            more = args.slice(i - 1, args.len())
+            break
+        } else if a == "-" {
+            steps.push(typed()?)
+        } else if a.starts_with("@") {
+            steps.push(std.text.from_utf8(std.sys.Fs.read(a[1..].clone())?) catch { _ => fail clot.Bad { why: "${a[1..]} is no text in UTF-8" } })
+        } else {
+            steps.push(a)
+        }
+        steps.push("\n")
+    }
+    for name in [file.clone(), to.clone()] { if !name.ends_with(".litematic") { fail clot.Bad { why: "a build is a file that ends in .litematic, not $name" } } }
+    let s = opened(file)?
+    let out = s.edit(steps)?
+    clot.mcp.write(to, s.bytes(clot.mcp.now())?)?
+    if picture.len() > 0 {
+        let t = clot.steps.Steps.new()
+        let (c, said) = s.look(more, mut t)?
+        save(c, picture)?
+        out.push(said)
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+/// The commands that need a studio.
+pub fn studio(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen, std.Unsafe, clot.win.Kernel, clot.win.Call } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
+    let n = args.len()
+    if args[0] == "edit" {
+        change(args)?
+        return
+    }
+    if args[0] == "blocks" {
+        let s = opened("")?
+        std.sys.Stdio.write_out(s.blocks(std.text.join(args.slice(1, n), " ")))?
+        return
+    }
+    if args[0] == "mcp" {
+        let s = opened(if n > 1 { args[1] } else { "" })?
+        clot.mcp.serve(mut s) catch {
+            std.io.TooLong => fail clot.Bad { why: "a message is too long" }
+            _ => ?
+        }
+        return
+    }
+    if !std.sys.Fs.exists(args[1])? { fail clot.Bad { why: "there is no ${args[1]}" } }
+    let s = opened(args[1])?
+    if args[0] == "ask" {
+        std.sys.Stdio.write_out(s.answer(std.text.join(args.slice(2, n), " "))?)?
+        return
+    }
+    if args[0] == "view" {
+        if std.os.target() is .Windows { clot.window.run(mut s, args[1])? }
+        return
+    }
+    let steps = clot.steps.Steps.new()
+    let (c, said) = s.look(args.slice(3, n), mut steps)?
+    save(c, args[2])?
+    std.sys.Stdio.write_out(said)?
+}

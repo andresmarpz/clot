@@ -5,9 +5,9 @@ name: ci
 on:
   push:
     branches: [main, portable]
-    paths: ["**.blood", package.lock, .github/workflows/ci.yml]
+    paths: ["**.blood", package.lock, "tools/**", .github/workflows/ci.yml]
   pull_request:
-    paths: ["**.blood", package.lock, .github/workflows/ci.yml]
+    paths: ["**.blood", package.lock, "tools/**", .github/workflows/ci.yml]
   workflow_dispatch:
 
 concurrency:
@@ -46,6 +46,9 @@ jobs:
           mkdir "$RUNNER_TEMP/blood"
           tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/blood"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+
+      - name: Layers
+        run: python3 tools/check_layers.py
 
       - name: Test
         run: |

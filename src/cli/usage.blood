@@ -1,0 +1,75 @@
+/// `clot help`.
+namespace clot.cli
+
+pub const USAGE: str = """
+    Pictures of Minecraft schematics, with the models and textures of the player's own game.
+
+    clot draw [GAME.jar] FILE.litematic OUT.png [options]
+        Draws the schematic. With no option: from above its south-east corner, just far enough away to fit all of it.
+        GAME.jar is the game itself, such as .minecraft/versions/26.4.1/26.4.1.jar. If left out, it is the one that the
+        variable CLOT_JAR names, or the newest release that the launcher has.
+
+        --view NAME      where to look from: south-east, south-west, north-east, north-west (corners),
+                         north, south, west, east (sides), or top (straight down, as a map with north at the top)
+        --pitch DEGREES  how steeply a corner or side view looks down: 35 for corners and 20 for sides if left out
+        --from X,Y,Z     put the eye here instead, and
+        --to X,Y,Z       look at this point. 5.5,2.6,8.5 are the eyes of a player on the block 5,0,8
+        --cut Y          leave out all above layer Y, to see inside
+        --grid [N]       with --view top: lines over the map and numbers around it, every N blocks or as many as fit.
+                         A number names the block at the white field beside it; its line is that block's west or north
+                         edge. In other views: the coordinates of the ground at the corners of the build
+        --label "X,Y,Z=TEXT"   a name at a block, as often as you like. If other blocks hide that block, the name is still
+                         there, but grey and with "(hidden)" behind it; glass and water hide nothing
+        --labels FILE    more of them from a text file, one X,Y,Z=TEXT in each line; lines with # are left out
+        --origin X,Y,Z   the place in the world of the lowest north-west corner of the build. If left out, the place that
+                         the file itself names, as those saved by Psychomode do
+        --time NAME      day, dusk or night: day if left out. The sun stands in the south-east by day and in the west at
+                         dusk; at night there are only the lamps and a little sky
+        --flat           without light and shadows, only with the fixed shade of each direction
+        --dark           red stripes on the ground where monsters can appear at night: closed above, with room for one,
+                         and no light of lamps at all. The output says how many blocks these are and names the first.
+                         It knows only the file: not the light of lamps outside of it, nor what stands beyond its
+                         edge. Blocks above --cut count, also those that are not drawn
+        --no-entities    without villagers, frames, boats and all else that is no block
+        --focus AREA     come close to this part, such as 3..9,0..4,2..8; the rest is drawn too
+        --fov DEGREES    the angle from the top to the bottom of the picture: 40, or 70 with --from
+        --gpu            draws on the graphics card. Waking it takes longer than one small picture; it is for large ones
+        --fine N         drawn at N times the size and shrunk, 1 to 4: 2 if left out, and 4 with --gpu
+        --size WxH       size of the picture: 1600x900 if left out, at most 4096x4096
+
+        Coordinates count blocks, x to the east, y up, z to the south, from the lowest north-west corner of the build, which
+        is 0,0,0. If the file says where it stood, or with --origin, all of them are the world's instead: those that you give
+        and those that you get. The output says which it is.
+
+        It says where the eye is, which way east, south and up run in the picture, and which blocks it could not draw as
+        the game shows them. Those are boxes with a cross on each side, never left out.
+
+        clot draw 26.4.1.jar house.litematic house.png
+        clot draw 26.4.1.jar house.litematic floor.png --view top --cut 3 --grid
+        clot draw 26.4.1.jar house.litematic floor.png --view top --cut 67 --grid --origin 100,64,-200
+        clot draw 26.4.1.jar house.litematic rooms.png --label "4,1,3=KITCHEN" --label "9,1,3=HALL"
+        clot draw 26.4.1.jar house.litematic dark.png --view top --cut 3 --grid --dark
+        clot draw 26.4.1.jar house.litematic hall.png --time night --from 2.5,2.6,9.5 --to 8,2,3
+
+    clot edit FILE.litematic STEPS... [--out FILE] [--png OUT.png [options of look]]
+        Changes a build, or makes a new one if there is no such file. A step is an argument, such as "fill 0..9,0,0..9 stone";
+        @FILE reads steps from a text file and - from the standard input. `clot help edit` explains them all.
+    clot ask FILE.litematic QUESTION  answers in text: list, layer, side, find, at, dark, size; ask nothing to see how
+    clot look FILE.litematic OUT.png [options]
+        As draw, but says only what is needed, takes up to four views for one picture, such as --view south-east,top, and
+        --only AREA to draw just that part.
+    clot view FILE.litematic          a window that shows the build and follows the file when somebody changes it. Windows
+                                      only, as is --gpu
+    clot blocks WORDS                 finds blocks: dark oak, *_stairs, an exact name for its properties, or #a08050 for full
+                                        cubes of such a colour
+    clot mcp [FILE.litematic]         the server for agents, over standard input and output
+
+    clot info FILE.litematic          size, palette and number of blocks of each kind
+    clot asset GAME.jar MODEL [OUT]   a block model, such as block/furnace, and its textures; OUT.png gets a cube
+    clot sample OUT.litematic [drawn | entities]
+                                        writes a schematic with one of every shape, to try `draw` on; with `drawn` the
+                                        blocks that the game draws in code: chests, banners, heads and the like
+    clot states GAME.jar LIST.tsv     compares what it knows of light with a list that the game made (States.java)
+    clot bench OUT.png [SCALE]        draws 25,000 invented quads at 1600 x 900 and says how long it took
+    clot help [edit]                  this text, or the steps of edit
+    """

@@ -1,0 +1,114 @@
+/// Commands that look into a file, the jar or the program itself.
+namespace clot.cli
+
+pub fn info(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, clot.Bad } {
+    let file = std.sys.Fs.read(path)?
+    let regions = clot.litematic.read(file) catch { e => fail clot.Bad { why: "$path: ${clot.litematic.why(e)}" } }
+    let out = ""
+    for r in regions {
+        out.push("region ${r.name}: ${r.size[0]} x ${r.size[1]} x ${r.size[2]}, ${r.cells.len()} cells, palette of ${r.palette.len()}\n")
+        let counts = r.counts()
+        for i in 0..counts.len() { out.push("${counts[i]}\t${r.palette[i]}\n") }
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+/// A cube seen from above a corner.
+priv fn cube(move texture: clot.picture.Texture) -> clot.picture.Canvas needs { std.tasks.Tasks } {
+    let x = math.Vec3.new(1.0, 0.0, 0.0)
+    let y = math.Vec3.new(0.0, 1.0, 0.0)
+    let z = math.Vec3.new(0.0, 0.0, 1.0)
+    let quads = [
+        clot.bench.face(z, x, y, 0, 204)
+        clot.bench.face(x.add(z), z.neg(), y, 0, 153)
+        clot.bench.face(y.add(z), x, z.neg(), 0, 256)
+    ]
+    let eye = math.Mat4.look_at_rh(math.Vec3.new(2.2, 2.0, 2.6), math.Vec3.splat(0.5), y)
+    let c = clot.raster.Sheet.new(512, 512, 0xfff0c99c)
+    clot.raster.draw(mut c, quads, [move texture], math.Mat4.perspective_rh_zo(0.6, 1.0, 0.05, 100.0).mul(eye))
+    c.flat()
+}
+
+pub fn asset(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
+    let t0 = std.perf.now_ns()
+    let jar = clot.assets.load(args[1])?
+    let t1 = std.perf.now_ns()
+    let model = clot.assets.model(jar, args[2])?
+    let out = "jar: ${jar.files} files, opened in ${clot.bench.ms(t1 - t0)}\n"
+    out.push("${args[2]}: parent ${model.parent ?? "none"}\n")
+    let drawn = false
+    for slot in model.textures {
+        out.push("${slot.0}: ${slot.1}")
+        if !slot.1.starts_with("#") {
+            let t = clot.assets.texture(jar, slot.1)?
+            let r: u64 = 0
+            let g: u64 = 0
+            let b: u64 = 0
+            for p in t.texels {
+                r += (p & 255).to_u64()
+                g += ((p >> 8) & 255).to_u64()
+                b += ((p >> 16) & 255).to_u64()
+            }
+            let n = t.texels.len()
+            out.push(", ${t.w} x ${t.h}, mean ${r / n} ${g / n} ${b / n}")
+            if args.len() == 4 && !drawn {
+                save(cube(move t), args[3])?
+                drawn = true
+            }
+        }
+        out.push("\n")
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+/// Compares what `glow.blood` says with a list that the game itself made, a state in each line and tabs between the columns:
+/// the state, the light that it gives off, what it stops, the parts of its six sides that stop light, how bright it leaves
+/// corners, whether light passes, whether it is solid, a floor for monsters, a full cube, a signal, dry, always bright,
+/// dangerous, without collision, and whether legs would touch it.
+pub fn states(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
+    let l = clot.bake.Library.new(clot.assets.load(args[1])?)
+    let list = std.text.from_utf8(std.sys.Fs.read(args[2])?) catch { _ => fail clot.Bad { why: "${args[2]} is no text" } }
+    let wrong: Map<str, u64> = Map.new()
+    let out = ""
+    let n: u64 = 0
+    for line in list.lines() {
+        let c = line.trim().split("\t")
+        if c.len() != 15 { fail clot.Bad { why: "${args[2]}: 15 columns are needed, not ${c.len()}: $line" } }
+        n += 1
+        let b = clot.bake.shape(mut l, c[0])?.body
+        let rail = c[0].starts_with("rail") || c[0].contains("_rail[")
+        let head = c[8] == "false" && c[9] == "false" && c[10] == "true" && c[12] == "false" && !rail && !c[0].starts_with("fire[") && c[0] != "soul_fire"
+        let sides: Vec<str> = []
+        for side in 0u64..6 { sides.push(clot.glow.written(b, side)) }
+        let checks: [(str, str, str); 10] = [
+            ("gives", "${b.gives}", c[1].clone())
+            ("stops", "${b.stops}", c[2].clone())
+            ("sides", if b.closed { "" } else { std.text.join(sides, ",") }, if b.closed { "" } else { clot.glow.rewritten(c[3]) })
+            ("dims", "${b.dims}", "${c[4] != "1.0"}")
+            ("closed", "${b.closed}", c[6].clone())
+            ("floor", "${b.floor}", c[7].clone())
+            ("cube", "${b.cube}", c[8].clone())
+            ("burns", "${b.burns}", c[11].clone())
+            ("head", "${b.head}", "$head")
+            ("legs", "${b.legs}", "${head && c[14] == "false"}")
+        ]
+        for k in checks {
+            if k.1 == k.2 { continue }
+            let name = "${k.0} ${c[0].split("[")[0]}"
+            let before = wrong.lookup(name) ?? 0
+            if before == 0 { out.push("${k.0}: ${c[0]} is ${k.1} here and ${k.2} in the game\n") }
+            wrong.insert(name, before + 1)
+        }
+    }
+    let sum: u64 = 0
+    for key in wrong.keys() { sum += wrong.lookup(key) ?? 0 }
+    std.sys.Stdio.write_out("${out}$n states, $sum differences\n")?
+}
+
+pub fn bench(path: str, scale: u64) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, clot.Bad } {
+    let (c, report) = clot.bench.run(1600, 900, scale, 25_000, 21)
+    let t = std.perf.now_ns()
+    save(c, path)?
+    report.push("png: ${clot.bench.ms(std.perf.now_ns() - t)}\n")
+    std.sys.Stdio.write_out(report)?
+}

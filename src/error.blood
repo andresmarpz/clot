@@ -1,0 +1,4 @@
+/// What went wrong, in words for whoever asked.
+namespace clot
+
+pub struct Bad { pub why: str }

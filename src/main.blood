@@ -1,0 +1,19 @@
+/// The command line. See `src/cli`.
+namespace clot
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    try {
+        provide { std.Unsafe } {
+            provide { std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } { clot.cli.run(std.os.args())? }
+        }
+    } catch {
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("clot: $path: $kind")
+            1
+        }
+        Bad { why } => {
+            std.sys.Stdio.eprintln("clot: $why")
+            1
+        }
+    }
+}
