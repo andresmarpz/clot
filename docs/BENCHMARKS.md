@@ -10,11 +10,13 @@ processor.
 
 | Tool | Version | Light and shadows | Smooth edges | Drew on |
 |---|---|---|---|---|
-| Clot | `aa302da` | light, soft corners, sun | 2x | processor |
-| Clot `--flat` | `aa302da` | none | 2x | processor |
+| Clot | `a4559e5` | light, soft corners, sun | 2x | processor |
+| Clot `--flat` | `a4559e5` | none | 2x | processor |
 | [Blockscope](https://github.com/Linvin-1233/Blockscope) | 0.5.2 | soft corners | 2x | processor, its own choice |
 | [Nucleation](https://github.com/Schem-at/Nucleation) | 0.22.0 | one fixed light | no | graphics card, most likely |
 | [deepslate-mcp](https://github.com/Philogag/deepslate-mcp) | `2f99c4f` | fixed shade | no | graphics card |
+
+Nucleation and deepslate-mcp were measured minutes before the others, in a run of the same kind.
 
 ## A new process, 1600 x 900
 
@@ -22,10 +24,10 @@ Milliseconds from the start of the program until the picture is on the disk.
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
-| house-20, 923 blocks | 24 | **20** | 68 | 209 | 260 |
-| hills-64, 60,202 | 32 | **25** | 83 | 225 | 586 |
-| village-128, 237,637 | 52 | **36** | 97 | 255 | 1368 |
-| city-200, 271,225 | 141 | **73** | 139 | 371 | 3881 |
+| house-20, 923 blocks | 23 | **20** | 70 | 209 | 260 |
+| hills-64, 60,202 | 32 | **23** | 84 | 225 | 586 |
+| village-128, 237,637 | 52 | **34** | 97 | 255 | 1368 |
+| city-200, 271,225 | 133 | **71** | 138 | 371 | 3881 |
 
 Nucleation gets a pack with only the assets of blocks. With the game's whole jar it takes about a second more for each
 picture.
@@ -37,15 +39,16 @@ Milliseconds from the change of one block to the new picture: what counts when a
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
 | house-20 | 6 | **3** | 6 | 182 | 32 |
-| hills-64 | 11 | **6** | 9 | 197 | 279 |
-| village-128 | 26 | **15** | 17 | 219 | 1033 |
-| city-200 | 83 | **44** | 45 | 324 | 3497 |
+| hills-64 | 11 | **5** | 9 | 197 | 279 |
+| village-128 | 23 | **14** | 16 | 219 | 1033 |
+| city-200 | 71 | **38** | 44 | 324 | 3497 |
 
 ## Where others are better
 
-- **Blockscope is faster than Clot with light** for edits of hills (at 768 x 512), of the village and of the city, by up
-  to 38 ms, and from nothing for the city. It also draws another picture of the open city faster at 768 x 512: 25 ms
-  against 33. Beside `clot-flat`, the closer match, it is ahead only there, by 1 ms.
+- **Blockscope is faster than Clot with light** for edits at 768 x 512 of hills, the village and the city, by up to
+  27 ms, and for edits of the city at 1600 x 900: 75 ms against 87. At 768 x 512 it also draws the city faster from
+  nothing, 100 ms against 119, and again when it is open, 25 against 33. Beside `clot-flat`, the closer match, it is
+  ahead only there, by 2 ms.
 - **Blockscope needs less memory** for large builds: 227 MB for the city at 1600 x 900, where Clot takes 521.
 
 ## Where the comparison isn't fair
@@ -55,9 +58,9 @@ Milliseconds from the change of one block to the new picture: what counts when a
 - To Clot: it fills more of the frame, so it draws more pixels, and its open process sends pictures as text through a
   pipe while the others write files.
 
-## Since then
+## What faster edits brought
 
-An edit now renews light and faces only where the change can reach. On a Core i5-9600K with a GeForce RTX 2070 SUPER, the
+An edit renews light and faces only where the change can reach. On a Core i5-9600K with a GeForce RTX 2070 SUPER, the
 picture after an edit, without the edit itself, in milliseconds, the medians of two series of 10 each:
 
 | Build | Before | Now |
@@ -66,5 +69,5 @@ picture after an edit, without the edit itself, in milliseconds, the medians of 
 | village-128 | 79 and 78 | 24 and 28 |
 | city-200 | 411 and 317 | 48 and 50 |
 
-The edit itself takes 5, 10 and 19 ms more. The tables from the Mac are older than
-the part about light.
+The edit itself takes 5, 10 and 19 ms more. On the Mac, where the processor draws, an edit of the city with its picture
+went from 103 to 71 ms, with the same pictures.
