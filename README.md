@@ -1,33 +1,80 @@
 # Clot
 
-A command-line program that turns a .litematic into pictures, so that an agent sees
-what it designs. It draws on the processor: no GPU, browser or window. It is written in
-[Blood](https://github.com/anomalyco/blood) and takes blockstates, models and textures from the player's own Minecraft
-jar.
+Builds and draws Minecraft schematics (`.litematic`), made for agents: an agent changes a build with short text steps
+and sees it a few hundredths of a second later, as text or as a picture with light, shadows and water. The player can
+watch in a window. It is one program of its own, without a browser or the game running, written in
+[Blood](https://github.com/anomalyco/blood). Blockstates, models and textures come from the player's own Minecraft jar.
 
-The one command to draw all of a build, from above its south-east corner:
+It has two renderers that draw the same picture: one on all cores of the processor, one on the graphics card (Direct3D
+11, on Windows).
 
-    clot draw GAME.jar FILE.litematic OUT.png
+## For agents: the MCP server
 
-`GAME.jar` is `.minecraft/versions/26.4.1/26.4.1.jar`. More of what it can do:
+    claude mcp add clot -- C:\path\to\clot.exe mcp
 
-    clot draw GAME.jar FILE.litematic OUT.png --view top --cut 3 --grid    as a map with coordinates, without what is
-                                                                      above layer 3
-    clot draw GAME.jar FILE.litematic OUT.png --from 2.5,2.6,9.5 --to 8,2,3    from a point to a point
+or in the settings of any other client: the command `clot`, the argument `mcp`. The jar is found by itself: the newest
+release that the launcher has, or the one that the variable `CLOT_JAR` names.
 
-    clot draw GAME.jar FILE.litematic OUT.png --time night --dark    by the light of its lamps, with red stripes where
-                                                                      monsters can appear
+| Tool | What it does |
+|---|---|
+| `open` | Opens a file or begins an empty build; `window: true` also shows it to the player, live |
+| `edit` | Changes the build by steps, all or nothing. With `view` the answer brings a picture along |
+| `look` | A picture: corners, sides, top, up to four views in one; cut open, close up, from a player's eyes, by night |
+| `ask` | Exact answers as text: counts, a map of a layer or a side as letters, where a block is, dark places |
+| `blocks` | Finds blocks by words, pattern or colour, with their properties |
+| `save` | Writes the `.litematic` |
 
-`clot help` has the rest: sides and corners, the angle, the size, names at blocks (`--label`), and commands to look
-into files. All that it says about a picture, such as where the eye is and which names are hidden, it writes to its
-output.
+A step is a line, and one call takes as many as you like:
 
-**Coordinates** are those of the world if the file says where it stood, in `Psychomode.Origin` as [docs/LITEMATIC.md](docs/LITEMATIC.md)
-has it: files saved by [Psychomode](https://github.com/andresmarpz/psychomode) do. `--origin X,Y,Z` names the place of the lowest north-west corner instead and wins.
-With neither they count from that corner. The first lines of the output say which it is. Cells of `structure_void`, of
-which a file says nothing, are left out.
+    fill 0..12,0,0..10 70%cobblestone,30%stone
+    walls 0..12,1..4,0..10 white_terracotta
+    fill 2..4,2..3,10;8..10,2..3,10 glass_pane
+    fill 6,1,10 oak_door[south]
+    roof -1..13,5,-1..11 spruce_stairs x ends=oak_planks inset=1
+    replace oak_* spruce_*
 
-What it draws and what not:
+Fences, panes, walls, corners of stairs, double chests, hanging lanterns and redstone join by themselves, and doors,
+beds and tall plants get their other half. A wrong name is refused with the nearest right ones, and nothing is changed.
+`clot help edit` has all steps.
+
+It is made to cost few tokens: a picture is 768 x 512 if nobody asks for more, answers are a line or two, and most
+questions need no picture at all.
+
+## On the command line
+
+    clot edit house.litematic "fill 0..9,0,0..9 stone" --png house.png    changes a file or begins one, and draws it
+    clot ask house.litematic layer 1                                      a map of a layer as text
+    clot look house.litematic out.png --view south-east,top --cut 4       a picture for an agent
+    clot view house.litematic                                             a window that follows the file
+    clot draw house.litematic out.png --view top --cut 3 --grid           a picture, with all there is to say about it
+    clot draw house.litematic out.png --from 2.5,2.6,9.5 --to 8,2,3 --time night
+    clot blocks "#a08050"                                                 full blocks of such a colour
+
+`clot help` has the rest. `--gpu` draws on the graphics card. For a single picture that is seldom faster, as waking the
+card takes some 0.3 s; the server and the window wake it once.
+
+## How fast it is
+
+On a Core i5-9600K (6 cores) and a GeForce RTX 2070 SUPER, on 24 December 2026, with other programs running:
+
+| | Processor | Graphics card |
+|---|---|---|
+| Edit and picture in the server, a house of 20 x 12 x 17 | 45 ms | 11 ms |
+| Edit and picture in the server, a build of 98 x 72 x 76 | 57 ms | 25 ms |
+| Another view of the same build | 19 ms | 4 ms |
+| `clot draw` from nothing, 1600 x 900, 48 x 24 x 40 | 115 to 140 ms | 370 to 430 ms |
+
+The pictures of the server are 768 x 512. The processor draws at twice the size and shrinks, the card at four times, so
+the card did more work for smoother edges. All times go up to the finished PNG. `clot draw` says how long each step
+took.
+
+## What it draws, and what not
+
+**Coordinates** are those of the world if the file says where it stood, in `Psychomode.Origin` as
+[docs/LITEMATIC.md](docs/LITEMATIC.md) has it: files saved by [Psychomode](https://github.com/andresmarpz/psychomode)
+do. `--origin X,Y,Z` names the place of the lowest north-west corner instead and wins. With neither they count from that
+corner. The first lines of the output say which it is. Cells of `structure_void`, of which a file says nothing, are left
+out.
 
 - Block models as the game has them, with its fixed shade by the direction of a face.
 - Light by the rules of the game: 0 to 15 for each block, from the sky and from lamps, stopped by full blocks and by the
@@ -84,21 +131,28 @@ For a new version of the game, `States.java` asks the game itself about every bl
 
 ## What was tried, and what wasn't
 
-- **Tests**: 93 in Blood, on a jar and schematics that they make themselves. Planted faults make them fail: a mirrored
+- **Tests**: 115 in Blood, on a jar and schematics that they make themselves. Planted faults make them fail: a mirrored
   picture, rulers one block off, swapped halves of chests, signs turned the wrong way, a wrong or ignored origin.
+- **Two renderers**: eleven pictures of real builds and samples, drawn by both at twice the size: at most 0.04 % of the
+  pixels differ by more than 16 of 255, and none by the order of glass and water. A test compares them on every run
+  where there is a card.
+- **Files read and written again**: eight real builds, with up to 17 regions: the same picture, and the same data of all
+  blocks with data. Several regions become one.
+- **The server**: a real exchange over standard input and output, and the window with a file that changed under it.
 - **By eye**, with the jar of 26.4.1: the three samples from several sides, and a real build of 295 states beside the
   pictures of an earlier renderer: every edge and all villagers in the same places.
 - **Files that Psychomode saved** in its live test: drawn at the place that they name, with their villager and frame.
 - **Light** against the game's own classes for all 37,840 states: 26 differ, none that matters.
 - **Shapes**: of the game's 1310 blocks only `end_portal`, `end_gateway`, `moving_piston` and the upper half of a young
   `pitcher_crop` are still boxes.
-- **Time**: a build of some 45,000 cells at 1600 x 900 takes about 0.4 s without light and 0.7 s by day, on a Core
-  i5-9600K.
-- **Limits**: 256 MB unzipped, 67,108,864 blocks in a region, and 134 million cells in the box around all regions with
-  light.
+- **Limits**: 256 MB unzipped, 67,108,864 blocks in a region, 134 million cells in the box around all regions to draw
+  it, and 33 million to edit it.
 
 Not verified:
 
+- Cards of AMD and Intel. A card without "rasterizer ordered views" is refused, and the server then takes the processor.
+- What a joined block looks like beside one that the game itself joined: the rules were written from memory of the
+  game's.
 - **A computer without the Visual Studio Build Tools.** Only the list of DLLs was checked. Processors without AVX2 can't
   run it: Blood builds for x86-64-v3. Linux and macOS were not tried.
 - Files with entities that Litematica itself wrote, or with regions of a negative size.
@@ -132,11 +186,21 @@ Not verified:
 | `signs.blood` | What is written on signs |
 | `glow.blood`, `light.blood` | What a block does to light and whether monsters can stand on it; the levels in each cell, soft corners, dark places |
 | `hour.blood` | The colours of light at a time of day, and the sun |
+| `jar.blood` | The few parts of the jar that matter, read without the rest |
 | `scene.blood` | All regions at their places, without the faces that nobody can see; water; the cut |
 | `camera.blood`, `draw.blood` | Views, and the `draw` command with its options and what it says |
 | `raster.blood` | Clipping, depth buffer, perspective-correct textures, glass and water, shrinking for smooth edges |
+| `gpu.blood`, `win.blood` | The same on the graphics card, and the calls into Windows for it |
+| `window.blood` | `clot view` |
+| `png.blood` | Writes PNG on all cores |
 | `font.blood` | The game's own letters from the jar, each with its width, and rectangles painted over a picture |
 | `grid.blood`, `label.blood` | Lines and rulers on a map; names at blocks, and whether a block can be seen |
+| `build.blood`, `write.blood` | A build that can be changed, and the way back into a file |
+| `edit.blood`, `turn.blood`, `join.blood` | The steps of `edit`; block states turned and mirrored; blocks that join |
+| `catalog.blood` | Which blocks there are, their properties and colours |
+| `ask.blood` | Answers as text |
+| `studio.blood`, `mcp.blood` | A build that stays open, with all that is kept between steps; the server |
+| `steps.blood` | How long each step of a picture took |
 | `sample.blood`, `bench.blood` | The schematic to look at, and the invented landscape that the drawing is measured with |
 | `*_tests.blood` | Tests, on schematics and a jar that they make themselves |
 | `THIRD-PARTY.md` | Licences of all that is in the program |
