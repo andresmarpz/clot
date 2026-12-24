@@ -12,6 +12,6 @@
 
 ### Changed
 
-- After an edit only the parts around it get new faces: the picture after an edit of a build of 200 x 80 x 200 takes
-  0.10 s instead of 0.32 to 0.41 s on the graphics card.
+- After an edit only the parts around it get new light and faces: the picture after an edit of a build of 200 x 80 x 200
+  takes 0.05 s instead of 0.32 to 0.41 s on the graphics card.
 - The source is in layers under `src/`.

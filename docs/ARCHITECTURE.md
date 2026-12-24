@@ -49,8 +49,9 @@ without a change in those that use it.
 1. `clot.edit` reads all steps, changes a copy of the build and lets blocks join. If one step is wrong, the copy is
    thrown away.
 2. `clot.scene` puts the build into a grid of shapes. Shapes, textures and the jar are kept as long as the program runs.
-3. `clot.light` works out the light of the whole build, and `Field.changes` compares it with the light before, row by
-   row.
+3. `Field.follow` in `clot.light` works out the light again where the change can reach: 15 blocks each way, and all the
+   way down for the sky. It says which rows of the grid are others than before. With a cut, or after a change of most of
+   the build, all light is worked out anew and compared by `Field.changes`.
 4. `Scene.draw_over` makes new faces only for parts of the build, 16 rows of one layer each, that changed or have a
    change nearby. The others keep theirs.
 5. The picture from the sun is drawn, then that from the eye. The card gets only the parts that are new.

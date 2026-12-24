@@ -7,7 +7,7 @@ grow. Clot is the tool in between: it changes schematics (`.litematic`) with sho
 light, shadows and water in a few milliseconds. The result opens in
 [Litematica](https://github.com/maruohon/litematica).
 
-- **Fast.** After an edit a house is drawn again in about 12 ms, a city of 270,000 blocks in about 0.12 s.
+- **Fast.** After an edit a house is drawn again in about 12 ms, a city of 270,000 blocks in about 70 ms.
 - **One program.** No browser, no Node, no running game. It reads models and textures from your own Minecraft.
 - **Made for agents.** Few tokens in, few tokens out: most questions are answered as text, without a picture.
 - **Two renderers, one picture**: all cores of the processor on every system, or the graphics card on Windows.
@@ -70,8 +70,8 @@ From an edit in the server until the new picture is there, 768 x 512, with light
 | Build | GeForce RTX 2070 SUPER, Windows |
 |---|---|
 | House, 20 x 12 x 17 | 12 ms |
-| Village, 128 x 64 x 128, 240,000 blocks | 46 to 52 ms |
-| City, 200 x 80 x 200, 270,000 blocks | 113 to 139 ms |
+| Village, 128 x 64 x 128, 240,000 blocks | 34 to 39 ms |
+| City, 200 x 80 x 200, 270,000 blocks | 67 to 70 ms |
 
 Another view of the same build takes 4 to 20 ms. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) compares Clot with three other
 renderers on a MacBook Pro, and says where they are faster.

@@ -2,10 +2,13 @@
 
 "Works" needs a test or a picture that someone looked at. The rest is listed as not verified.
 
-- **Tests**: 124 in Blood, on a jar and schematics that they make themselves. One makes 16 random edits and compares
+- **Tests**: 125 in Blood, on a jar and schematics that they make themselves. One makes 16 random edits and compares
   each picture with that of a build drawn from nothing, on the processor and on the card. Planted faults make them fail:
   a mirrored picture, rulers one block off, swapped halves of chests, signs turned the wrong way, a wrong or ignored
   origin.
+- **Edits of a large build**: a city of 200 x 80 x 200, after each of three edits, by day, flat, by night, with a cut, and
+  with dark places marked: the same pictures as from a new process that opens the saved file. A test compares the light
+  that follows a change with the light that is worked out anew, level by level.
 - **Two renderers**: eleven pictures of real builds and samples, drawn by both at twice the size: at most 0.04 % of the
   pixels differ by more than 16 of 255, and none by the order of glass and water. A test compares them on every run
   where there is a card.

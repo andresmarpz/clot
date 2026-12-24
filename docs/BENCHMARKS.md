@@ -57,13 +57,15 @@ Nucleation's column has the whole jar in it, so it is about 0.9 s too high.
 - To Clot: it fills more of the frame, so it draws more pixels, and its open process sends pictures as text through a
   pipe while the others write files.
 
-## Before and after, on Windows
+## Since then
 
-Since the table was made, an edit renews only the parts around it. On a Core i5-9600K with a GeForce RTX 2070 SUPER, the
-picture after an edit, without the edit itself, in milliseconds. Two series of 10 each:
+An edit now renews light and faces only where the change can reach. On a Core i5-9600K with a GeForce RTX 2070 SUPER, the
+picture after an edit, without the edit itself, in milliseconds, the medians of two series of 10 each:
 
-| Build | Before | After |
+| Build | Before | Now |
 |---|---|---|
-| House | 8.1 and 8.3 | 7.6 and 7.5 |
-| village-128 | 79 and 78 | 41 and 43 |
-| city-200 | 411 and 317 | 104 and 103 |
+| House | 8.1 and 8.3 | 7.1 and 7.1 |
+| village-128 | 79 and 78 | 24 and 28 |
+| city-200 | 411 and 317 | 48 and 50 |
+
+The edit itself takes 5, 10 and 19 ms more. The Mac wasn't measured with this version yet.
