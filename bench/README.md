@@ -76,6 +76,9 @@ differently; deepslate-mcp shows the build smallest, which leaves it fewer pixel
 
 Only blocks are compared. What Clot and others draw of entities, block entities and signs differs too much.
 
+Nucleation packs the resource pack that it gets again for each picture. The game's whole jar takes a second, so it gets
+a pack with only block states, models, textures and atlases, which gives the same picture.
+
 One change is made to a rival: deepslate-mcp as it ships draws red lines around every block of air, outlines off or
 not, which hides the build and costs time. `setup` switches that off. It can't read the `.litematic` files either (it
 expects a list of regions, the format has a compound), so it gets a structure `.nbt` with the same blocks.
@@ -103,6 +106,6 @@ Stars and the date of the last commit as of 24 December 2026.
 
 ## Not verified
 
-- Run on Windows 11 only. Nothing of this was run on a Mac: neither Clot, nor the rivals' programs for it, nor the build
-  of `gl`, nor the memory numbers.
+- Run on Windows 11 and on macOS 27 with an M5, not on Linux. [docs/BENCHMARKS.md](../docs/BENCHMARKS.md) has the results.
+- On a Mac, `gl` built with Node 22 and not with Node 24, and it needs a command named `python`.
 - Nucleation has no release for Intel Macs; it is skipped there.

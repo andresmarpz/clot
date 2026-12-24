@@ -580,7 +580,8 @@ class Nucleation(Tool):
     name = "nucleation"
     camera = "orthographic (its isometric preset)"
     leaves_out = ("A fixed directional light; no sun shadows, no block light. Grass and leaves get another tint. Draws "
-                  "on the graphics card (wgpu).")
+                  "on the graphics card (wgpu). It gets a pack with only the assets of blocks, as it would read the whole "
+                  "jar again for each picture, which takes a second more.")
     edit_is = "`schematic_set_blocks` and `render_screenshot` in the open MCP process"
 
     def binary(self, name):
@@ -597,7 +598,7 @@ class Nucleation(Tool):
 
     def cold(self, build, w, h, out):
         return run_once([self.binary("nucleation"), "render", build.file, "-o", out, "--width", w, "--height", h,
-                         "--yaw", "45", "--pitch", "35", "--tight", "--pack", self.ctx.jar],
+                         "--yaw", "45", "--pitch", "35", "--tight", "--pack", self.ctx.pack],
                         self.ctx.env, self.ctx.work, self.ctx.timeout)
 
     def open(self, build, w, h):
@@ -609,7 +610,7 @@ class NucleationSession:
         self.build, self.size = build, (w, h)
         self.state = Path(tempfile.mkdtemp(dir=str(tool.ctx.work)))
         self.c = Lines([tool.binary("nucleation-mcp"), "--exposure", "flat", "--state-dir", self.state,
-                        "--pack", tool.ctx.jar], tool.ctx.env, tool.ctx.work, tool.ctx.timeout)
+                        "--pack", tool.ctx.pack], tool.ctx.env, tool.ctx.work, tool.ctx.timeout)
         self.c.hello()
         self.c.tool("workspace", {"action": "create", "id": "default", "kind": "schematic"})
         self.c.tool("schematic_load", {"path": str(build.file)})
@@ -781,9 +782,13 @@ def setup(tools, only):
             command([git, "fetch", "--quiet", "--depth", "1", DEEPSLATE_REPO, DEEPSLATE_COMMIT], repo)
             command([git, "checkout", "--quiet", DEEPSLATE_COMMIT], repo)
         # No scripts of any package, but for the one that fetches or compiles the native part of headless-gl.
-        command([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"], repo)
-        command([npm, "rebuild", "gl", "--foreground-scripts"], repo)
-        command([npm, "run", "build"], repo)
+        try:
+            command([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"], repo)
+            command([npm, "rebuild", "gl", "--foreground-scripts"], repo)
+            command([npm, "run", "build"], repo)
+        except subprocess.CalledProcessError as e:
+            print("deepslate-mcp skipped: %s. `gl` needs Node 22 and a command named python" % e)
+            return
         patch_deepslate(repo)
 
 
@@ -959,6 +964,15 @@ def find_jar():
     if not found:
         raise SystemExit("no Minecraft found; give --jar")
     return found
+
+
+def assets_only(jar, pack):
+    """The part of the jar that a drawing of blocks needs, as a resource pack."""
+    wanted = tuple("assets/minecraft/%s/" % d for d in ("atlases", "blockstates", "models", "textures"))
+    with zipfile.ZipFile(jar) as old, zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED) as new:
+        for name in old.namelist():
+            if name.startswith(wanted) and not name.endswith("/"):
+                new.writestr(name, old.read(name))
 
 
 def numbers(times):
@@ -1165,6 +1179,8 @@ def run(a):
         # A copy, as some programs write beside the jar that they are given, and the game's folder is only for reading.
         ctx.jar = ctx.work / "client.jar"
         shutil.copyfile(jar, ctx.jar)
+        ctx.pack = ctx.work / "pack.zip"
+        assets_only(ctx.jar, ctx.pack)
         ctx.env = dict(os.environ, CLOT_JAR=str(ctx.jar))
         ctx.env.pop("NUCLEATION_PACK", None)
         ctx.env.pop("NUCLEATION_RESOURCE_PACK", None)
