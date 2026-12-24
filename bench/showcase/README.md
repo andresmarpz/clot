@@ -30,7 +30,7 @@ Blood.
 
 | File | What it does |
 |---|---|
-| `live.py` | Plays the castle and measures it; records each build as it grows |
+| `live.py` | Plays a build as it goes up, records and measures it |
 | `dive.py` | Flies the camera through the builds, six pictures for each frame of the film, for the blur |
 | `wordmark.py` | CLOT in blocks, which come together, are flown around and shatter |
 | `film.py` | The pages: words, stamps and the charts, in the style of [blood-lang.org](https://blood-lang.org) |
@@ -44,9 +44,11 @@ each file says what it reads.
 
 What it claims, and how that was measured:
 
-- **The castle** plays with the times of a real run on a MacBook Pro (M5), the middle one of 15. An agent wrote the edits
-  beforehand; the clock counts Clot's work and leaves out the start of the server and one picture to warm up. The pictures
-  themselves were drawn on another computer.
+- **The guardian** goes up in the times of a real run on a MacBook Pro (M5), the middle one of 15. Its 91 edits were written
+  beforehand, some thousand lines each; the clock counts Clot's work, and leaves out the start of the server and one picture
+  to warm up. The pictures themselves were drawn on another computer.
+- **The milliseconds** of the opening are those of the charts: a new process, from its start until the picture is on the
+  disk.
 - **The charts** show [docs/BENCHMARKS.md](../../docs/BENCHMARKS.md), and the large number is always that of the dragon:
   chosen before its times were known.
-- **The builds that grow** are sped up, and the film says so. The flights weren't drawn in real time.
+- **The builds that grow in red** are sped up, and the film says so. The flights weren't drawn in real time.

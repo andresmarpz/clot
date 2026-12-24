@@ -1,17 +1,17 @@
 # Clot
 
-Design Minecraft builds with an agent, and see each change at once.
+A stupidly fast renderer for Minecraft builds, written in [Blood](https://github.com/anomalyco/blood).
 
-You say "a small oak house with a red roof", an agent such as Claude builds it step by step, and both of you watch it
-grow. Clot is the tool in between: it changes schematics (`.litematic`) with short lines of text and draws them with
-light, shadows and water in a few milliseconds. The result opens in
-[Litematica](https://github.com/maruohon/litematica).
+Clot draws your schematics (`.litematic`) with light, shadows and water in milliseconds, with the models and textures of
+your own game. It changes them too, with short lines of text, and the result opens in
+[Litematica](https://github.com/maruohon/litematica). Use it from the terminal or in the browser, or let an agent such as
+Claude lend a hand: you say "a small oak house with a red roof", and both of you watch it grow.
 
 - **Fast.** On a MacBook Pro a house is drawn again 5 ms after an edit, a city of 270,000 blocks after 30 ms.
-- **Live.** The build stays open in your browser, beside the chat. You turn it while it grows, and point at blocks to tell
-  the agent where you mean.
+- **Live.** The build stays open in your browser. You turn it while it grows, and when an agent helps, you point at blocks
+  to tell it where you mean.
 - **One program.** No Node, no running game, nothing online. It reads models and textures from your own Minecraft.
-- **Made for agents.** Few tokens in, few tokens out: most questions are answered as text, without a picture.
+- **Good company for agents.** Few tokens in, few tokens out: most questions are answered as text, without a picture.
 - **Two renderers, one picture**: all cores of the processor on every system, or the graphics card on Windows.
 
 ## Start
@@ -33,16 +33,35 @@ You need Minecraft Java, started once with the release that you like. Clot finds
    On x86-64 the processor needs AVX2, as nearly all since 2015 have. The programs aren't signed by a known publisher, so
    Windows may warn, and macOS refuses a file that came through a browser until `xattr -d com.apple.quarantine clot`.
    [CONTRIBUTING.md](CONTRIBUTING.md) says how to build it yourself.
-2. Tell your agent about it:
+2. Draw a build of yours, or keep it open in the browser while you change it:
+
+       clot look castle.litematic castle.png --time dusk
+       clot live castle.litematic
+
+3. If you like, tell an agent about it:
 
        claude mcp add clot -- /path/to/clot mcp
 
    Any other MCP client works too: the command is `clot`, its argument `mcp`.
-3. Ask for a building. The agent gives you a link such as `http://127.0.0.1:2568/`: open it once, in any browser or in the
-   browser pane of your agent, and leave it open. Every change shows there by itself.
+   Ask for a building, and the agent gives you a link such as `http://127.0.0.1:2568/`: open it once, in any browser or in
+   the browser pane of your agent, and leave it open. Every change shows there by itself.
 
 If your game is somewhere else, name its jar in the variable `CLOT_JAR`. `CLOT_LIVE=off` leaves the live view out. It is
 only there for your own computer; [docs/LIVE.md](docs/LIVE.md) says how it works.
+
+## On the command line
+
+    clot edit house.litematic "fill 0..9,0,0..9 stone" --png house.png    changes a file or begins one, and draws it
+    clot ask house.litematic layer 1                                      a map of a layer as text
+    clot look house.litematic out.png --view south-east,top --cut 4       a picture for an agent
+    clot live house.litematic                                             the live view of a file that something else changes
+    clot view house.litematic                                             the same as a window of its own (Windows)
+    clot draw house.litematic out.png --view top --cut 3 --grid           a picture, with all there is to say about it
+    clot draw house.litematic out.png --from 2.5,2.6,9.5 --to 8,2,3 --time night
+    clot blocks "#a08050"                                                 full blocks of such a colour
+
+`clot help` has the rest. `--gpu` draws on the graphics card. For a single picture that is seldom faster, as waking the
+card takes some 0.3 s; the server and the window wake it once.
 
 ## What an agent can do
 
@@ -67,20 +86,6 @@ A step is a line, and one call takes as many as you like:
 Fences, panes, walls, corners of stairs, double chests, hanging lanterns and redstone join by themselves, and doors,
 beds and tall plants get their other half. A wrong name is refused with the nearest right ones, and nothing is changed.
 `clot help edit` has all steps.
-
-## On the command line
-
-    clot edit house.litematic "fill 0..9,0,0..9 stone" --png house.png    changes a file or begins one, and draws it
-    clot ask house.litematic layer 1                                      a map of a layer as text
-    clot look house.litematic out.png --view south-east,top --cut 4       a picture for an agent
-    clot live house.litematic                                             the live view of a file that something else changes
-    clot view house.litematic                                             the same as a window of its own (Windows)
-    clot draw house.litematic out.png --view top --cut 3 --grid           a picture, with all there is to say about it
-    clot draw house.litematic out.png --from 2.5,2.6,9.5 --to 8,2,3 --time night
-    clot blocks "#a08050"                                                 full blocks of such a colour
-
-`clot help` has the rest. `--gpu` draws on the graphics card. For a single picture that is seldom faster, as waking the
-card takes some 0.3 s; the server and the window wake it once.
 
 ## How fast it is
 

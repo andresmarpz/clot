@@ -9,14 +9,12 @@ import bisect
 import json
 import math
 import pathlib
-import statistics
 import subprocess
 
 import moderngl
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-import castle
 import film as p
 from film import EDGE, FPS, GREY, GROUND, H, RED, W, WHITE
 
@@ -203,13 +201,15 @@ class Cut:
     # The parts.
 
     def hook(self, t, b):
-        """Whoever scrolls by decides within a second: fire, and what it is about, from the first frame on."""
-        n, at, beats, line = [v for v in ((27, 0, 2, "AN AI BUILT THIS."), (28, 2, 2, f"{self.blocks['dragon']:,} BLOCKS."), (22, 4, 1, "AND THIS."), (26, 5, 1, "AND THIS."),
-                                          (23, 6, 1, "AND THIS."), (24, 7, 1, "AND THIS.")) if v[1] <= b][-1]
+        """Whoever scrolls by decides within a second: fire, how much it is and how fast, from the first frame on."""
+        times = {row[0]: row[1] for row in self.race["tabs"][0]["rows"]}
+        at, beats, n, name, title = [v for v in ((0, 2, 27, "dragon", "dragon"), (2, 2, 28, "dragon", "dragon"), (4, 1, 22, "angel", "guardian"), (5, 1, 26, "falls", "skyfalls"),
+                                                 (6, 1, 23, "citadel", "citadel"), (7, 1, 24, "nightcity", "harbour")) if v[0] <= b][-1]
         q = b - at
         s = q * BEAT
         im = self.dive(n, q, beats)
         dark = np.asarray(im.resize((32, 18))).mean() < 75
+        line = f"DRAWN IN {times[title]:.0f} MS." if b < 4 else f"{times[title]:.0f} MS."
 
         def make():
             size = 340
@@ -217,15 +217,17 @@ class Cut:
                 size -= 4
             m = p.plate(line, size, 7 + len(line))
             letters = Image.new("L", (W, H))
-            letters.paste(255, ((W - m.width) // 2, H - 60 - (m.height + size) // 2), m)
+            x, y = 70, H - 60 - (m.height + size) // 2
+            letters.paste(255, (x, y), m)
             o = Image.new("RGBA", (W, H))
             o.paste((0, 0, 0, 255), (0, 0), letters.filter(ImageFilter.GaussianBlur(22)).point(lambda v: int(v * 0.8)))
             o.paste((*WHITE, 255), (0, 0), letters)
+            p.stamp(o, (EDGE, H - 60 - size - 10), f"{self.blocks[name]:,} BLOCKS", 84, 3)
             return o
         x, y, a = shake(t, s, 0.03 if b >= 2 else 0.0)
         first = b < 2
-        return dict(one=Image.composite(im, self.ground, self.fade()), over=p.once(("hook", line), make), pose=(x, y, 1.02 if not first else 1.0, a), glow=0.6 if dark else 0.08, floor=0.42 if dark else 0.85,
-                    own=1.0, expose=2.0 if dark else 1.05, split=0 if first else 0.02 * math.exp(-s * 9), flash=(1, 0.35, 0.2, 0 if first else 0.16 * math.exp(-s * 24)),
+        return dict(one=Image.composite(im, self.ground, self.fade()), over=p.once(("hook", line, name), make), pose=(x, y, 1.02 if not first else 1.0, a), glow=0.6 if dark else 0.08,
+                    floor=0.42 if dark else 0.85, own=1.0, expose=2.0 if dark else 1.05, split=0 if first else 0.02 * math.exp(-s * 9), flash=(1, 0.35, 0.2, 0 if first else 0.16 * math.exp(-s * 24)),
                     slip=(0, 0 if first else 0.03 * math.exp(-s * 26)))
 
     def fade(self):
@@ -238,7 +240,7 @@ class Cut:
     def intro(self, t, b):
         if b < 8:
             return self.hook(t, b)
-        cues = [(8, ["NOW"], 0), (9, ["LET IT"], 1), (10, ["SEE."], 2), (12, ["LET"], 1), (13, ["IT"], 0), (14, ["SEE."], 2), (15.5, None, 0)]
+        cues = [(8, ["WRITTEN"], 0), (9, ["IN"], 1), (10, ["BLOOD."], 0), (12, ["MADE"], 1), (13, ["FOR"], 0), (14, ["PLAYERS."], 2), (15.5, None, 0)]
         at, lines, how = [c for c in cues if c[0] <= b][-1]
         if lines is None:
             return dict(one=self.ground)
@@ -263,7 +265,7 @@ class Cut:
         g = [x for x in self.shots["orbit"] if int(x.stem) % 2 == 0]
         im = p.picture(g[min(int(b / 8 * len(g)), len(g) - 1)])
         o = Image.new("RGBA", (W, H))
-        rows = [("a ", "[stupidly fast]", " minecraft"), ("renderer for ai agents.",), ("real ", "[light]", ". real ", "[shadows]", "."), ("a picture after ", "[every edit]", ".")]
+        rows = [("a ", "[stupidly fast]", " renderer"), ("for minecraft builds.",), ("real ", "[light]", ". real ", "[shadows]", "."), ("written in ", "[blood]", ".")]
         for i, parts in enumerate(rows):
             if b >= i:
                 go = (1 - out((b - i) * BEAT, 22)) * 160
@@ -276,61 +278,48 @@ class Cut:
         p.text(o, (W / 2, y), s, 42, WHITE, anchor="ms")
         return o
 
-    def castle(self, t, b):
-        """The same recorded times twice: as they were, then at half their speed, as nobody can follow the first."""
-        total = self.clock["at"][-1]
-        if b < 4:
-            return self.build(t, b * BEAT, 1)
-        if b < 7:
-            look = self.word_shot(t, b - 4, [f"{total:.1f}", "SECONDS"], 1.0 if b < 5 else 0.0, much=0.045)
-            return dict(look, over=self.caption("75 edits, 75 pictures at 1080p." + (f" {self.where}." if self.where else "")) if b >= 4.5 else None)
-        return self.build(t, (b - 7) * BEAT, 2)
-
-    def build(self, t, s, slow):
-        at = self.clock["at"]
-        total, real = at[-1], s / slow
-        now = min(real, total)
-        done = bisect.bisect_right(at, now)
-        im = p.page("real time" if slow == 1 else "half speed")
-        shot = p.picture(self.d / "castle" / f"{max(done - 1, 0):04}.png")
-        p.frame(im, shot if done else self.ground, 570, 200, 1254)
-        for k, x in enumerate(["an agent wrote these", "75 edits beforehand.", "this is clot at work."] if slow == 1 else ["too fast to see?", "the same run again,", "at half its speed."]):
-            p.text(im, (EDGE, 262 + 46 * k), x, 32, GREY)
-        over = (real - total) * slow
-        p.word(im, (EDGE, 640), f"{now:.2f}", 230, WHITE if over < 0 else RED)
-        p.text(im, (EDGE, 704), "seconds", 38)
-        p.text(im, (EDGE, 822), f"{done} edits", 38)
-        p.text(im, (EDGE, 872), f"{done} pictures", 38)
-        p.bar(im, (570, 940), 1254, 26, now / total, s, 1, 0.6 if over < 0 else 0.0)
-        if self.where:
-            p.text(im, (1824, 1012), self.where, 30, GREY, anchor="rs")
-        z = 1 + 0.018 * s / 2.5
-        x, y, r = shake(t, over, 0.012)
-        q = s if slow == 2 else 9
-        return dict(one=im, pose=(x, y, z, r * 0.3), was=(x + 0.08 * math.exp(-q * 30), y, z, r * 0.3), glow=0.03 + (0.6 * math.exp(-over * 6) if over >= 0 else 0), floor=0.5, edge=0.25,
-                    flash=(1, 0.12, 0.14, 0.5 * math.exp(-over * 14) if over >= 0 else 0.4 * math.exp(-q * 20)))
+    def rise(self, t, b):
+        """The guardian goes up in the times of a real run, then stands."""
+        s, at = b * BEAT, self.clock["at"]
+        total, placed = at[-1], self.clock["placed"]
+        done = bisect.bisect_right(at, s)
+        im = p.picture(self.grown["angel"][max(done - 1, 0)]) if done else self.ground
+        over = s - total
+        # The number of blocks runs on between two pictures, so that the eye has something to follow.
+        k = min(done, len(at) - 1)
+        a, z = (at[k - 1], placed[k - 1]) if k else (0, 0)
+        n = placed[-1] if over >= 0 else z + (placed[k] - z) * min((s - a) / (at[k] - a), 1)
+        o = Image.new("RGBA", (W, H))
+        p.word(o, (EDGE, 250), f"{n:,.0f}", 170, WHITE if over < 0 else RED)
+        p.text(o, (EDGE, 312), "blocks", 44, WHITE)
+        p.word(o, (EDGE, H - 170), f"{min(s, total):.2f} S", 190, WHITE if over < 0 else RED)
+        p.text(o, (EDGE, H - 110), "real time" + (f". {self.where.lower()}." if self.where else "."), 38, WHITE)
+        p.text(o, (EDGE, H - 62), f"{done} edits, a 1080p picture after each.", 38, WHITE)
+        under = Image.new("RGBA", (W, H))
+        under.paste((0, 0, 0, 255), (0, 0), o.getchannel("A").filter(ImageFilter.GaussianBlur(14)).point(lambda v: min(int(v * 1.1), 170)))
+        o = Image.alpha_composite(under, o)
+        since = s - at[done - 1] if done else 9
+        big = done and (at[done - 1] - (at[done - 2] if done > 1 else 0)) > 0.09
+        x, y, r = shake(t, over, 0.03) if over >= 0 else shake(t, since, 0.008 if big else 0.0)
+        zoom = 1.0 + 0.05 * min(s / total, 1) + (0.03 * out(over, 9) if over >= 0 else 0)
+        return dict(one=im, over=o, pose=(x + 0.13, y, zoom, r), glow=0.05 + (0.9 * math.exp(-over * 5) if over >= 0 else 0), floor=0.8, own=1.0, edge=0.45,
+                    flash=(1, 0.3, 0.25, 0.6 * math.exp(-over * 11) if over >= 0 else 0.3 * math.exp(-s * 18)))
 
     def each(self, t, b):
         if b < 4:
-            # From one picture to the next, so what lies between the calls counts too.
-            at = self.clock["at"]
-            ms = statistics.median(y - x for x, y in zip([0] + at, at)) * 1000
-            look = self.word_shot(t, b, [f"{ms:.0f} MS"], 1.0 if b < 2 else 0.0, much=0.05)
-            # A line that a screen explains better than a number.
-            say = "one edit and its picture, light and shadows included." if b < 2 else "about one frame of your 60 hz screen." if 16 < ms < 17.5 else "the median of the 75."
-            return dict(look, over=self.caption(say) if b > 0.5 else None)
-        # What the agent writes, a word on each half beat, over the picture that it made.
+            total = self.clock["at"][-1]
+            look = self.word_shot(t, b, ["1 MILLION", "BLOCKS."] if b < 2 else [f"{total:.1f}", "SECONDS."], 1.0 if b < 2 else 0.0, much=0.05)
+            return dict(look, over=self.caption(f"{self.clock['placed'][-1]:,}, to be exact." if b < 2 else f"with {len(self.clock['at'])} pictures, light and shadows in each.") if b % 2 > 0.4 else None)
+        # What it draws, a word on each half beat, over a build that shows it.
         k = min(int((b - 4) * 2), 7)
-        n, verb = [(2, "CYL"), (7, "WALLS"), (14, "CONE"), (17, "COPY"), (24, "ROOF"), (31, "FILL"), (43, "CONE"), (74, "LOOK.")][k]
-        base = p.once(("under", n), lambda: p.printed(p.picture(self.d / "castle" / f"{n:04}.png"), self.d / "castle" / "0074.png").point(lambda v: int(v * 0.8)))
-        im = base.copy()
-        im.paste(WHITE, (0, 0), self.words([verb], 430))
-        step = next((s for s in castle.STEPS[n].split("\n") if s.upper().startswith(verb)), "")
-        o = Image.new("RGBA", (W, H))
-        if step:
-            p.text(o, (W / 2, H - 70), step[:60], 38, WHITE, anchor="ms")
+        n, word = [(4, "LIGHT."), (1, "SHADOWS."), (16, "WATER."), (8, "LAVA."), (6, "DAY."), (17, "DUSK."), (13, "NIGHT."), (28, "FAST.")][k]
         q = (b - 4) % 0.5
-        return dict(self.word_shot(t, q, [verb], base=im, glow=0.16, much=0.015), over=o)
+        im = self.dive(n, 0.35 + q * 0.6, 1)
+        dark = np.asarray(im.resize((32, 18))).mean() < 75
+        o = Image.new("RGBA", (W, H))
+        o.paste((*WHITE, 255), (0, 0), self.words([word], 430))
+        return dict(one=im, over=o, pose=(0, 0, 1.12 - 0.08 * out(q * BEAT, 14), 0), glow=0.5 if dark else 0.05, floor=0.45 if dark else 0.85, own=1.0, expose=1.7 if dark else 1.0, edge=0.45,
+                    split=0.02 * math.exp(-q * BEAT * 12), flash=(1, 0.3, 0.25, 0.2 * math.exp(-q * BEAT * 28)), slip=(0, 0.03 * math.exp(-q * BEAT * 30)))
 
     def builds(self, t, b):
         i, b = int(b // 8), b % 8
@@ -434,7 +423,7 @@ class Cut:
 
     def look(self, t):
         b = t / BEAT + 1e-6
-        for begin, end, part in ((0, 16, self.intro), (16, 32, self.drop), (32, 48, self.castle), (48, 56, self.each), (56, 96, self.builds), (96, 120, self.chart), (120, 136, self.finale), (136, LENGTH, self.ending)):
+        for begin, end, part in ((0, 16, self.intro), (16, 32, self.drop), (32, 48, self.rise), (48, 56, self.each), (56, 96, self.builds), (96, 120, self.chart), (120, 136, self.finale), (136, LENGTH, self.ending)):
             if begin <= b < end:
                 return part(t, b - begin)
         return dict(one=self.ground)
@@ -453,7 +442,7 @@ def main():
     a.add_argument("--sheet", type=float, help="a sheet with a picture each so many beats, instead of a film")
     o = a.parse_args()
     p.folder_of_fonts = o.fonts
-    clock = json.loads(o.clock.read_text(encoding="utf-8")) if o.clock else p.read(o.folder / "castle")
+    clock = json.loads((o.clock or o.folder / "clock.json").read_text(encoding="utf-8"))
     cut, stage = Cut(o.folder, clock, o.where), Stage()
     if o.sheet:
         beats = np.arange(o.first, o.to, o.sheet)

@@ -288,16 +288,16 @@ def race_page(r, n, t, seconds):
 def ending_page():
     im = paper()
     lockup(im, EDGE, 420, 270)
-    rich(im, (EDGE, 540), ["your agent builds. ", "[you both see it]", "."], 46)
+    rich(im, (EDGE, 540), ["your minecraft builds. ", "[in milliseconds]", "."], 46)
     x = EDGE
-    for s, on in (("AGENT", True), ("TERMINAL", False)):
+    for s, on in (("TERMINAL", True), ("BROWSER", False), ("AGENT", False)):
         w = text(im, (x, 672), s, 34, WHITE if on else GREY)
         ImageDraw.Draw(im).line((x, 694, x + w, 694), fill=RED if on else (80, 80, 80), width=5 if on else 1)
         x += w + 44
     ImageDraw.Draw(im).rectangle((EDGE, 726, W - EDGE, 846), fill=(19, 18, 17), outline=LINE)
-    x = EDGE + 40 + text(im, (EDGE + 40, 798), "Set up Clot from ", 36)
-    x += text(im, (x, 798), "https://github.com/andresmarpz/clot", 36, (255, 66, 88))
-    text(im, (x, 798), " and read its README.", 36)
-    text(im, (EDGE, 930), "free and open source. windows, macos, linux.", 34, GREY)
-    text(im, (EDGE, 980), "needs your own copy of minecraft for the textures. not affiliated with mojang or anomaly.", 28, DIM)
+    x = EDGE + 40 + text(im, (EDGE + 40, 798), "clot look ", 36, (255, 66, 88))
+    text(im, (x, 798), "castle.litematic castle.png", 36)
+    text(im, (EDGE, 930), "github.com/andresmarpz/clot", 40, WHITE)
+    text(im, (EDGE, 984), "free and open source. written in blood. windows, macos, linux.", 32, GREY)
+    text(im, (EDGE, 1030), "needs your own copy of minecraft for the textures. not affiliated with mojang or anomaly.", 26, DIM)
     return im
