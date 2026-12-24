@@ -242,7 +242,8 @@ test "the picture after a change is that of a new build of the same blocks" {
 }
 
 test "the server answers calls, tells what went wrong, and is silent for notifications" {
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks, std.sys.MemFs, std.sys.Clock.Live } {
+    let empty = std.sys.EnvMap.empty()
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks, std.sys.MemFs, std.sys.Env.Fixed(move empty), std.sys.Clock.Live } {
         let s = studio()?
         let ask = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"edit\",\"arguments\":{\"steps\":\"fill 0,0,0 stoen\"}}}"
         let good = clot.mcp.reply(mut s, std.bytes.of_str(ask.replace("stoen", "stone"))) ?? ""

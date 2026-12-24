@@ -9,12 +9,12 @@ const HELD: u64 = 67_108_864
 const KINDS: u64 = 12
 
 pub struct Studio {
-    lib: clot.bake.Library
+    pub lib: clot.bake.Library
     catalog: clot.catalog.Catalog
     ground: clot.join.Ground
     font: Option<clot.font.Font>
-    scene: clot.scene.Scene
-    held: clot.draw.Held
+    pub scene: clot.scene.Scene
+    pub held: clot.draw.Held
     pub build: clot.build.Build
     /// Where it came from and is saved to. Empty if nobody said.
     pub file: str
@@ -25,6 +25,9 @@ pub struct Studio {
     /// The change that the scene shows, and the part of the build.
     shown: str
     pub saved: u64
+    /// The file that a window follows, and whether that one waits for the first block. Empty without a window.
+    pub live: str
+    pub waiting: bool
     /// The version of the game's data.
     version: i64
     card: clot.gpu.Card
@@ -45,7 +48,7 @@ pub fn new(move jar: clot.jar.Jar) -> Studio fails { clot.assets.Error } {
     let l = clot.bake.Library.new(move jar)
     let c = clot.catalog.new(l)
     let s = clot.scene.empty(mut l)?
-    Studio { lib: move l, catalog: move c, ground: clot.join.ground(), font: move font, scene: move s, held: clot.draw.nothing_held(), build: clot.build.new([1, 1, 1]), file: "", past: [], future: [], change: 1, shown: "", saved: 1, version, card: clot.gpu.none(), fast: false, last: [] }
+    Studio { lib: move l, catalog: move c, ground: clot.join.ground(), font: move font, scene: move s, held: clot.draw.nothing_held(), build: clot.build.new([1, 1, 1]), file: "", past: [], future: [], change: 1, shown: "", saved: 1, live: "", waiting: false, version, card: clot.gpu.none(), fast: false, last: [] }
 }
 
 /// Takes another build in place of the one that is open.
@@ -218,6 +221,12 @@ pub fn Studio.look(mut s: Studio, args: Vec<str>, mut steps: clot.steps.Steps) -
     }
     if list.len() == 1 { return (list.pop() ?? clot.raster.Canvas.new(1, 1, 0), move out) }
     (sheet(list), "views from left to right, then below\n$out")
+}
+
+/// Makes ready what a window shows of the build. The options get the place that coordinates count from.
+pub fn Studio.prepare(mut s: Studio, mut o: clot.draw.Options, mut steps: clot.steps.Steps) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+    o.origin = .Some(s.show(.None, mut steps)?)
+    s.held.ready(o, mut s.lib, mut s.scene, true, mut steps)?
 }
 
 /// Takes the graphics card for all pictures from now on, if there is one that can do it.

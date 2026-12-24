@@ -198,6 +198,8 @@ pub struct Card {
     textures: u64
     key: str
     count: u64
+    /// The drawing that the picture of the sun shows.
+    sunned: str
     /// The depth picture of the sun.
     sun: u64
     sun_target: u64
@@ -254,11 +256,16 @@ priv fn nothing() -> Store { Store { it: 0, view_: 0, words: 0 } }
 pub fn none() -> Card {
     Card {
         scratch: 0, device: 0, context: 0, compiler: 0, corner: 0, corner_sun: 0, solid: 0, depth_only: 0, pane: 0, cover: 0, shrink: 0, frame: 0
-        one_side: 0, both_sides: 0, nearer: 0, no_test: 0, quads: nothing(), panes: nothing(), texels: nothing(), sheet: nothing(), textures: 0, key: "", count: 0
+        one_side: 0, both_sides: 0, nearer: 0, no_test: 0, quads: nothing(), panes: nothing(), texels: nothing(), sheet: nothing(), textures: 0, key: "", count: 0, sunned: ""
         sun: 0, sun_target: 0, sun_view: 0, w: 0, h: 0, big: 0, big_target: 0, big_rw: 0, big_view: 0, deep: 0, deep_target: 0, far: 0, far_rw: 0, far_view: 0
         small_w: 0, small_h: 0, small: 0, small_target: 0, small_copy: 0, far_copy: 0
     }
 }
+
+pub fn Card.device(c: Card) -> u64 { c.device }
+
+/// A view of a picture of a window, to draw into.
+pub fn Card.target(c: Card, picture: u64) -> u64 needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } { c.look(9, picture, [28, 4, 0, 0, 0])? }
 
 pub fn Card.ready(c: Card) -> bool { c.shrink != 0 }
 
@@ -506,7 +513,9 @@ pub fn Card.paint(mut c: Card, j: Job, sun: clot.raster.Sun, panes: Vec<clot.ras
     c.set(36, c.nearer, 0)
     c.bind(8, [0, 0, 0, 0])
     c.bind(25, [c.quads.view_])
-    if sunny {
+    // The sun sees the same until the drawing changes.
+    if sunny && c.sunned != j.key {
+        c.sunned = j.key.clone()
         c.into(0, c.sun_target)
         let _ = clot.win.Call.clear(clot.win.method(c.context, 53), c.context, c.sun_target, 1, 0.0, 0)
         c.viewport(SUN, SUN)
@@ -601,14 +610,18 @@ pub service Screen {
     fn picture(mut c: Card, j: Job, d: clot.scene.Drawing, textures: Vec<clot.raster.Texture>, sun: clot.raster.Sun, panes: Vec<clot.raster.Quad>) -> Picture fails { clot.Bad }
     /// Finds the card before the first picture asks for it.
     fn open(mut c: Card) fails { clot.Bad }
+    /// Starts a window that follows a file.
+    fn window(file: str) fails { clot.Bad }
 }
 
 pub layer Direct: Screen needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.tasks.Tasks } {
     fn picture(mut c: Card, j: Job, d: clot.scene.Drawing, textures: Vec<clot.raster.Texture>, sun: clot.raster.Sun, panes: Vec<clot.raster.Quad>) -> Picture fails { clot.Bad } { c.picture(j, d, textures, sun, panes)? }
     fn open(mut c: Card) fails { clot.Bad } { c.open()? }
+    fn window(file: str) fails { clot.Bad } { clot.window.start(file)? }
 }
 
 pub layer Nowhere: Screen {
     fn picture(mut _c: Card, _j: Job, _d: clot.scene.Drawing, _textures: Vec<clot.raster.Texture>, _sun: clot.raster.Sun, _panes: Vec<clot.raster.Quad>) -> Picture fails { clot.Bad } { fail bad("no graphics card is used here") }
     fn open(mut _c: Card) fails { clot.Bad } { fail bad("no graphics card is used here") }
+    fn window(_file: str) fails { clot.Bad } { fail bad("no window is opened here") }
 }

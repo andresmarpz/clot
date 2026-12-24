@@ -58,6 +58,7 @@ const USAGE: str = """
     clot look FILE.litematic OUT.png [options]
         As draw, but says only what is needed, takes up to four views for one picture, such as --view south-east,top, and
         --only AREA to draw just that part.
+    clot view FILE.litematic          a window that shows the build and follows the file when somebody changes it
     clot blocks WORDS                 finds blocks: dark oak, *_stairs, an exact name for its properties, or #a08050 for full
                                         cubes of such a colour
     clot mcp [FILE.litematic]         the server for agents, over standard input and output
@@ -316,7 +317,7 @@ priv fn change(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
 }
 
 /// The commands that need a studio.
-priv fn studio(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, Bad, clot.assets.Error } {
+priv fn studio(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen, std.Unsafe, clot.win.Kernel, clot.win.Call } fails { std.sys.IoError, Bad, clot.assets.Error } {
     let n = args.len()
     if args[0] == "edit" {
         change(args)?
@@ -341,13 +342,17 @@ priv fn studio(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
         std.sys.Stdio.write_out(s.answer(std.text.join(args.slice(2, n), " "))?)?
         return
     }
+    if args[0] == "view" {
+        clot.window.run(mut s, args[1])?
+        return
+    }
     let steps = clot.steps.Steps.new()
     let (c, said) = s.look(args.slice(3, n), mut steps)?
     save(c, args[2])?
     std.sys.Stdio.write_out(said)?
 }
 
-priv fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, Bad } {
+priv fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen, std.Unsafe, clot.win.Kernel, clot.win.Call } fails { std.sys.IoError, Bad } {
     let n = args.len()
     if n == 2 && args[0] == "info" {
         info(args[1])?
@@ -366,7 +371,7 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs
         std.sys.Stdio.write_out(clot.edit.HELP)?
         return 0
     }
-    let live = n > 0 && args[0] == "mcp" || n > 1 && args[0] == "blocks" || n > 2 && (args[0] is "edit" | "ask" | "look")
+    let live = n > 0 && args[0] == "mcp" || n > 1 && (args[0] is "blocks" | "view") || n > 2 && (args[0] is "edit" | "ask" | "look")
     if live || (n == 3 || n == 4) && args[0] == "asset" || n == 3 && args[0] == "states" || n > 0 && args[0] == "draw" {
         try {
             if live { studio(args)? } else if args[0] == "draw" { draw(args)? } else if args[0] == "states" { states(args)? } else { asset(args)? }

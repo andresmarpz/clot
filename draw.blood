@@ -484,7 +484,7 @@ pub struct Held {
     pub key: str
     /// Counts the drawings.
     number: u64
-    drawing: clot.scene.Drawing
+    pub drawing: clot.scene.Drawing
     sun: clot.raster.Sun
     dark: Vec<[i64; 3]>
 }
@@ -638,6 +638,14 @@ pub fn compose_on(mut card: clot.gpu.Card, o: Options, s: clot.scene.Scene, l: c
     let out = tell(o, s, l, held.drawing, held.dark, a, n, font, blank && p.canvas.colour[0] == hour.backdrop, mut p.canvas)
     steps.done("names")
     (move p.canvas, move out)
+}
+
+/// Draws what is held into the large picture of the card, for a window.
+pub fn Held.show(h: Held, mut card: clot.gpu.Card, o: Options, camera: clot.camera.Camera, fine: u64, s: clot.scene.Scene, l: clot.bake.Library) needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.tasks.Tasks } fails { clot.Bad } {
+    let hour = hour_of(o)
+    let panes = h.drawing.far_first(camera)
+    card.load("${h.number}", h.drawing, l.textures)?
+    card.paint(clot.gpu.Job { key: "${h.number}", dive: dived(s, l, h.drawing, camera), camera: camera.clone(), w: o.w, h: o.h, fine, backdrop: hour.backdrop, lit: !hour.flat, depths: false }, h.sun, panes)?
 }
 
 /// Writes names and numbers into the picture, and says what there is to say about it.
