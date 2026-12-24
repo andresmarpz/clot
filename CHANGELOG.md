@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The processor also draws only the changed part again in pictures as large as 1920x1080.
+
 ## 0.2.0
 
 - Behind the build there is a sky, brightest at the horizon, by day, at dusk and at night. Maps and `--flat` stay plain.

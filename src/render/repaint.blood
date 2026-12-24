@@ -2,8 +2,8 @@
 /// What a picture is like afterwards is what it would be if it were drawn from nothing.
 namespace clot.repaint
 
-/// Large pixels up to which one picture is kept, about 46 MB.
-const LARGEST: u64 = 6_000_000
+/// Large pixels up to which one picture is kept, about 64 MB: 1920x1080 at twice its size.
+const LARGEST: u64 = 8_294_400
 /// Large pixels up to which several are kept together, about 29 MB: two of 768x512, or one set of four views.
 const TOGETHER: u64 = 3_600_000
 /// Rows of a band of the renderer.

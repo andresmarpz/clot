@@ -87,8 +87,8 @@ in a run of its own, at different times of the same day. Commit `74bb96b` draws 
   larger moves the camera, and then all is drawn.
 
 What the last step costs: a first picture of the city takes 1.0 to 1.4 ms longer, and a new view in an open process up to
-0.8 ms. An open process takes up to 16 MB more. It brings nothing at 1920 x 1080, where the picture is too large to be kept,
-nor on the graphics card.
+0.8 ms. An open process takes up to 16 MB more. It brings nothing at 1920 x 1080 in 0.2.0, where the picture is too large to be
+kept; that came later. It brings nothing on the graphics card either.
 
 The pictures of `74bb96b` were those of `c067d9c`, pixel for pixel: 2,548 pairs from two open processes side by side, 1,328
 of them right after an edit, with lamps, water, glass, undo, and changes of time, view and cut.
