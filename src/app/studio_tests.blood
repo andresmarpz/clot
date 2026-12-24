@@ -410,18 +410,21 @@ test "the graphics card draws what the processor draws" {
                     let own = s.look(args, mut steps)?.0
                     s.fast = true
                     let far: u64 = 0
+                    let off: u64 = 0
                     for i in 0..own.colour.len() {
+                        let most: i64 = 0
                         for shift in [0u32, 8, 16] {
                             let a = (own.colour[i] >> shift & 255).to_i64()
                             let b = (card.colour[i] >> shift & 255).to_i64()
-                            if (a - b).abs() > 16 {
-                                far += 1
-                                break
-                            }
+                            most = std.num.max(most, (a - b).abs())
                         }
+                        if most > 16 { far += 1 }
+                        if most > 2 { off += 1 }
                     }
                     // Right on an edge the two may round to different sides.
                     assert far * 200 < own.colour.len()
+                    // And a face has to be cut into the same triangles, or its light runs over it in another way.
+                    assert off * 100 < own.colour.len()
                 }
             }
         }

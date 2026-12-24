@@ -49,8 +49,8 @@ const SHADERS: str = """
         uint q = spot(id);
         Point p;
         // Of its two diagonals the brighter one is the seam.
-        uint from = 0;
-        if (lit > 0 && asfloat(quads.Load(q + 84)) + asfloat(quads.Load(q + 108)) > asfloat(quads.Load(q + 96)) + asfloat(quads.Load(q + 120))) from = 1;
+        uint from = lit > 0 ? 1 : 0;
+        if (lit > 0 && asfloat(quads.Load(q + 84)) + asfloat(quads.Load(q + 108)) > asfloat(quads.Load(q + 96)) + asfloat(quads.Load(q + 120))) from = 0;
         uint i = (ORDER[id % 6] + from) % 4;
         float3 at = asfloat(quads.Load3(q + i * 20));
         p.uv = asfloat(quads.Load2(q + i * 20 + 12));
