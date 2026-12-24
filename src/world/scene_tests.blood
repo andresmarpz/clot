@@ -1,0 +1,41 @@
+/// The slopes of water, reckoned by hand from the rule of the game: still water is 8/9 high and counts ten times, the rest once.
+namespace clot.scene
+
+priv fn pond(size: [i64; 3], move cells: Vec<str>) -> Scene fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+    let jar = zip.Archive.new()
+    jar.put("assets/minecraft/textures/block/white.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [255, 255, 255, 255] })?, .Stored)?
+    let f = "{'texture':'#all'}"
+    let model = "{'textures':{'all':'block/white'},'elements':[{'from':[0,0,0],'to':[16,16,16],'faces':{'down':$f,'up':$f,'north':$f,'south':$f,'west':$f,'east':$f}}]}"
+    jar.put("assets/minecraft/models/block/full.json", std.bytes.of_str(model.replace("'", "\"")), .Stored)?
+    jar.put("assets/minecraft/blockstates/stone.json", std.bytes.of_str("{'variants':{'':{'model':'block/full'}}}".replace("'", "\"")), .Stored)?
+    let b = clot.sample.begin()
+    clot.sample.put_region(mut b, "one", [0, 0, 0], size, cells)
+    let l = clot.bake.Library.new(clot.assets.open(jar.to_bytes())?)
+    build(mut l, clot.litematic.read(clot.sample.close(mut b))?, 99)?
+}
+
+priv fn corners(s: Scene, x: i64, y: i64, z: i64) -> [f32; 4] { slopes(s, s.shapes[s.at(x, y, z).to_u64()], x, y, z) }
+
+priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.000_1 }
+
+test "still water is flat beside stone and at the edge of the file, and sinks beside air" {
+    let s = pond([3, 1, 1], ["water", "water", "stone"])?
+    for h in corners(s, 0, 0, 0) { assert near(h, 8.0 / 9.0) }
+    for h in corners(s, 1, 0, 0) { assert near(h, 8.0 / 9.0) }
+    let open = corners(pond([2, 1, 1], ["water", "air"])?, 0, 0, 0)
+    // 80/9 over a weight of 11.
+    assert near(open[0], 8.0 / 9.0) && near(open[1], 80.0 / 99.0) && near(open[2], open[0]) && near(open[3], open[1])
+}
+
+test "flowing water has one height where two cells meet, and reaches the top under a fall" {
+    let s = pond([3, 1, 1], ["water", "water[level=2]", "water[level=4]"])?
+    let a = corners(s, 0, 0, 0)
+    let b = corners(s, 1, 0, 0)
+    let c = corners(s, 2, 0, 0)
+    assert a[1] == b[0] && b[1] == c[0]
+    // Ten times 8/9 and once 6/9; then the mean of 6/9 and 4/9.
+    assert near(b[0], 86.0 / 99.0) && near(b[1], 5.0 / 9.0) && near(c[1], 4.0 / 9.0)
+    let fall = pond([2, 2, 1], ["water", "water[level=3]", "water[level=8]", "air"])?
+    let d = corners(fall, 1, 0, 0)
+    assert d[0] == 1.0 && d[2] == 1.0 && near(d[1], 5.0 / 9.0)
+}

@@ -311,29 +311,72 @@ priv fn same_fluid(a: clot.bake.Fluid, b: clot.bake.Fluid) -> bool {
     a is .Water && b is .Water || a is .Lava && b is .Lava
 }
 
-/// Water and lava, flat at the height of their cell: the game slopes them towards lower neighbours.
+/// How high a cell beside a fluid counts for the slope of that: to the top if the same fluid is above it, 0 if it is empty,
+/// and nothing, which is less than 0, if it is a solid block or lies outside of the build, where nobody knows what there is.
+priv fn level(s: Scene, me: clot.bake.Fluid, x: i64, y: i64, z: i64) -> f32 {
+    if x < 0 || z < 0 || x >= s.size[0].to_i64() || z >= s.size[2].to_i64() { return -1.0 }
+    let it = s.shapes[s.at(x, y, z).to_u64()]
+    if same_fluid(me, it.fluid) { return if same_fluid(me, s.shapes[s.at(x, y + 1, z).to_u64()].fluid) { 1.0 } else { it.height } }
+    for side in it.fills { if side { return -1.0 } }
+    0.0
+}
+
+/// How high a fluid stands at the corners of its cell, first the two in the north, by the rule of the game: the mean of the
+/// four cells that meet there, of which nearly full ones count ten times. Where one of them goes to the top, it does too.
+priv fn slopes(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64) -> [f32; 4] {
+    let own = level(s, me.fluid, x, y, z)
+    if own >= 1.0 { return [1.0, 1.0, 1.0, 1.0] }
+    let out: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let beside: [f32; 4] = [level(s, me.fluid, x - 1, y, z), level(s, me.fluid, x + 1, y, z), level(s, me.fluid, x, y, z - 1), level(s, me.fluid, x, y, z + 1)]
+    for i in 0u64..4 {
+        let a = beside[i % 2]
+        let b = beside[2 + i / 2]
+        let far: f32 = -1.0
+        if a > 0.0 || b > 0.0 { far = level(s, me.fluid, x + (i % 2).to_i64() * 2 - 1, y, z + (i / 2).to_i64() * 2 - 1) }
+        let sum: f32 = 0.0
+        let weight: f32 = 0.0
+        let top = false
+        for h in [own, a, b, far] {
+            top = top || h >= 1.0
+            let w: f32 = if h >= 0.8 { 10.0 } else if h >= 0.0 { 1.0 } else { 0.0 }
+            sum += h * w
+            weight += w
+        }
+        out[i] = if top { 1.0 } else { sum / weight }
+    }
+    out
+}
+
+/// Water and lava, with a slope where they flow.
 priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, texture: u64, mut quads: Vec<clot.quad.Quad>, mut panes: Vec<Pane>, light: clot.light.Field, hour: clot.hour.Hour) {
     let glow = clot.light.Sample { shade: 1.0, lamp: 15.0, sky: 15.0 }
     if !hour.flat { glow = light.on_fluid(x, y, z) }
     let at = math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32())
     let deep = same_fluid(me.fluid, s.shapes[s.at(x, y + 1, z).to_u64()].fluid)
-    let top: f32 = if deep { 1.0 } else { me.height }
+    // Most of a sea has the same all around, and needs no corners.
+    let high: Option<[f32; 4]> = .None
     for side in 0u64..6 {
         let d = step(side)
         let next = s.shapes[s.at(x + d.0, y + d.1, z + d.2).to_u64()]
-        let from: f32 = 0.0
-        if same_fluid(me.fluid, next.fluid) {
-            if side < 2 { continue }
-            from = if same_fluid(me.fluid, s.shapes[s.at(x + d.0, y + 1, z + d.2).to_u64()].fluid) { 1.0 } else { next.height }
-            if from >= top { continue }
-        } else if side != 1 && next.covers[side ^ 1] {
-            continue
-        }
+        // Two cells of one fluid have the same height where they meet.
+        if same_fluid(me.fluid, next.fluid) || side != 1 && next.covers[side ^ 1] { continue }
         // Where the block itself fills the side, only that is seen.
         if me.covers[side] { continue }
         // A little inside, so that it never fights with the side of a block in the same cell. Only inwards: a face that
         // is smaller than its cell leaves a seam to the next one.
-        let f = clot.bake.cuboid(math.Vec3.new(0.0, from, 0.0), math.Vec3.new(1.0, top, 1.0), side, texture)
+        let f = clot.bake.cuboid(math.Vec3.ZERO, math.Vec3.ONE, side, texture)
+        if side != 0 && !deep {
+            if high is .None { high = .Some(slopes(s, me, x, y, z)) }
+            let to = high ?? [1.0, 1.0, 1.0, 1.0]
+            for i in 0u64..4 {
+                let k = f.corners[i].at
+                if k.y < 0.5 { continue }
+                let h = to[(if k.x > 0.5 { 1u64 } else { 0u64 }) + (if k.z > 0.5 { 2u64 } else { 0u64 })]
+                f.corners[i].at.y = h
+                // The texture of a side is cut, not squeezed.
+                if side > 1 { f.corners[i].v += 1.0 - h }
+            }
+        }
         let inwards = math.Vec3.new((0 - d.0).to_f32(), (0 - d.1).to_f32(), (0 - d.2).to_f32()).scale(0.001)
         let q = placed(f, at.add(inwards), if me.fluid is .Water { .Water } else { .Solid })
         if !hour.flat { q.tones = [hour.tone(glow, q.light, true), hour.tone(glow, q.light, true), hour.tone(glow, q.light, true), hour.tone(glow, q.light, true)] }

@@ -10,11 +10,13 @@ priv fn jar() -> Vec<u8> fails { zip.Error, image.Error } {
     let out = zip.Archive.new()
     out.put("version.json", std.bytes.of_str("{\"world_version\":4242}"), .Stored)?
     out.put("assets/minecraft/textures/block/white.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [160, 128, 80, 255] })?, .Stored)?
+    out.put("assets/minecraft/textures/block/water_still.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [160, 128, 80, 255] })?, .Stored)?
     let f = "{'texture':'#all'}"
     let all = "'faces':{'down':$f,'up':$f,'north':$f,'south':$f,'west':$f,'east':$f}"
     json(mut out, "models/block/full", "{'textures':{'all':'block/white'},'elements':[{'from':[0,0,0],'to':[16,16,16],$all}]}")?
     json(mut out, "models/block/low", "{'textures':{'all':'block/white'},'elements':[{'from':[0,0,0],'to':[16,8,16],$all}]}")?
     json(mut out, "models/block/post", "{'textures':{'all':'block/white'},'elements':[{'from':[6,0,6],'to':[10,16,10],$all}]}")?
+    json(mut out, "blockstates/water", "{'variants':{'':{'model':'block/water'}}}")?
     for b in ["stone", "oak_planks", "spruce_planks", "glowstone"] { json(mut out, "blockstates/$b", "{'variants':{'':{'model':'block/full'}}}")? }
     json(mut out, "blockstates/oak_log", "{'variants':{'axis=x':{'model':'block/full'},'axis=y':{'model':'block/full'},'axis=z':{'model':'block/full'}}}")?
     json(mut out, "blockstates/oak_sign", "{'variants':{'':{'model':'block/post'}}}")?
@@ -304,7 +306,7 @@ test "after edits the shadows are still those of a build drawn from nothing" {
         let s = studio()?
         s.edit("fill 0..23,0,0..23 stone\nfill 0..23,9,0..23 oak_planks\nfill 3,1..8,3 oak_fence")?
         let _ = s.look(args, mut steps)?
-        for line in ["fill 5..9,9,12..16 air", "fill 12,1..7,14 oak_planks", "fill 20..22,9,20 oak_slab", "undo", "fill 3,1..8,3 air\nfill 8,0,14 air", "fill 11,10..12,11 stone"] {
+        for line in ["fill 5..9,9,12..16 air", "fill 12,1..7,14 oak_planks", "fill 20..22,9,20 oak_slab", "undo", "fill 3,1..8,3 air\nfill 8,0,14 air", "fill 11,10..12,11 stone", "fill 14..19,1,4..18 water", "fill 14..19,1,8 water[level=3]", "fill 14..19,1,15..16 stone", "fill 16,1,15 air", "fill 14..19,2,7 water"] {
             s.edit(line)?
             let t = studio()?
             t.build = s.build.clone()

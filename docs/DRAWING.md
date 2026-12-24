@@ -25,7 +25,8 @@ out.
   the output names them. `--no-entities` leaves all of them out.
 - Properties that a file leaves out are taken as the game most likely has them, and the output names those too.
 - Grass, leaves and water have the colours of plains, whatever the biome will be.
-- Water and lava are flat in their block; the game slopes them where they flow.
+- Water and lava slope where they flow, by the rule of the game. At the edge of the file they stay flat, as nobody knows
+  what comes next. All of it has the texture of still water; in the game streaks run along the flow.
 - Glass and water are drawn last, far ones first, each mixed with what is behind it. Water takes away more of it the
   longer the way through the water is, so a map shows where a lake is deep.
 
