@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The programs to download for macOS and for Linux on arm64 are built with a newer compiler: on a MacBook Pro a first
+  picture takes about 3 % less time, and another view about 2 %.
 - An edited build and its saved file now look alike: textures that the game turns by chance, and the edges of shadows,
   no longer depend on how much empty room the open build has around its blocks. Pictures of a file that says where it
   stood, other than at 0,0,0, may differ from before in just these.

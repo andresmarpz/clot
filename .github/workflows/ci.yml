@@ -54,6 +54,26 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/blood"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
 
+      # Blood takes this library if it is there, and else, without a word, the older Clang of the runner. With it the
+      # programs for arm64 are 3 to 5 % faster. For x86-64 they are not: 2 to 3 % slower on Linux.
+      - name: LLVM 23 for macOS
+        if: matrix.platform == 'macos-arm64'
+        run: |
+          brew install --quiet llvm@23
+          ls -lL /opt/homebrew/opt/llvm@23/lib/libLLVM.23.1.dylib
+
+      - name: LLVM 23 for Linux on arm64
+        if: matrix.platform == 'linux-arm64'
+        run: |
+          key="$RUNNER_TEMP/llvm.asc"
+          curl -fsSL --retry 3 -o "$key" https://apt.llvm.org/llvm-snapshot.gpg.key
+          test "$(gpg --show-keys --with-colons "$key" | awk -F: '$1 == "fpr" {print $10; exit}')" = 6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
+          sudo install -m 644 "$key" /usr/share/keyrings/llvm.asc
+          echo "deb [signed-by=/usr/share/keyrings/llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update -q
+          sudo apt-get install -qy libllvm23
+          ls -lL /usr/lib/aarch64-linux-gnu/libLLVM.so.23.1
+
       - name: Layers
         run: python3 tools/check_layers.py
 
