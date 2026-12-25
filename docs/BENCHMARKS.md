@@ -16,7 +16,7 @@ processor.
 | [Nucleation](https://github.com/Schem-at/Nucleation) | 0.22.0 | one fixed light | no | graphics card, most likely |
 | [deepslate-mcp](https://github.com/Philogag/deepslate-mcp) | `2f99c4f` | fixed shade | no | graphics card |
 
-Commit `b67e091` is newer than release 0.2.1, which is slower: see [below](#from-021-to-b67e091). Nucleation and
+Release 0.4.0 is as fast as commit `b67e091` here, and release 0.2.1 slower: see [below](#from-021-to-b67e091). Nucleation and
 deepslate-mcp were measured a day earlier on the same Mac with the same builds, and not again.
 
 The builds are the large scenes of [bench/showcase](../bench/showcase/README.md):
@@ -143,32 +143,51 @@ A process kept open at 768 x 512:
 ## A build that goes up
 
 `python bench/showcase/live.py grow angel OUT --size 1920x1080 --edits 60` sets the guardian, 1,062,440 blocks, in 59 large
-edits written beforehand, through `clot mcp`, with a picture after each. By release 0.2.1, 15 runs: **3.39 s** in the median,
-3.35 to 3.43 s. 0.2.0 took 5.30 s with 91 edits. The clock counts the edits and the pictures; it leaves out the start of the
-server, the reading of the game and one picture to warm up.
+edits written beforehand, through `clot mcp`, with a picture after each. By release 0.4.0, 15 runs: **2.38 s**
+in the median, 2.35 to 2.42 s. The clock counts the edits and the pictures; it leaves out the start of the server, the
+reading of the game and one picture to warm up.
+
+The large scenes in the same way, the three releases in turn, in seconds; 5 runs of the guardian and 2 of the others:
+
+| Build | 0.2.1 | 0.3.0 | 0.4.0 |
+|---|---|---|---|
+| guardian | 3.47 | 3.78 | **2.41** |
+| dragon | 3.47 | 3.45 | **2.29** |
+| citadel | 3.76 | 3.60 | **2.77** |
+| skyfalls | 4.00 | 3.65 | **2.82** |
+| harbour | 3.52 | 3.78 | **2.81** |
+
+0.3.0 looked through all changed layers again at each step down a column, which cost large, tall edits dearly.
 
 The last picture isn't quite that of a new process: 0.6 % of the pixels differ, 42 of them visibly, along the edges of
 shadows. The blocks are the same.
 
 ## The numbers of the launch film
 
-A new process at 1600 x 900 as above, with release 0.2.1, in a later run. Four small builds are with them: a house of 923
-blocks, hills of 60,202, a village of 237,637 and a city of 271,225. deepslate-mcp was measured an hour or so before the
-others, with the same files.
+Release 0.4.0 at 1600 x 900, all five tools in one run, measured as above. An edit of one block in an open process:
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
-| dragon | 118 | **72** | 169 | 321 | 2784 |
-| guardian | 126 | **81** | 175 | 342 | 5193 |
-| skyfalls | 129 | **76** | 194 | 361 | 4171 |
-| citadel | 138 | **86** | 190 | 393 | 6467 |
-| harbour | 152 | **93** | 228 | 428 | 7236 |
-| house | 22 | **20** | 71 | 220 | 271 |
-| hills | 29 | **23** | 86 | 235 | 589 |
-| village | 43 | **32** | 98 | 257 | 1371 |
-| city | 84 | **49** | 138 | 372 | 3893 |
+| dragon | 3.4 | **2.9** | 70 | 283 | 2462 |
+| guardian | 3.4 | **2.8** | 80 | 306 | 4603 |
+| skyfalls | 5.3 | **4.2** | 74 | 324 | 3911 |
+| citadel | 4.2 | **3.3** | 88 | 356 | 6472 |
+| harbour | 4.0 | **3.5** | 95 | 378 | 6943 |
 
-Blockscope took less memory than Clot there on the five large ones, 33 to 40 %, and more on the four small ones.
+A new process, from its start to the picture on the disk:
+
+| Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
+|---|---|---|---|---|---|
+| dragon | 98 | **56** | 169 | 323 | 2796 |
+| guardian | 107 | **64** | 176 | 351 | 5266 |
+| skyfalls | 108 | **60** | 197 | 367 | 4244 |
+| citadel | 118 | **68** | 193 | 407 | 6924 |
+| harbour | 133 | **81** | 230 | 428 | 7084 |
+
+For that one picture Blockscope needed 10 % less memory than Clot on the citadel and 1 % less on the harbour.
+
+The guardian goes up in the film at the times of the Mac, but its pictures were drawn on another computer, and the camera
+flights weren't drawn in real time.
 
 ## Where others are better
 

@@ -100,7 +100,7 @@ change until the new picture is there, in a process that stays open; from nothin
 | Skyfalls, floating islands | 541,684 | 3.3 | 101 |
 | Harbour with ships and pagodas | 1,508,503 | 2.9 | 126 |
 
-Measured with commit `b67e091`, which is newer than release 0.2.1; there an edit takes 18 to 23 ms.
+Measured with commit `b67e091`; release 0.4.0 is as fast. In 0.2.1 an edit took 18 to 23 ms.
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md) compares Clot with three other renderers: it was the fastest on all five, and
 Blockscope needs less memory for one small picture.
 
