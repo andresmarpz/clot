@@ -2,15 +2,17 @@
 
 ## Unreleased
 
-- On the processor a taller build no longer sees all from the sun again. Shadows stay still while a build grows; on
-  large builds their edges may differ a little from before.
-- The first edit that makes an opened build taller is faster, as the room for it is taken when the build is opened.
-  On Windows some more memory counts as committed.
+- Another view of an open build is drawn 9 to 15 % faster on a MacBook Pro, with the same picture to the byte. A first
+  picture takes 2 to 4 % less time.
+- An edit that makes the box of the build taller is faster on the processor: on a MacBook Pro 6 to 13 ms instead of 11 to
+  22 if edits follow each other at once, and 19 to 29 instead of 26 to 41 after a pause. The first one after opening too,
+  as its room is taken when the build is opened; on Windows some more memory counts as committed for that.
+- Shadows stay still while a build grows. On large builds their edges may differ a little from before.
 - With the server, the first edit waits less, as the looks of the states are learned after the answer before it.
-- Another view of an open build costs the processor about a fifth less, as on a Mac, with the same picture to the byte.
+- Several large edits in a row are faster while the build is still small.
 - On the graphics card a process that draws pictures of several sizes keeps its memory: until now each change of size
   took some hundred megabytes for seconds, and many in a row could use up all that Windows had. Changing between two
-  sizes is faster as well.
+  sizes is faster as well, but a picture larger than 1600 x 900 after one of another size takes some 10 ms longer.
 
 ## 0.5.0
 
