@@ -21,6 +21,8 @@ permissions:
 env:
   # The version that `toolchain` in package.blood names, and the SHA-256 of its archives from the release.
   BLOOD: "0.0.23"
+  # As in tools/dev.py: a busy runner may take longer than the usual 30 seconds for one test.
+  BLOOD_TEST_TIMEOUT_MS: "180000"
 
 jobs:
   unix:

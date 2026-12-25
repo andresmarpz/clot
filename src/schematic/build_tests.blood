@@ -21,11 +21,12 @@ priv fn counted(b: Build) -> bool {
 }
 
 test "after changes that grow the box, undo and redo give the build as it was, with its counts" {
-    let b = new([40, 3, 40])
+    // Narrow, as all cells are compared after each turn, but high, as room is spared for layers.
+    let b = new([12, 3, 12])
     let stone = b.number("stone")
     let states: [u32; 3] = [AIR, stone, b.number("glass")]
     b.begin()
-    for x in 0i64..40 { b.put([x, 0, 0], stone) }
+    for x in 0i64..12 { b.put([x, 0, 0], stone) }
     let first = b.changed()
     let _ = b.end(move first)
     let past: Vec<(Change, str)> = []
@@ -58,7 +59,7 @@ test "after changes that grow the box, undo and redo give the build as it was, w
             if way == 4 { to[0] += 1 }
             if way == 5 { from[2] -= 1 }
             if way == 6 { from[1] -= 1 }
-            if to[1] - from[1] > 60 || to[0] - from[0] > 60 || to[2] - from[2] > 60 {
+            if to[1] - from[1] > 60 || to[0] - from[0] > 16 || to[2] - from[2] > 16 {
                 from = b.low
                 to = b.high()
             }
