@@ -90,6 +90,8 @@ priv fn quads(d: clot.scene.Drawing) -> Option<Vec<[math.Vec3; 4]>> {
     if d.anew { return .None }
     let out: Vec<[math.Vec3; 4]> = []
     for old in d.gone {
+        // Most parts that were made anew are near a change, not of it, and are as they were.
+        if old.quads.equals(d.quads[old.part]) && old.panes.faces.equals(d.panes[old.part].faces) && old.panes.cells == d.panes[old.part].cells { continue }
         let before = clot.dirty.List { quads: old.quads.unpack(), cells: [] }
         let after = clot.dirty.List { quads: d.quads[old.part].unpack(), cells: [] }
         clot.dirty.changed(before, after, mut out)

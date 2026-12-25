@@ -89,6 +89,20 @@ pub fn Mesh.order(mut m: Mesh, words: Vec<u64>) {
     m.items = move items
 }
 
+/// Whether two meshes hold the same quads in the same way, as two do that were packed from the same quads. It may say
+/// no to two that are alike.
+pub fn Mesh.equals(a: Mesh, b: Mesh) -> bool {
+    if a.items.len() != b.items.len() || a.forms.len() != b.forms.len() || a.tones.len() != b.tones.len() { return false }
+    for i in 0..a.items.len() {
+        let p = a.items[i]
+        let q = b.items[i]
+        if p.at != q.at || p.form != q.form || p.tones != q.tones { return false }
+    }
+    for i in 0..a.forms.len() { if !same_form(a.forms[i], b.forms[i]) { return false } }
+    for i in 0..a.tones.len() { if !same_tone(a.tones[i], b.tones[i]) { return false } }
+    true
+}
+
 /// All quads as they are drawn.
 pub fn Mesh.unpack(m: Mesh) -> Vec<clot.quad.Quad> {
     let out: Vec<clot.quad.Quad> = Vec.with_capacity(m.items.len())
