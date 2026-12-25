@@ -8,6 +8,9 @@
   On Windows some more memory counts as committed.
 - With the server, the first edit waits less, as the looks of the states are learned after the answer before it.
 - Another view of an open build costs the processor about a fifth less, as on a Mac, with the same picture to the byte.
+- On the graphics card a process that draws pictures of several sizes keeps its memory: until now each change of size
+  took some hundred megabytes for seconds, and many in a row could use up all that Windows had. Changing between two
+  sizes is faster as well.
 
 ## 0.5.0
 

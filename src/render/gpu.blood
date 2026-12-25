@@ -259,6 +259,9 @@ pub struct Card {
     /// The large picture: colour, depth, and a copy of the depth that panes can read and write.
     w: u64
     h: u64
+    /// The size of the large pictures, of which a picture may take only a corner.
+    wide: u64
+    high: u64
     big: u64
     big_target: u64
     big_rw: u64
@@ -310,7 +313,7 @@ pub fn none() -> Card {
     Card {
         scratch: 0, device: 0, context: 0, compiler: 0, corner: 0, corner_sun: 0, solid: 0, depth_only: 0, pane: 0, cover: 0, behind: 0, shrink: 0, frame: 0
         one_side: 0, both_sides: 0, nearer: 0, no_test: 0, quads: nothing(), order: nothing(), parts: [], end: 0, panes: nothing(), rows: nothing(), texels: nothing(), sheet: nothing(), textures: 0, key: "", count: 0, sunned: ""
-        sun: 0, sun_target: 0, sun_view: 0, w: 0, h: 0, big: 0, big_target: 0, big_rw: 0, big_view: 0, deep: 0, deep_target: 0, far: 0, far_rw: 0, far_view: 0
+        sun: 0, sun_target: 0, sun_view: 0, w: 0, h: 0, wide: 0, high: 0, big: 0, big_target: 0, big_rw: 0, big_view: 0, deep: 0, deep_target: 0, far: 0, far_rw: 0, far_view: 0
         small_w: 0, small_h: 0, small: 0, small_target: 0, small_copy: 0, far_copy: 0
     }
 }
@@ -475,13 +478,40 @@ priv fn pack<L: clot.mesh.Faces>(mut to: [u32], quads: L, first: u64) {
     }
 }
 
-/// Pictures of the needed sizes, new ones if they are others than the last time.
+/// Asks the driver to give back now what was let go, which it else does after seconds: IDXGIDevice3.Trim.
+priv fn Card.trim(c: Card) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } {
+    let _ = clot.win.Call.c1(clot.win.method(c.context, 110), c.context)
+    let _ = clot.win.Call.c1(clot.win.method(c.context, 111), c.context)
+    clot.win.Kernel.put(c.scratch, [0x6007896c, 0x4afd3244, 0xd3a618bf, 0x2350dabe], 16)
+    clot.win.put_long(c.scratch + 16, 0)
+    let r = clot.win.Call.c3(clot.win.method(c.device, 0), c.device, c.scratch, c.scratch + 16)
+    let it = clot.win.long(c.scratch + 16)
+    if clot.win.failed(r) || it == 0 { return }
+    let _ = clot.win.Call.c1(clot.win.method(it, 17), it)
+    clot.win.release(it)
+}
+
+/// So many pixels of the large pictures stay for smaller ones: those of 1600 x 900 at 4 times the size.
+const KEPT: u64 = 6400 * 3600
+
+/// The size of new pictures for `w` x `h`, or none if those that are there will do: a smaller picture is drawn into a
+/// corner of them, as new ones for each change of size take time and memory.
+priv fn renewed(w: u64, h: u64, wide: u64, high: u64, kept: u64) -> Option<(u64, u64)> {
+    if w <= wide && h <= high && (wide * high <= kept || wide * high == w * h) { return .None }
+    let both = (std.num.max(w, wide), std.num.max(h, high))
+    .Some(if both.0 * both.1 > kept { (w, h) } else { both })
+}
+
+/// Pictures of the needed sizes.
 priv fn Card.frames(mut c: Card, w: u64, h: u64, fine: u64) needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
-    let bw = (w * fine).to_u32()
-    let bh = (h * fine).to_u32()
     if w * fine > 16_384 || h * fine > 16_384 { fail bad("the picture is too large for the graphics card") }
-    if c.w != w * fine || c.h != h * fine {
-        c.w = 0
+    c.w = w * fine
+    c.h = h * fine
+    if renewed(c.w, c.h, c.wide, c.high, KEPT) is .Some(size) {
+        let (wide, high) = size
+        let had = c.wide * c.high
+        c.wide = 0
+        c.high = 0
         for it in [c.big_target, c.big_rw, c.big_view, c.big, c.deep_target, c.deep, c.far_rw, c.far_view, c.far, c.far_copy] { clot.win.release(it) }
         // If one of the new ones fails nothing may be let go twice.
         c.big_target = 0
@@ -494,29 +524,33 @@ priv fn Card.frames(mut c: Card, w: u64, h: u64, fine: u64) needs { std.Unsafe, 
         c.far_view = 0
         c.far = 0
         c.far_copy = 0
-        c.big = c.resource(5, [bw, bh, 1, 1, 27, 1, 0, 0, 0xa8, 0, 0], "the picture")?
+        // It takes some 10 ms, and over 50 soon after the start: only for what is large.
+        if had > KEPT / 2 { c.trim() }
+        c.big = c.resource(5, [wide.to_u32(), high.to_u32(), 1, 1, 27, 1, 0, 0, 0xa8, 0, 0], "the picture")?
         c.big_target = c.look(9, c.big, [28, 4, 0, 0, 0])?
         c.big_rw = c.look(8, c.big, [42, 4, 0, 0, 0])?
         c.big_view = c.look(7, c.big, [30, 4, 0, 1, 0, 0])?
-        c.deep = c.resource(5, [bw, bh, 1, 1, 39, 1, 0, 0, 0x40, 0, 0], "the depth")?
+        c.deep = c.resource(5, [wide.to_u32(), high.to_u32(), 1, 1, 39, 1, 0, 0, 0x40, 0, 0], "the depth")?
         c.deep_target = c.look(10, c.deep, [40, 3, 0, 0, 0, 0])?
-        c.far = c.resource(5, [bw, bh, 1, 1, 39, 1, 0, 0, 0x88, 0, 0], "the depth")?
+        c.far = c.resource(5, [wide.to_u32(), high.to_u32(), 1, 1, 39, 1, 0, 0, 0x88, 0, 0], "the depth")?
         c.far_rw = c.look(8, c.far, [41, 4, 0, 0, 0])?
         c.far_view = c.look(7, c.far, [41, 4, 0, 1, 0, 0])?
-        c.w = w * fine
-        c.h = h * fine
+        c.wide = wide
+        c.high = high
     }
-    if c.small_w != w || c.small_h != h {
+    if renewed(w, h, c.small_w, c.small_h, KEPT / 16) is .Some(size) {
+        let (wide, high) = size
         c.small_w = 0
+        c.small_h = 0
         for it in [c.small_target, c.small, c.small_copy] { clot.win.release(it) }
         c.small_target = 0
         c.small = 0
         c.small_copy = 0
-        c.small = c.resource(5, [w.to_u32(), h.to_u32(), 1, 1, 28, 1, 0, 0, 0x20, 0, 0], "the picture")?
+        c.small = c.resource(5, [wide.to_u32(), high.to_u32(), 1, 1, 28, 1, 0, 0, 0x20, 0, 0], "the picture")?
         c.small_target = c.look(9, c.small, [28, 4, 0, 0, 0])?
-        c.small_copy = c.resource(5, [w.to_u32(), h.to_u32(), 1, 1, 28, 1, 0, 3, 0, 0x20000, 0], "the picture")?
-        c.small_w = w
-        c.small_h = h
+        c.small_copy = c.resource(5, [wide.to_u32(), high.to_u32(), 1, 1, 28, 1, 0, 3, 0, 0x20000, 0], "the picture")?
+        c.small_w = wide
+        c.small_h = high
     }
 }
 
@@ -698,7 +732,7 @@ pub fn Card.paint(mut c: Card, j: Job, sun: clot.raster.Sun, panes: clot.mesh.Me
     c.into(0, 0)
     let _ = clot.win.Call.c3(clot.win.method(c.context, 47), c.context, c.far, c.deep)
     if j.depths {
-        if c.far_copy == 0 { c.far_copy = c.resource(5, [c.w.to_u32(), c.h.to_u32(), 1, 1, 39, 1, 0, 3, 0, 0x20000, 0], "the depth")? }
+        if c.far_copy == 0 { c.far_copy = c.resource(5, [c.wide.to_u32(), c.high.to_u32(), 1, 1, 39, 1, 0, 3, 0, 0x20000, 0], "the depth")? }
         let _ = clot.win.Call.c3(clot.win.method(c.context, 47), c.context, c.far_copy, c.far)
     }
     if panes.count() > 0 {
