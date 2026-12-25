@@ -2,6 +2,8 @@
 
 ## 0.5.0
 
+- A row of edits of some thousand blocks each is faster: the scene remembers 65,536 changed cells instead of 4,096, so
+  the light rarely has to compare the whole build.
 - On a Mac one picture needs much less memory, on the five large builds about a third less: large buffers go back to the
   system as soon as they are done with.
 - An edit that makes the box of the build taller is faster: on a card it takes about as long as any other edit, on a

@@ -10,8 +10,9 @@ const ABOVE: f32 = 0.02
 pub const WALL: u32 = 1
 /// Cells of air around the build, and the outermost of them are wall. So whoever asks for a neighbour needs no check.
 pub const RIM: u64 = 3
-/// So many changed cells a scene remembers. With more, whoever asks has to compare all.
-const NOTED: u64 = 4096
+/// So many changed cells a scene remembers, half a megabyte of them. With more, whoever asks has to compare all, which
+/// takes some 20 ms for a million blocks.
+const NOTED: u64 = 65536
 /// Above so many cells a build is refused: with its light each takes 6 bytes, and the picture needs more.
 const MOST: u64 = 134_217_728
 
