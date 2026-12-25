@@ -88,3 +88,32 @@ test "what is looked through comes from far to near, and the equally far in the 
         assert ends == [(4, 0), (4, 39), (0, 0), (0, 39)]
     }
 }
+
+test "the outline has each corner of the lowest and highest blocks of the columns once, and no other point" {
+    // Heights that differ between neighbours, gaps, and a column with nothing.
+    let cells: Vec<str> = []
+    let size: [i64; 3] = [6, 5, 4]
+    for y in 0i64..size[1] { for z in 0i64..size[2] { for x in 0i64..size[0] {
+        cells.push(if (x * 7 + y * 3 + z * 5) % 4 == 0 && !(x == 2 && z == 1) { "stone" } else { "air" })
+    } } }
+    let s = pond(size, move cells)?
+    let columns: Vec<[u32; 2]> = []
+    let want: Vec<str> = []
+    for z in 0i64..size[2] { for x in 0i64..size[0] {
+        let a: i64 = 0
+        while a < size[1] && s.at(x, a, z) == 0 { a += 1 }
+        let b = size[1]
+        while b > a && s.at(x, b - 1, z) == 0 { b -= 1 }
+        columns.push([a.to_u32(), b.to_u32()])
+        if a == b { continue }
+        for y in [a, b] { for i in [0i64, 1] { for k in [0i64, 1] {
+            let p = "${x + i} $y ${z + k}"
+            if !want.contains(p) { want.push(move p) }
+        } } }
+    } }
+    let got: Vec<str> = []
+    for p in outline(s, columns, [0, 0, 0], size) { got.push("${p.x.to_i64()} ${p.y.to_i64()} ${p.z.to_i64()}") }
+    want.sort()
+    got.sort()
+    assert got == want
+}

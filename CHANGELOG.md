@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- After an edit of a few blocks of a large build, only the light that hung on them is worked out, in a fraction of a
+  millisecond instead of 6 to 9, and aiming the camera takes about half as long.
 - After an edit of a large, tall build the camera is aimed from what it knew, not by looking through all of the build
   again, which took most of the time of such a picture. A first picture looks through it on all cores.
 - Builds with much water and glass draw faster from a new angle and after edits, and need less memory: the faces that

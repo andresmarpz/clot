@@ -17,6 +17,8 @@ pub struct Field {
     priv cells: Vec<u32>
     priv lamp: Vec<u8>
     priv sky: Vec<u8>
+    /// The mark of the scene whose blocks `cells` are.
+    priv seen: u64
 }
 
 /// Light at a point: `shade` from 0 to 1 is what its corner leaves of it, the others are levels from 0 to 15.
@@ -28,7 +30,7 @@ pub struct Sample {
 }
 
 /// No light at all, for flat pictures.
-pub fn none() -> Field { Field { bodies: [], size: [0, 0, 0], origin: [0, 0, 0], cells: [], lamp: [], sky: [] } }
+pub fn none() -> Field { Field { bodies: [], size: [0, 0, 0], origin: [0, 0, 0], cells: [], lamp: [], sky: [], seen: 0 } }
 
 /// Takes the grid of a scene, also what is above its cut, and lets its lamps shine. The sky comes with `open`.
 pub fn lamps(s: clot.scene.Scene) -> Field {
@@ -43,6 +45,7 @@ priv fn grid(s: clot.scene.Scene) -> Field {
     f.size = s.grid
     f.origin = s.origin
     f.cells = s.cells.clone()
+    f.seen = s.mark()
     f
 }
 
@@ -273,7 +276,12 @@ pub fn Field.follow(mut f: Field, s: clot.scene.Scene) -> Option<Change> needs {
     let had = Around { origin: f.origin, size: f.size }
     let now = Around { origin: s.origin, size: s.grid }
     if n == 0 || f.lamp.len() != n || f.sky.len() != n { return .None }
-    if had == now { return f.update(s.cells, s.shapes) }
+    if had == now {
+        if s.since(f.seen) is .Some(spots) { return .Some(f.mend(s, move spots)) }
+        let found = f.update(s.cells, s.shapes)
+        if found is .Some { f.seen = s.mark() }
+        return found
+    }
     let all = had.join(now)
     // Two boxes far apart have nothing to do with each other.
     if all.cells() > 2 * std.num.max(had.cells(), now.cells()) { return .None }
@@ -281,6 +289,7 @@ pub fn Field.follow(mut f: Field, s: clot.scene.Scene) -> Option<Change> needs {
     let found = if all == now { f.update(s.cells, s.shapes) } else { f.update(within(s, all), s.shapes) }
     f.fit(now)
     let .Some(c) = found else { return .None }
+    f.seen = s.mark()
     if all == now { return .Some(move c) }
     let at = now.from(all)
     let rows: Vec<bool> = Vec.with_capacity(now.size[1] * now.size[2])
@@ -364,6 +373,152 @@ priv fn Field.update(mut f: Field, cells: Vec<u32>, shapes: Vec<clot.bake.Shape>
     f.sky = std.mem.replace(mut sky.level, [])
     f.lamp = std.mem.replace(mut lamp.level, [])
     .Some(Change { rows: move all, low, high })
+}
+
+/// The same where it is known which cells of the grid may be others: only the light that hung on those is taken away
+/// and carried in anew. However far that reaches, nothing else is looked at.
+priv fn Field.mend(mut f: Field, s: clot.scene.Scene, move spots: Vec<u64>) -> Change {
+    let wide = f.size[0]
+    let layer = wide * f.size[2]
+    let high_up = f.size[1]
+    let rows: Vec<bool> = Vec.filled(high_up * f.size[2], false)
+    let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
+    let high: [i64; 3] = [std.i64.MIN, std.i64.MIN, std.i64.MIN]
+    // By column, and in each from the top.
+    let changed: Vec<u64> = []
+    spots.sort_u64()
+    for i in spots {
+        if f.cells[i] == s.cells[i] { continue }
+        f.cells[i] = s.cells[i]
+        rows[i / wide] = true
+        let at: [u64; 3] = [i % wide, i / layer, i % layer / wide]
+        for k in 0u64..3 {
+            low[k] = std.num.min(low[k], at[k].to_i64() - RIM.to_i64())
+            high[k] = std.num.max(high[k], at[k].to_i64() - RIM.to_i64() + 1)
+        }
+        changed.push(i % layer * high_up + high_up - 1 - i / layer)
+    }
+    if changed.len() == 0 { return Change { rows: move rows, low: [0, 0, 0], high: [0, 0, 0] } }
+    f.bodies.clear()
+    for shape in s.shapes { f.bodies.push(shape.body) }
+    changed.sort_u64()
+    // The cells that have the full light of the sky now and may not have had it, and those that have lost it.
+    let open: Vec<u64> = []
+    let shut: Vec<u64> = []
+    let n: u64 = 0
+    while n < changed.len() {
+        let c = changed[n] / high_up
+        let y = high_up - 1 - changed[n] % high_up
+        let end = n
+        while end < changed.len() && changed[end] / high_up == c { end += 1 }
+        // Below a cell without it, nothing of the column had it or gets it.
+        if f.sky[(y + 1) * layer + c] == 15 {
+            while y > 0 && !f.stops_sky(y * layer + c, y) {
+                if f.sky[y * layer + c] < 15 { open.push(y * layer + c) }
+                y -= 1
+            }
+            // A changed cell loses its light below, also where it had and keeps the full one.
+            for k in n..end {
+                let own = high_up - 1 - changed[k] % high_up
+                if own > y && f.sky[own * layer + c] == 15 { open.push(own * layer + c) }
+            }
+            while y > 0 && f.sky[y * layer + c] == 15 {
+                shut.push(y * layer + c)
+                y -= 1
+            }
+        }
+        n = end
+    }
+    for lamp in [true, false] {
+        // Each by its name: of `if` there would be a copy.
+        let level = if lamp { std.mem.replace(mut f.lamp, []) } else { std.mem.replace(mut f.sky, []) }
+        // Every cell that is written to, with what it had. It is also the list of those whose light is taken away.
+        let was: Vec<(u64, u8)> = []
+        for key in changed {
+            let i = (high_up - 1 - key % high_up) * layer + key / high_up
+            was.push((i, level[i]))
+            level[i] = 0
+        }
+        if !lamp {
+            for i in shut {
+                was.push((i, level[i]))
+                level[i] = 0
+            }
+        }
+        // All that is weaker than a cell beside it that lost its light may have had it from there. What is not, shines
+        // back in.
+        let queue: Vec<u32> = []
+        let at: u64 = 0
+        while at < was.len() {
+            let (i, had) = was[at]
+            at += 1
+            for side in 0u64..6 {
+                let j = f.beside(i, side)
+                let have = level[j]
+                if have == 0 { continue }
+                if have < had {
+                    was.push((j, have))
+                    level[j] = 0
+                } else {
+                    queue.push(j.to_u32())
+                }
+            }
+        }
+        if lamp {
+            for k in 0..was.len() {
+                let i = was[k].0
+                let g = f.bodies[f.cells[i].to_u64()].gives.to_u8()
+                if g > level[i] {
+                    level[i] = g
+                    queue.push(i.to_u32())
+                }
+            }
+        } else {
+            for i in open {
+                was.push((i, level[i]))
+                level[i] = 15
+                queue.push(i.to_u32())
+            }
+        }
+        f.spread_noting(mut level, mut queue, mut was)
+        // Which of them are another one than before: back to the old light, newest first, and forth again.
+        let now: Vec<u8> = Vec.with_capacity(was.len())
+        for w in was { now.push(level[w.0]) }
+        let k = was.len()
+        while k > 0 {
+            k -= 1
+            level[was[k].0] = was[k].1
+        }
+        for m in 0..was.len() { if level[was[m].0] != now[m] { rows[was[m].0 / wide] = true } }
+        for m in 0..was.len() { level[was[m].0] = now[m] }
+        if lamp { f.lamp = move level } else { f.sky = move level }
+    }
+    f.seen = s.mark()
+    Change { rows: move rows, low, high }
+}
+
+/// As `spread`, and notes what each cell had before. Apart from it, as that one is what a picture from nothing waits
+/// for.
+priv fn Field.spread_noting(f: Field, mut level: Vec<u8>, mut queue: Vec<u32>, mut was: Vec<(u64, u8)>) {
+    let at: u64 = 0
+    while at < queue.len() {
+        let i = queue[at].to_u64()
+        at += 1
+        let have = level[i]
+        if have < 2 { continue }
+        let mine = f.cells[i].to_u64()
+        for side in 0u64..6 {
+            let j = f.beside(i, side)
+            if level[j] + 1 >= have { continue }
+            let next = f.cells[j].to_u64()
+            let loss = std.num.max(f.bodies[next].stops, 1).to_u8()
+            if level[j] + loss >= have { continue }
+            if (f.bodies[mine].shaped || f.bodies[next].shaped) && clot.glow.between(f.bodies[mine], f.bodies[next], side) { continue }
+            was.push((j, level[j]))
+            level[j] = have - loss
+            queue.push(j.to_u32())
+        }
+    }
 }
 
 /// Works the light in a range out again. What lies around it is as it was, and shines in.

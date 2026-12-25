@@ -288,7 +288,7 @@ test "light that follows changes is the light that is worked out anew" {
                 for y in 0..far { for z in 0..far { for x in 0..far { r.cells[((at[1] + y) * size[2] + at[2] + z) * size[0] + at[0] + x] = n } } }
             }
             s.place(mut l, [r.clone()])?
-            let old = Field { bodies: [], size: f.size, origin: f.origin, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone() }
+            let old = Field { bodies: [], size: f.size, origin: f.origin, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone(), seen: 0 }
             let fresh = both(s)
             if f.follow(s) is .Some(change) {
                 followed += 1
@@ -362,7 +362,7 @@ test "light in a box that grows and shrinks is the light that is worked out anew
             }
             s.place(mut l, [around(world, size, palette)])?
             let fresh = both(s)
-            let old = Field { bodies: f.bodies.clone(), size: f.size, origin: f.origin, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone() }
+            let old = Field { bodies: f.bodies.clone(), size: f.size, origin: f.origin, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone(), seen: 0 }
             if f.follow(s) is .Some(change) {
                 followed += 1
                 assert f.lamp == fresh.lamp
@@ -384,5 +384,93 @@ test "light in a box that grows and shrinks is the light that is worked out anew
         }
         assert followed > 60
         for n in sides { assert n > 3 }
+    }
+}
+
+/// Brings a light up to date and holds it against one that is worked out from nothing. Says whether it was told what
+/// had changed.
+priv fn checked(mut f: Field, s: clot.scene.Scene) -> bool needs { std.tasks.Tasks } {
+    let fresh = both(s)
+    let old = Field { bodies: f.bodies.clone(), size: f.size, origin: f.origin, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone(), seen: 0 }
+    let told = s.since(f.seen) is .Some(_)
+    let .Some(change) = f.follow(s) else {
+        f = move fresh
+        return false
+    }
+    assert f.lamp == fresh.lamp
+    assert f.sky == fresh.sky
+    assert f.cells == fresh.cells
+    assert change.rows == (fresh.changes(old) ?? [])
+    let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
+    let high: [i64; 3] = [std.i64.MIN, std.i64.MIN, std.i64.MIN]
+    for i in 0..old.cells.len() {
+        if old.cells[i] == fresh.cells[i] { continue }
+        let at: [u64; 3] = [i % f.size[0], i / (f.size[0] * f.size[2]), i / f.size[0] % f.size[2]]
+        for k in 0u64..3 {
+            low[k] = std.num.min(low[k], at[k].to_i64() - RIM.to_i64())
+            high[k] = std.num.max(high[k], at[k].to_i64() - RIM.to_i64() + 1)
+        }
+    }
+    if low[0] == std.i64.MAX {
+        low = [0, 0, 0]
+        high = [0, 0, 0]
+    }
+    assert change.low == low && change.high == high
+    told
+}
+
+/// A scene that takes the changes of a build says which cells they are, and only the light that hung on them is worked
+/// out. One who looks after each change and one who looks after every fifth both get what working it all out gives.
+test "light that is mended after patches is the light that is worked out anew" {
+    provide { std.tasks.PoolTasks } {
+        let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+        let names = "#tGLgw_-eon.#####........"
+        let size: [u64; 3] = [50, 30, 44]
+        let b = clot.build.new(size)
+        let states: Vec<u32> = []
+        for i in 0..names.len() { states.push(b.number(meaning(names[i..i + 1].clone()))) }
+        let stone = states[0]
+        let roll: u64 = 23
+        // Ground, a roof with holes in it, and blocks of all kinds between them.
+        for y in [0i64, 20] { for z in 0i64..44 { for x in 0i64..50 { if y == 0 || dice(mut roll, 40) > 0 { b.put([x, y, z], stone) } } } }
+        for _ in 0u64..2500 { b.put([dice(mut roll, 50).to_i64(), dice(mut roll, 30).to_i64(), dice(mut roll, 44).to_i64()], states[dice(mut roll, states.len())]) }
+        let s = clot.scene.empty(mut l)?
+        s.place(mut l, [b.region()])?
+        let f = both(s)
+        let late = both(s)
+        let mended: u64 = 0
+        let lagged: u64 = 0
+        for turn in 0u64..200 {
+            let cells: Vec<u64> = []
+            let boxes: Vec<([u64; 3], [u64; 3])> = []
+            let n = states[dice(mut roll, states.len())]
+            if turn % 67 == 66 {
+                // More than a scene notes.
+                boxes.push(([0, 3, 0], [50, 3, 44]))
+            } else if turn % 6 == 5 {
+                // A plate, which shades all below it or lets the sky in.
+                let plate = if dice(mut roll, 2) == 0 { stone } else { states[11] }
+                n = plate
+                boxes.push(([dice(mut roll, 36), dice(mut roll, 29), dice(mut roll, 30)], [14, 1, 14]))
+            } else {
+                for _ in 0..if turn % 7 == 6 { 3u64 } else { 1 } {
+                    let far = dice(mut roll, 3) + 1
+                    boxes.push(([dice(mut roll, 47), dice(mut roll, 27), dice(mut roll, 41)], [far, far, far]))
+                }
+            }
+            for (at, far) in boxes {
+                for y in at[1]..at[1] + far[1] { for z in at[2]..at[2] + far[2] { for x in at[0]..at[0] + far[0] {
+                    b.put([x.to_i64(), y.to_i64(), z.to_i64()], n)
+                    cells.push((y * size[2] + z) * size[0] + x)
+                } } }
+            }
+            s.patch(mut l, b, move cells)?
+            if checked(mut f, s) { mended += 1 }
+            if turn % 5 == 4 && checked(mut late, s) { lagged += 1 }
+        }
+        assert mended > 190 && lagged > 30
+        // After the scene takes all anew, nobody knows what changed.
+        s.place(mut l, [b.region()])?
+        assert s.since(f.seen) is .None
     }
 }

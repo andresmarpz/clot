@@ -10,6 +10,8 @@ const ABOVE: f32 = 0.02
 pub const WALL: u32 = 1
 /// Cells of air around the build, and the outermost of them are wall. So whoever asks for a neighbour needs no check.
 pub const RIM: u64 = 3
+/// So many changed cells a scene remembers. With more, whoever asks has to compare all.
+const NOTED: u64 = 4096
 /// Above so many cells a build is refused: with its light each takes 6 bytes, and the picture needs more.
 const MOST: u64 = 134_217_728
 
@@ -31,6 +33,9 @@ pub struct Scene {
     /// Blocks above this height are left out, and entities whose feet are above them.
     pub cut: i64
     pub beings: Vec<clot.beings.Being>
+    /// The cells of the grid that `patch` gave another shape, the oldest first, and how many came before these.
+    priv noted: Vec<u64>
+    priv before: u64
 }
 
 /// The faces that one can look through, and for each the block that it belongs to.
@@ -132,7 +137,7 @@ pub fn empty(mut l: clot.bake.Library) -> Scene fails { clot.assets.Error } {
     let shapes: Vec<clot.bake.Shape> = []
     shapes.push(move air)
     shapes.push(move wall)
-    Scene { shapes: move shapes, counts: [0, 0], known: Map.new(), cells: [], grid: [0, 0, 0], size: [0, 0, 0], origin: [0, 0, 0], cut: std.i64.MAX, beings: [] }
+    Scene { shapes: move shapes, counts: [0, 0], known: Map.new(), cells: [], grid: [0, 0, 0], size: [0, 0, 0], origin: [0, 0, 0], cut: std.i64.MAX, beings: [], noted: [], before: 1 }
 }
 
 /// Puts the regions at their places and reads how each of their blocks looks. They have to fit.
@@ -212,6 +217,9 @@ pub fn Scene.place(mut s: Scene, mut l: clot.bake.Library, regions: Vec<clot.lit
         }
     }
     s.cells = move cells
+    // Nobody knows what is another one now.
+    s.before = s.mark() + 1
+    s.noted.clear()
 }
 
 /// Takes some cells of a build anew, by their numbers in it. The scene has to hold the whole build as it was before they
@@ -235,7 +243,25 @@ priv fn Scene.set(mut s: Scene, b: clot.build.Build, cell: u64, n: u32) {
     let spot = ((cell / across + RIM) * s.grid[2] + cell % across / b.size[0] + RIM) * s.grid[0] + cell % b.size[0] + RIM
     s.counts[s.cells[spot].to_u64()] -= 1
     s.counts[n.to_u64()] += 1
+    if s.cells[spot] == n { return }
     s.cells[spot] = n
+    if s.noted.len() == NOTED {
+        s.before += NOTED
+        s.noted.clear()
+    }
+    s.noted.push(spot)
+}
+
+/// How far the changes of this scene go, to ask later with `since` what came after.
+pub fn Scene.mark(s: Scene) -> u64 { s.before + s.noted.len() }
+
+/// The cells of the grid that may have another shape than at a mark of this scene, some more than once. None if that
+/// isn't known.
+pub fn Scene.since(s: Scene, mark: u64) -> Option<Vec<u64>> {
+    if mark < s.before { return .None }
+    let out: Vec<u64> = []
+    for i in mark - s.before..s.noted.len() { out.push(s.noted[i]) }
+    .Some(move out)
 }
 
 priv fn has(sorted: Vec<u64>, v: u64) -> bool {
@@ -475,15 +501,32 @@ priv fn Scene.columns(s: Scene, top: i64, move had: Vec<[u32; 2]>, was: [u64; 3]
 }
 
 /// The corners of the lowest and the highest block of each column, and those of the entities. For the camera: a box around a
-/// house with a roof is mostly air.
+/// house with a roof is mostly air. A corner that columns beside each other share is there once, as the camera only asks
+/// which lie farthest out.
 priv fn outline(s: Scene, columns: Vec<[u32; 2]>, low: [i64; 3], high: [i64; 3]) -> Vec<math.Vec3> {
     let out: Vec<math.Vec3> = []
-    for n in 0..columns.len() {
-        let c = columns[n]
-        if c[0] >= c[1] { continue }
-        let x = (n % s.size[0]).to_i64()
-        let z = (n / s.size[0]).to_i64()
-        for y in [c[0], c[1]] { for i in [0i64, 1] { for k in [0i64, 1] { out.push(math.Vec3.new((x + i).to_f32(), y.to_f32(), (z + k).to_f32())) } } }
+    let wide = s.size[0]
+    let deep = s.size[2]
+    let heights: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    // By the corners of the columns, each with up to four of them around it.
+    for z in 0..deep + 1 {
+        for x in 0..wide + 1 {
+            let n: u64 = 0
+            for k in (if z == 0 { 0 } else { z - 1 })..std.num.min(z + 1, deep) {
+                for i in (if x == 0 { 0 } else { x - 1 })..std.num.min(x + 1, wide) {
+                    let c = columns[k * wide + i]
+                    if c[0] >= c[1] { continue }
+                    for y in [c[0], c[1]] {
+                        let have = false
+                        for m in 0..n { have = have || heights[m] == y }
+                        if have { continue }
+                        heights[n] = y
+                        n += 1
+                        out.push(math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32()))
+                    }
+                }
+            }
+        }
     }
     for b in s.beings {
         if s.shows(b) { for f in b.faces { for i in 0u64..4 { out.push(f.corners[i].at) } } }
