@@ -118,7 +118,7 @@ impl Faces for Mesh {
         let it = m.items[i]
         let f = m.forms[it.form.to_u64()]
         let k = f.corners
-        for c in 0u64..4 { k[c].at = k[c].at.add(it.at) }
+        for c in 0u64..4 { k[c].at = clot.vec.add(k[c].at, it.at) }
         let tones: [math.Vec3; 4] = [m.tones[it.tones[0].to_u64()], m.tones[it.tones[1].to_u64()], m.tones[it.tones[2].to_u64()], m.tones[it.tones[3].to_u64()]]
         clot.quad.Quad { corners: k, texture: f.texture, light: f.light, kind: f.kind, tones, sun: f.sun }
     }
@@ -127,7 +127,7 @@ impl Faces for Mesh {
     fn places(m: Mesh, i: u64) -> ([math.Vec3; 4], clot.quad.Kind) {
         let it = m.items[i]
         let f = m.forms[it.form.to_u64()]
-        ([f.corners[0].at.add(it.at), f.corners[1].at.add(it.at), f.corners[2].at.add(it.at), f.corners[3].at.add(it.at)], f.kind)
+        ([clot.vec.add(f.corners[0].at, it.at), clot.vec.add(f.corners[1].at, it.at), clot.vec.add(f.corners[2].at, it.at), clot.vec.add(f.corners[3].at, it.at)], f.kind)
     }
 }
 

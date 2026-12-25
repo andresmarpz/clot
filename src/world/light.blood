@@ -1235,7 +1235,7 @@ pub fn Field.on(f: Field, cells: clot.cells.Cells, x: i64, y: i64, z: i64, face:
     let glow = face.glow.to_f32()
     if !face.soft || body.gives > 0 {
         let s = f.sample(cells, base)
-        let one = Sample { shade: 1.0, lamp: std.f32.max(s.lamp, glow), sky: s.sky }
+        let one = Sample { shade: 1.0, lamp: clot.vec.max(s.lamp, glow), sky: s.sky }
         return [one, one, one, one]
     }
     // The sides before and after, along the first axis and along the second.
@@ -1256,9 +1256,9 @@ pub fn Field.on(f: Field, cells: clot.cells.Cells, x: i64, y: i64, z: i64, face:
     let out = grid
     for i in 0u64..4 {
         let (u, v) = along(k[i].at, face.side)
-        let s = std.f32.clamp(u, 0.0, 1.0)
-        let c = mixed(mixed(grid[0], grid[1], s), mixed(grid[2], grid[3], s), std.f32.clamp(v, 0.0, 1.0))
-        c.lamp = std.f32.max(c.lamp, glow)
+        let s = clot.vec.clamp(u, 0.0, 1.0)
+        let c = mixed(mixed(grid[0], grid[1], s), mixed(grid[2], grid[3], s), clot.vec.clamp(v, 0.0, 1.0))
+        c.lamp = clot.vec.max(c.lamp, glow)
         out[i] = c
     }
     out

@@ -491,7 +491,7 @@ priv fn pick(ways: Vec<clot.bake.Way>, roll: u64) -> u64 {
 @inline
 priv fn placed(f: clot.bake.Face, at: math.Vec3, kind: clot.quad.Kind) -> clot.quad.Quad {
     let k = f.corners
-    for i in 0u64..4 { k[i].at = k[i].at.add(at) }
+    for i in 0u64..4 { k[i].at = clot.vec.add(k[i].at, at) }
     clot.quad.Quad { corners: k, texture: f.texture, light: f.light, kind }
 }
 
@@ -554,13 +554,14 @@ priv fn Drawing.keys(d: Drawing, at: u64, c: clot.camera.Camera, near_by: clot.r
                 steps += d.high[i] - cell[i]
             }
         }
-        let middle = k[0].add(k[2]).scale(0.5)
-        let ray = if c.flat { c.ahead } else { middle.sub(c.eye).normalize_or_zero() }
-        let front = k[1].sub(k[0]).cross(k[2].sub(k[0])).dot(ray) < 0.0
+        let middle = clot.vec.scale(clot.vec.add(k[0], k[2]), 0.5)
+        let ray = if c.flat { c.ahead } else { clot.vec.normal(clot.vec.sub(middle, c.eye)) }
+        let front = clot.vec.dot(clot.vec.cross(clot.vec.sub(k[1], k[0]), clot.vec.sub(k[2], k[0])), ray) < 0.0
         let rank: u64 = if kind != .Water { 1 } else if front { 2 } else { 0 }
         // Where in its block, for blocks of several clear faces: 0 to 1023, the far ones first.
-        let inside = middle.sub(math.Vec3.new(cell[0].to_f32(), cell[1].to_f32(), cell[2].to_f32())).sub(math.Vec3.splat(0.5)).dot(ray)
-        let near = std.f32.clamp((1.0 - inside) * 511.0, 0.0, 1023.0).to_u64()
+        let corner = math.Vec3 { x: cell[0].to_f32(), y: cell[1].to_f32(), z: cell[2].to_f32() }
+        let inside = clot.vec.dot(clot.vec.sub(clot.vec.sub(middle, corner), math.Vec3 { x: 0.5, y: 0.5, z: 0.5 }), ray)
+        let near = clot.vec.clamp((1.0 - inside) * 511.0, 0.0, 1023.0).to_u64()
         let far = std.num.min(steps.to_u64(), 0xfffff)
         // The number is the face's place in its part, as those that are left out are joined all the same.
         out.push((0xfffff - far) << 44 | rank << 42 | near << 32 | m)
@@ -887,14 +888,15 @@ priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, skins: [u64;
                 f.corners[i].v = (1.0 - f.corners[i].at.y) * 0.5
             }
         }
-        let inwards = math.Vec3.new((0 - d.0).to_f32(), (0 - d.1).to_f32(), (0 - d.2).to_f32()).scale(0.001)
-        let q = placed(f, at.add(inwards), if me.fluid is .Water { .Water } else { .Solid })
+        let inwards = clot.vec.scale(math.Vec3 { x: (0 - d.0).to_f32(), y: (0 - d.1).to_f32(), z: (0 - d.2).to_f32() }, 0.001)
+        let there = clot.vec.add(at, inwards)
+        let q = placed(f, there, if me.fluid is .Water { .Water } else { .Solid })
         if !hour.flat { q.tones = [hour.tone(glow, q.light, true), hour.tone(glow, q.light, true), hour.tone(glow, q.light, true), hour.tone(glow, q.light, true)] }
         if me.fluid is .Water {
-            panes.faces.push(q, f.corners, at.add(inwards))
+            panes.faces.push(q, f.corners, there)
             panes.cells.push(cell_of(x, y, z))
         } else {
-            quads.push(q, f.corners, at.add(inwards))
+            quads.push(q, f.corners, there)
         }
     }
 }
@@ -951,7 +953,7 @@ priv fn settle(s: Scene, clear: Vec<bool>, mut quads: clot.mesh.Packer, mut pane
         for f in b.faces {
             let q = placed(f, math.Vec3.ZERO, if clear[f.texture] { .Clear } else { .Solid })
             if !hour.flat {
-                let tone = hour.tone(clot.light.Sample { shade: 1.0, lamp: std.f32.max(on.lamp, f.glow.to_f32()), sky: on.sky }, f.light, wet)
+                let tone = hour.tone(clot.light.Sample { shade: 1.0, lamp: clot.vec.max(on.lamp, f.glow.to_f32()), sky: on.sky }, f.light, wet)
                 q.tones = [tone, tone, tone, tone]
                 if !wet { sunlit(mut q, hour) }
             }
@@ -969,7 +971,8 @@ priv fn settle(s: Scene, clear: Vec<bool>, mut quads: clot.mesh.Packer, mut pane
 priv fn sunlit(mut q: clot.quad.Quad, hour: clot.hour.Hour) {
     if !hour.sunny() { return }
     let k = q.corners
-    q.sun = std.f32.max(k[1].at.sub(k[0].at).cross(k[2].at.sub(k[0].at)).normalize_or_zero().dot(hour.sun), 0.0)
+    let out = clot.vec.normal(clot.vec.cross(clot.vec.sub(k[1].at, k[0].at), clot.vec.sub(k[2].at, k[0].at)))
+    q.sun = clot.vec.max(clot.vec.dot(out, hour.sun), 0.0)
 }
 
 /// Every face that can be seen from somewhere, without light.
@@ -1022,7 +1025,7 @@ priv fn Scene.slab(s: Scene, clear: Vec<bool>, numbers: Vec<u64>, water: [u64; 3
                     all = all && hidden[side] && me.covers[side]
                 }
                 if all { continue }
-                let at = math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32())
+                let at = math.Vec3 { x: x.to_f32(), y: y.to_f32(), z: z.to_f32() }
                 let number = numbers[n.to_u64()]
                 for ways in me.parts {
                     let w = if ways.len() == 1 { 0 } else { pick(ways, scatter(x, y, z)) }

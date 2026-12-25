@@ -25,7 +25,7 @@ pub const SLACK: f32 = 0.03
 
 // A release build is compiled in parts, and a part only gets the bodies of so many functions of others. What doesn't
 // fit is called for every pixel, and what fits changes with code that has nothing to do with this file. So what the loops
-// here call is `@inline(always)`, and none of it is a function of std that needs others.
+// here call is `@inline(always)`, and none of it is a function of std that needs others. For vectors, see `clot.vec`.
 
 /// Rows of a band. It can be divided by every number that a picture is shrunk by.
 const ROWS: u64 = 48
@@ -253,8 +253,8 @@ pub fn Sheet.since(s: Sheet, was: Patch) -> Vec<Spread> {
 @inline
 priv fn Spread.take(mut s: Spread, old: f32, new: f32) {
     if old == new { return }
-    s.low = std.f32.min(s.low, std.f32.min(old, new))
-    s.high = std.f32.max(s.high, std.f32.max(old, new))
+    s.low = clot.vec.min(s.low, clot.vec.min(old, new))
+    s.high = clot.vec.max(s.high, clot.vec.max(old, new))
 }
 
 /// The same for all of two sheets of one size.
@@ -526,7 +526,7 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
     if lit {
         for i in 0u64..(if shone { 6 } else { 3 }) { rest[i] = plane_of(a, b, d, a.more[i + 2], b.more[i + 2], d.more[i + 2], area) }
     }
-    let beam = sun.beam.scale(q.sun)
+    let beam = clot.vec.scale(sun.beam, q.sun)
     let half = SUB / 2
     let s0 = (a.y - b.y) * SUB
     let s1 = (b.y - d.y) * SUB
@@ -630,7 +630,7 @@ pub fn draw_lit(mut s: Sheet, quads: [clot.quad.Quad], textures: [clot.picture.T
 /// The place of a quad's corner in the picture of the sun. It is taken a little before the face, so that this one doesn't
 /// lie in its own shadow.
 priv fn Sun.place(s: Sun, p: math.Vec3, out: math.Vec3) -> [f32; 3] {
-    let v = s.matrix.mul_vec4(p.add(out.scale(s.grain * OFF)).extend(1.0))
+    let v = clot.vec.after(s.matrix, clot.vec.add(p, clot.vec.scale(out, s.grain * OFF)))
     [(v.x + 1.0) * 0.5 * s.seen.w.to_f32(), (1.0 - v.y) * 0.5 * s.seen.h.to_f32(), 2.0 - v.z + SLACK / s.span]
 }
 
@@ -765,7 +765,7 @@ priv fn Screen.of(m: math.Mat4, w: u64, h: u64) -> Screen {
 /// A point after the camera.
 @inline
 priv fn Screen.clip(s: Screen, at: math.Vec3) -> Clip {
-    let p = s.camera.mul_vec4(at.extend(1.0))
+    let p = clot.vec.after(s.camera, at)
     Clip { x: p.x, y: p.y, z: p.z, w: p.w, more: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
 }
 
@@ -780,10 +780,10 @@ priv fn Screen.spot(s: Screen, p: Clip, near: f32) -> (i64, i64, f32, f32) {
 @inline
 priv fn Screen.behind(v: Screen, corners: [math.Vec3; 4]) -> bool {
     let a = corners[0]
-    let out = corners[1].sub(a).cross(corners[2].sub(a))
-    let way = if v.flat { v.eye } else { v.eye.sub(a) }
-    let d = out.dot(way)
-    d < 0.0 && d * d > 0.000_1 * out.dot(out) * way.dot(way)
+    let out = clot.vec.cross(clot.vec.sub(corners[1], a), clot.vec.sub(corners[2], a))
+    let way = if v.flat { v.eye } else { clot.vec.sub(v.eye, a) }
+    let d = clot.vec.dot(out, way)
+    d < 0.0 && d * d > 0.000_1 * clot.vec.dot(out, out) * clot.vec.dot(way, way)
 }
 
 /// Finds which quads of a list, from `first` up to `last`, lie in an area of the picture and look at the eye.
@@ -821,8 +821,8 @@ priv fn prepare<L: clot.mesh.Faces>(lists: Vec<L>, list: u64, first: u64, h: u64
             right = std.num.max(right, x)
             top = std.num.min(top, y)
             end = std.num.max(end, y)
-            near = std.f32.max(near, front)
-            far = std.f32.min(far, front)
+            near = clot.vec.max(near, front)
+            far = clot.vec.min(far, front)
         }
         if across {
             // All of it beside the picture, or else it may be anywhere.
@@ -870,7 +870,7 @@ pub fn all_near() -> Near { Near { lists: [], scale: 0.0 } }
 
 /// Whether a quad with its first corner there can be of use, in a list with these bits.
 @inline
-pub fn Near.takes(n: Near, bits: u64, first: math.Vec3) -> bool { (bits >> std.f32.clamp(first.x * n.scale, 0.0, 63.0).to_u32()) & 1 != 0 }
+pub fn Near.takes(n: Near, bits: u64, first: math.Vec3) -> bool { (bits >> clot.vec.clamp(first.x * n.scale, 0.0, 63.0).to_u32()) & 1 != 0 }
 
 /// Parts of the space, each with a box in blocks from `low` to `high`, and for each the stretches of it along x that are of
 /// use: those that `touches` says yes to, each `width` blocks but for the first and the last, which take the rest. Most are
@@ -991,7 +991,7 @@ priv fn Desk.lay(mut b: Desk, q: clot.quad.Quad, screen: Screen, lit: bool, sun:
     // Of its two diagonals the brighter one is the seam, so that a single dark corner stays small.
     let from: u64 = if lit && q.tones[0].y + q.tones[2].y > q.tones[1].y + q.tones[3].y { 1 } else { 0 }
     let shone = lit && q.sun > 0.0
-    let out_of = if shone { q.corners[1].at.sub(q.corners[0].at).cross(q.corners[2].at.sub(q.corners[0].at)).normalize_or_zero() } else { math.Vec3.ZERO }
+    let out_of = if shone { clot.vec.normal(clot.vec.cross(clot.vec.sub(q.corners[1].at, q.corners[0].at), clot.vec.sub(q.corners[2].at, q.corners[0].at))) } else { math.Vec3.ZERO }
     // One over the distance of each corner, for the level and for the screen: a division is slow.
     let nears: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
     for n in 0u64..4 {

@@ -1,0 +1,69 @@
+/// The arithmetic of `math` and `std.f32` that runs for every face, corner or point, to the last bit the same.
+///
+/// A release build is compiled in parts. A part gets the body of every `@inline(always)` function that its own code
+/// calls, but what those call in turn, and every plain `@inline` function as those of the packages, only while there is
+/// room, and since Blood 0.0.23 there mostly is none (anomalyco/blood#3423, #5252). So nothing here calls another
+/// function of ours or of a package.
+namespace clot.vec
+
+@inline(always)
+pub fn add(a: math.Vec3, b: math.Vec3) -> math.Vec3 { math.Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+
+@inline(always)
+pub fn sub(a: math.Vec3, b: math.Vec3) -> math.Vec3 { math.Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+
+@inline(always)
+pub fn scale(a: math.Vec3, s: f32) -> math.Vec3 { math.Vec3 { x: a.x * s, y: a.y * s, z: a.z * s } }
+
+@inline(always)
+pub fn dot(a: math.Vec3, b: math.Vec3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+
+@inline(always)
+pub fn cross(a: math.Vec3, b: math.Vec3) -> math.Vec3 {
+    math.Vec3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+
+/// As `math.Vec3.normalize_or_zero`: by the largest part first, so that no square runs over.
+@inline(always)
+pub fn normal(a: math.Vec3) -> math.Vec3 {
+    let x = a.x.to_bits() & 0x7fff_ffff
+    let y = a.y.to_bits() & 0x7fff_ffff
+    let z = a.z.to_bits() & 0x7fff_ffff
+    let xy = if x > y { x } else { y }
+    let most = if xy > z { xy } else { z }
+    // All 0, or one that is no number or without end.
+    if most == 0 || most >= 0x7f80_0000 { return math.Vec3 { x: 0.0, y: 0.0, z: 0.0 } }
+    let m = std.f32.from_bits(most)
+    let u = a.x / m
+    let v = a.y / m
+    let w = a.z / m
+    let long = (u * u + v * v + w * w).sqrt()
+    math.Vec3 { x: u / long, y: v / long, z: w / long }
+}
+
+/// The place `p` after the camera: `m.mul_vec4(p.extend(1.0))`, added up in the same order.
+@inline(always)
+pub fn after(m: math.Mat4, p: math.Vec3) -> math.Vec4 {
+    math.Vec4 {
+        x: m.x_axis.x * p.x + m.y_axis.x * p.y + m.z_axis.x * p.z + m.w_axis.x
+        y: m.x_axis.y * p.x + m.y_axis.y * p.y + m.z_axis.y * p.z + m.w_axis.y
+        z: m.x_axis.z * p.x + m.y_axis.z * p.y + m.z_axis.z * p.z + m.w_axis.z
+        w: m.x_axis.w * p.x + m.y_axis.w * p.y + m.z_axis.w * p.z + m.w_axis.w
+    }
+}
+
+/// As `std.f32.min`: what is no number loses, and -0 is below 0.
+@inline(always)
+pub fn min(a: f32, b: f32) -> f32 {
+    if a < b { a } else if b < a { b } else if a != a { b } else if b != b { a } else { std.f32.from_bits(a.to_bits() | b.to_bits()) }
+}
+
+/// As `std.f32.max`.
+@inline(always)
+pub fn max(a: f32, b: f32) -> f32 {
+    if a > b { a } else if b > a { b } else if a != a { b } else if b != b { a } else { std.f32.from_bits(a.to_bits() & b.to_bits()) }
+}
+
+/// As `std.f32.clamp`, for bounds that are written down and in order.
+@inline(always)
+pub fn clamp(x: f32, low: f32, high: f32) -> f32 { if x < low { low } else if x > high { high } else { x } }

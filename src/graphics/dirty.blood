@@ -47,16 +47,16 @@ pub fn Mask.fill(mut m: Mask) {
 /// The tiles under some pixels, from and up to and without, across and down. None if these are all beside the picture.
 priv fn Mask.under(m: Mask, b: [f32; 4]) -> Option<[u64; 4]> {
     if !(b[2] >= 0.0 && b[3] >= 0.0 && b[0] < m.w.to_f32() && b[1] < m.h.to_f32()) { return .None }
-    let x = std.f32.max(b[0], 0.0).to_u64() / TILE
-    let y = std.f32.max(b[1], 0.0).to_u64() / TILE
-    .Some([x, y, std.num.min(std.f32.min(b[2], m.w.to_f32()).to_u64() / TILE + 1, m.across), std.num.min(std.f32.min(b[3], m.h.to_f32()).to_u64() / TILE + 1, m.down)])
+    let x = clot.vec.max(b[0], 0.0).to_u64() / TILE
+    let y = clot.vec.max(b[1], 0.0).to_u64() / TILE
+    .Some([x, y, std.num.min(clot.vec.min(b[2], m.w.to_f32()).to_u64() / TILE + 1, m.across), std.num.min(clot.vec.min(b[3], m.h.to_f32()).to_u64() / TILE + 1, m.down)])
 }
 
 /// Widens a box of pixels, from and up to, by a point after the camera that is before the eye.
 priv fn Mask.take(m: Mask, c: math.Vec4, mut b: [f32; 4]) {
     let x = (c.x / c.w + 1.0) * m.w.to_f32() * 0.5
     let y = (1.0 - c.y / c.w) * m.h.to_f32() * 0.5
-    b = [std.f32.min(b[0], x), std.f32.min(b[1], y), std.f32.max(b[2], x), std.f32.max(b[3], y)]
+    b = [clot.vec.min(b[0], x), clot.vec.min(b[1], y), clot.vec.max(b[2], x), clot.vec.max(b[3], y)]
 }
 
 /// The tiles that the space between some points may show in after a camera, with two pixels to spare. What of it is
@@ -65,7 +65,7 @@ priv fn Mask.around(m: Mask, points: [math.Vec3], camera: math.Mat4) -> Option<[
     let b: [f32; 4] = [std.f32.MAX, std.f32.MAX, -std.f32.MAX, -std.f32.MAX]
     let behind: u64 = 0
     for p in points {
-        let c = camera.mul_vec4(p.extend(1.0))
+        let c = clot.vec.after(camera, p)
         if c.z < 0.0 || c.w < 0.000_1 {
             behind += 1
             continue
@@ -75,13 +75,13 @@ priv fn Mask.around(m: Mask, points: [math.Vec3], camera: math.Mat4) -> Option<[
     if behind == points.len() { return .None }
     if behind > 0 {
         for p in points {
-            let near = camera.mul_vec4(p.extend(1.0))
+            let near = clot.vec.after(camera, p)
             if !(near.z >= 0.0 && near.w >= 0.000_1) { continue }
             for q in points {
-                let far = camera.mul_vec4(q.extend(1.0))
+                let far = clot.vec.after(camera, q)
                 if far.z >= 0.0 { continue }
                 let t = near.z / (near.z - far.z)
-                let at = math.Vec4.new(near.x + (far.x - near.x) * t, near.y + (far.y - near.y) * t, 0.0, near.w + (far.w - near.w) * t)
+                let at = math.Vec4 { x: near.x + (far.x - near.x) * t, y: near.y + (far.y - near.y) * t, z: 0.0, w: near.w + (far.w - near.w) * t }
                 if at.w < 0.000_1 { return .Some([0, 0, m.across, m.down]) }
                 m.take(at, mut b)
             }

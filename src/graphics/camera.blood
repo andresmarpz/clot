@@ -74,14 +74,14 @@ pub fn fit_to(points: Vec<math.Vec3>, middle: math.Vec3, ahead: math.Vec3, fov: 
     // For each edge of the picture the corner that asks for the most distance.
     let most: [f32; 4] = [-1.0e9, -1.0e9, -1.0e9, -1.0e9]
     for p in points {
-        let corner = p.sub(middle)
-        let deep = corner.dot(ahead)
-        let r = corner.dot(right) / wide
-        let u = corner.dot(up) / tall
-        most[0] = std.f32.max(most[0], r - deep)
-        most[1] = std.f32.max(most[1], -r - deep)
-        most[2] = std.f32.max(most[2], u - deep)
-        most[3] = std.f32.max(most[3], -u - deep)
+        let corner = clot.vec.sub(p, middle)
+        let deep = clot.vec.dot(corner, ahead)
+        let r = clot.vec.dot(corner, right) / wide
+        let u = clot.vec.dot(corner, up) / tall
+        most[0] = clot.vec.max(most[0], r - deep)
+        most[1] = clot.vec.max(most[1], -r - deep)
+        most[2] = clot.vec.max(most[2], u - deep)
+        most[3] = clot.vec.max(most[3], -u - deep)
     }
     let back = std.f32.max((most[0] + most[1]) * 0.5, (most[2] + most[3]) * 0.5)
     let eye = middle.sub(ahead.scale(back))
@@ -126,10 +126,10 @@ pub fn from_sun(low: math.Vec3, high: math.Vec3, to_sun: math.Vec3) -> (Camera, 
 pub fn Camera.covers(c: Camera, low: math.Vec3, high: math.Vec3, side: u64) -> [i64; 4] {
     let out: [f32; 4] = [1.0e9, 1.0e9, -1.0e9, -1.0e9]
     for i in 0u64..8 {
-        let v = c.matrix.mul_vec4(math.Vec4.new(if i & 1 == 0 { low.x } else { high.x }, if i & 2 == 0 { low.y } else { high.y }, if i & 4 == 0 { low.z } else { high.z }, 1.0))
+        let v = clot.vec.after(c.matrix, math.Vec3 { x: if i & 1 == 0 { low.x } else { high.x }, y: if i & 2 == 0 { low.y } else { high.y }, z: if i & 4 == 0 { low.z } else { high.z } })
         let x = (v.x + 1.0) * 0.5 * side.to_f32()
         let y = (1.0 - v.y) * 0.5 * side.to_f32()
-        out = [std.f32.min(out[0], x), std.f32.min(out[1], y), std.f32.max(out[2], x), std.f32.max(out[3], y)]
+        out = [clot.vec.min(out[0], x), clot.vec.min(out[1], y), clot.vec.max(out[2], x), clot.vec.max(out[3], y)]
     }
     let most = side.to_f32()
     [std.f32.clamp(out[0] - 1.0, 0.0, most).floor().to_i64(), std.f32.clamp(out[1] - 1.0, 0.0, most).floor().to_i64(), std.f32.clamp(out[2] + 1.0, 0.0, most).ceil().to_i64(), std.f32.clamp(out[3] + 1.0, 0.0, most).ceil().to_i64()]
@@ -138,12 +138,12 @@ pub fn Camera.covers(c: Camera, low: math.Vec3, high: math.Vec3, side: u64) -> [
 /// Whether a box may show in an area of the picture of a camera without perspective, as `covers` would say, or more often.
 /// It is asked of many boxes, and takes a tenth of the time.
 pub fn Camera.may_cover(c: Camera, low: math.Vec3, high: math.Vec3, side: u64, area: [i64; 4]) -> bool {
-    let middle = low.add(high).scale(0.5)
-    let half = high.sub(low).scale(0.5)
-    let v = c.matrix.mul_vec4(middle.extend(1.0))
+    let middle = clot.vec.scale(clot.vec.add(low, high), 0.5)
+    let half = clot.vec.scale(clot.vec.sub(high, low), 0.5)
+    let v = clot.vec.after(c.matrix, middle)
     let m = c.matrix
-    let wide = std.f32.max(m.x_axis.x, -m.x_axis.x) * half.x + std.f32.max(m.y_axis.x, -m.y_axis.x) * half.y + std.f32.max(m.z_axis.x, -m.z_axis.x) * half.z
-    let tall = std.f32.max(m.x_axis.y, -m.x_axis.y) * half.x + std.f32.max(m.y_axis.y, -m.y_axis.y) * half.y + std.f32.max(m.z_axis.y, -m.z_axis.y) * half.z
+    let wide = clot.vec.max(m.x_axis.x, -m.x_axis.x) * half.x + clot.vec.max(m.y_axis.x, -m.y_axis.x) * half.y + clot.vec.max(m.z_axis.x, -m.z_axis.x) * half.z
+    let tall = clot.vec.max(m.x_axis.y, -m.x_axis.y) * half.x + clot.vec.max(m.y_axis.y, -m.y_axis.y) * half.y + clot.vec.max(m.z_axis.y, -m.z_axis.y) * half.z
     let scale = 0.5 * side.to_f32()
     let x = (v.x + 1.0) * scale
     let y = (1.0 - v.y) * scale

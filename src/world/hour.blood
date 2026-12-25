@@ -108,12 +108,14 @@ priv fn strength(level: f32) -> f32 {
 pub fn Hour.colour(h: Hour, lamp: f32, sky: f32) -> math.Vec3 {
     let l = lamp / 15.0
     let white = 0.9 * (2.0 * l - 1.0) * (2.0 * l - 1.0)
-    let glow = WARM.add(math.Vec3.ONE.sub(WARM).scale(white)).scale(strength(lamp) * LAMP)
-    let c = math.Vec3.splat(AMBIENT).add(h.sky.scale(strength(sky))).add(glow).min(math.Vec3.ONE)
-    let most = std.f32.max(c.x, std.f32.max(c.y, c.z))
+    let one = math.Vec3 { x: 1.0, y: 1.0, z: 1.0 }
+    let glow = clot.vec.scale(clot.vec.add(WARM, clot.vec.scale(clot.vec.sub(one, WARM), white)), strength(lamp) * LAMP)
+    let c = clot.vec.add(clot.vec.add(math.Vec3 { x: AMBIENT, y: AMBIENT, z: AMBIENT }, clot.vec.scale(h.sky, strength(sky))), glow)
+    c = math.Vec3 { x: clot.vec.min(c.x, 1.0), y: clot.vec.min(c.y, 1.0), z: clot.vec.min(c.z, 1.0) }
+    let most = clot.vec.max(c.x, clot.vec.max(c.y, c.z))
     let dark = 1.0 - most
-    let lifted = c.scale((1.0 - dark * dark * dark * dark) / most)
-    c.add(lifted).scale(0.5 * (1.0 - h.least)).add(math.Vec3.splat(h.least))
+    let lifted = clot.vec.scale(c, (1.0 - dark * dark * dark * dark) / most)
+    clot.vec.add(clot.vec.scale(clot.vec.add(c, lifted), 0.5 * (1.0 - h.least)), math.Vec3 { x: h.least, y: h.least, z: h.least })
 }
 
 /// What light at a corner makes of the colours of a face there, without the sun. `shade` of 256 is that of its direction. In
@@ -122,9 +124,10 @@ pub fn Hour.tone(h: Hour, s: clot.light.Sample, shade: u32, wet: bool) -> math.V
     let c = h.colour(s.lamp, s.sky)
     if !wet {
         // The light of a lamp is as strong in the shadow, but under a bright sky nobody sees it.
-        let shaded = c.scale(h.shadow)
-        let more = h.colour(s.lamp, 0.0).sub(shaded).max(math.Vec3.ZERO)
-        c = shaded.add(more.scale(1.0 - strength(s.sky) * h.sky.x))
+        let shaded = clot.vec.scale(c, h.shadow)
+        let over = clot.vec.sub(h.colour(s.lamp, 0.0), shaded)
+        let more = math.Vec3 { x: clot.vec.max(over.x, 0.0), y: clot.vec.max(over.y, 0.0), z: clot.vec.max(over.z, 0.0) }
+        c = clot.vec.add(shaded, clot.vec.scale(more, 1.0 - strength(s.sky) * h.sky.x))
     }
-    c.scale(s.shade * shade.to_f32() / 256.0)
+    clot.vec.scale(c, s.shade * shade.to_f32() / 256.0)
 }
