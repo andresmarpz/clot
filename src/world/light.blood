@@ -31,48 +31,46 @@ const BLOCK: u64 = 32
 /// Blocks that a core packs at a time.
 const SHARE: u64 = 2048
 
-/// Packs both lights. Nothing can change them afterwards.
+/// Packs both lights. Nothing can change them afterwards. The sky's goes into the upper half of the lamps' and is let
+/// go before the blocks are gathered, so that no more is held than before.
 priv fn Field.pack(mut f: Field) needs { std.tasks.Tasks } {
+    let sky = std.mem.replace(mut f.sky, [])
+    std.tasks.par_for_chunks_mut(mut f.lamp, SHARE * BLOCK) { s, mut some =>
+        let from = sky.view_of()[s * SHARE * BLOCK..s * SHARE * BLOCK + some.len()]
+        for i in 0..some.len() { some[i] |= from[i] << 4 }
+    }
+    sky = []
     let n = f.lamp.len()
     let blocks = (n + BLOCK - 1) / BLOCK
     let shares: Vec<u64> = []
     for s in 0..(blocks + SHARE - 1) / SHARE { shares.push(s) }
-    // For each block a value that fills it, or with `OWN` where its bytes are among those of its share.
-    let OWN: u32 = 0x8000_0000
+    // For each block where the one with its value is, or that it has its own bytes. The last one may be shorter.
     let found = std.tasks.par_map(shares) { s =>
-        let places: Vec<u32> = Vec.with_capacity(SHARE)
-        let own: Vec<u8> = []
+        let out: Vec<u32> = Vec.with_capacity(SHARE)
         for k in s * SHARE..std.num.min((s + 1) * SHARE, blocks) {
-            let a = k * BLOCK
-            let b = std.num.min(a + BLOCK, n)
-            let lamp = f.lamp.view_of()[a..b]
-            let sky = f.sky.view_of()[a..b]
-            let first = lamp[0] | sky[0] << 4
+            let some = f.lamp.view_of()[k * BLOCK..std.num.min(k * BLOCK + BLOCK, n)]
             let other: u8 = 0
-            for i in 0..lamp.len() { other |= (lamp[i] | sky[i] << 4) ^ first }
-            if other == 0 {
-                places.push(first.to_u32() * BLOCK.to_u32())
-                continue
-            }
-            places.push(OWN | own.len().to_u32())
-            for i in 0..BLOCK { own.push(if i < lamp.len() { lamp[i] | sky[i] << 4 } else { 0 }) }
+            for v in some { other |= v ^ some[0] }
+            out.push(if other == 0 { some[0].to_u32() * BLOCK.to_u32() } else { OWN })
         }
-        (places, own)
+        out
     }
-    let room = 256 * BLOCK
-    for part in found { room += part.1.len() }
-    f.packed = Vec.with_capacity(room)
-    for v in 0u64..256 { for _ in 0..BLOCK { f.packed.push(v.to_u8()) } }
     f.places = Vec.with_capacity(blocks)
-    for part in found {
-        let base = f.packed.len().to_u32()
-        for p in part.0 { f.places.push(if p & OWN != 0 { base + (p & (OWN - 1)) } else { p }) }
-        f.packed.append_cloned(part.1)
+    for part in found { f.places.append_cloned(part) }
+    let own: u64 = 0
+    for p in f.places { if p == OWN { own += 1 } }
+    f.packed = Vec.with_capacity((256 + own) * BLOCK)
+    for v in 0u64..256 { for _ in 0..BLOCK { f.packed.push(v.to_u8()) } }
+    for k in 0..blocks {
+        if f.places[k] != OWN { continue }
+        f.places[k] = f.packed.len().to_u32()
+        for i in k * BLOCK..k * BLOCK + BLOCK { f.packed.push(if i < n { f.lamp[i] } else { 0 }) }
     }
     f.lamp = []
-    f.sky = []
 }
 
+/// A block of packed light that isn't one value throughout.
+const OWN: u32 = 0xffffffff
 /// The levels of a cell: of lamps, and of the sky.
 @inline(always)
 priv fn Field.lit_at(f: Field, i: u64) -> (u8, u8) {
