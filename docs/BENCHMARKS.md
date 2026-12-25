@@ -192,15 +192,16 @@ flights weren't drawn in real time.
 
 ## Where others are better
 
-- **Blockscope needs less memory for one small picture**: at 768 x 512 16 to 27 % less than Clot. `clot-flat` needs less
-  than Blockscope on four builds, and 3 % more on the citadel. At 1600 x 900 one picture needs 18 to 32 % less with Clot,
-  and a process kept open 24 to 58 % less.
-- **Blockscope is closest in time** when only the angle changes: skyfalls at 768 x 512 takes it 18.7 ms, and Clot 14.3.
+- **Blockscope needs less memory for one small picture**: at 768 x 512 16 to 27 % less than Clot. `clot-flat` needs
+  less than Blockscope on four builds, and 3 % more on the citadel. At 1600 x 900 one picture needs 18 to 32 % less
+  with Clot, and a process kept open 24 to 58 % less.
+- **Blockscope is closest in time** when only the angle changes: skyfalls at 768 x 512 takes it 18.7 ms, and Clot
+  14.3.
 
 ## From 0.4.0 to `500f54a`
 
-The same builds on the same Mac, with light and shadows, at 768 x 512. An edit that makes the build taller sets one block on
-top of its highest one, 20 times in a row; the camera then moves, so all of the picture is new:
+The same builds on the same Mac, with light and shadows, at 768 x 512. An edit that makes the build taller sets one
+block on top of its highest one, 20 times in a row; the camera then moves, so all of the picture is new:
 
 | Build | From nothing, ms | An edit, ms | A taller build, ms | One picture, MB | Kept open, MB |
 |---|---|---|---|---|---|
@@ -210,14 +211,14 @@ top of its highest one, 20 times in a row; the camera then moves, so all of the 
 | skyfalls | 101 → 61 | 3.5 → 3.4 | 41.6 → 36.1 | 214 → 160 | 249 → 235 |
 | harbour | 128 → 75 | 2.9 → 2.8 | 50.4 → 43.2 | 232 → 180 | 276 → 262 |
 
-A first picture now works out light, unpacks the file and places the blocks on all cores, lets go of what it is done with, and
-is written without waiting until the disk has it for good; the last of these alone is 8 to 9 ms. A new angle takes 1 to
-6 % longer than in 0.4.0, 1.1 ms at the most. The pictures aren't those of 0.4.0: far textures are smoother, and water and
-lava flow.
+A first picture now works out light, unpacks the file and places the blocks on all cores, lets go of what it is done
+with, and is written without waiting until the disk has it for good; the last of these alone is 8 to 9 ms. A new angle
+takes 1 to 6 % longer than in 0.4.0, 1.1 ms at the most. The pictures aren't those of 0.4.0: far textures are
+smoother, and water and lava flow.
 
-macOS keeps large blocks of memory that a program has given back, and counts them
-([an issue of Blood](https://github.com/anomalyco/blood/issues/5309)). That is most of what one picture takes more with Clot
-than with Blockscope.
+macOS keeps large blocks of memory that a program has given back, and counts them ([an issue of
+Blood](https://github.com/anomalyco/blood/issues/5309)). That is most of what one picture takes more with Clot than
+with Blockscope.
 
 ## From 0.2.1 to `b67e091`
 
