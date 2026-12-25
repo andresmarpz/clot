@@ -75,6 +75,11 @@ without a change in those that use it.
 
 Another view of the same build needs only the last picture and step 6.
 
+One picture alone, as `clot draw` makes it, keeps nothing for a second one. Its light is worked out in the scene's own
+grid and packed, the grid goes before the sun's picture is made, a layer of faces is one part, and unless names have to
+be found in the depths, the processor draws and shrinks a band at a time (`clot.raster.once`), so that the large
+picture is never there as a whole.
+
 ## Rules that hold it together
 
 - **The picture doesn't depend on how it was made**: not on the number of cores, nor on what was edited before. Quads

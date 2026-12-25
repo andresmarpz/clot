@@ -13,6 +13,8 @@
   leaves, vines, sugar cane and water in the colours of that biome, by the numbers of the game's jar. Plains as before if
   none is named.
 - In the live view the sides of grass blocks have the colour of the grass, not the fixed green below it.
+- One picture on the processor needs less memory, on our five large builds 26 to 31 % less at 768 x 512 and about a
+  third less at 1600 x 900.
 
 ## 0.3.0
 
