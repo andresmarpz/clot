@@ -626,7 +626,10 @@ pub fn Field.follow(mut f: Field, s: clot.scene.Scene) -> Option<Change> needs {
     if had.under(now) {
         // Grown or shrunk at the top: what changed is still known by the numbers of the cells.
         if now.size[1] > had.size[1] { f.raise(now.size[1]) }
-        if s.since(f.seen) is .Some(spots) {
+        // Many of a small grid are found quicker by comparing all of it, on all cores.
+        let known = s.since(f.seen)
+        if known is .Some(some) && some.len() * 128 > n { known = .None }
+        if known is .Some(spots) {
             let change = f.mend(s, move spots)
             if now.size[1] < had.size[1] {
                 f.raise(now.size[1])
