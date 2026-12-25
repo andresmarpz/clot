@@ -65,7 +65,7 @@ struct Answer {
 
 priv fn only(text: str) -> Answer { Answer { text: text.clone(), picture: [] } }
 
-priv fn picture(mut s: clot.studio.Studio, args: Vec<str>) -> Answer needs { std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error } {
+priv fn picture(mut s: clot.studio.Studio, args: Vec<str>) -> Answer needs { clot.room.Pages, std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error } {
     let steps = clot.steps.Steps.new()
     let sized = false
     for a in args { sized = sized || a == "--size" }
@@ -93,7 +93,7 @@ priv fn live(s: clot.studio.Studio) needs { std.sys.Clock, std.sys.Fs } fails { 
     if s.live.len() > 0 && s.build.extent() is .Some(_) { std.sys.Fs.write_atomic(s.live, s.bytes(now())?)? }
 }
 
-priv fn opened(mut s: clot.studio.Studio, c: std.json.Cursor) -> Answer needs { std.tasks.Tasks, std.sys.Fs } fails { clot.Bad, clot.assets.Error, std.json.Bad, std.sys.IoError } {
+priv fn opened(mut s: clot.studio.Studio, c: std.json.Cursor) -> Answer needs { clot.room.Pages, std.tasks.Tasks, std.sys.Fs } fails { clot.Bad, clot.assets.Error, std.json.Bad, std.sys.IoError } {
     let file = c.field("file")?.as_str()?
     if !file.ends_with(".litematic") { fail bad("a build is a file that ends in .litematic, not $file") }
     if s.at != s.saved && (word(c, "discard")? ?? "") != "true" { fail bad("${s.file} is still open and has changes that are not saved; save it, or open with discard") }
@@ -107,7 +107,7 @@ priv fn opened(mut s: clot.studio.Studio, c: std.json.Cursor) -> Answer needs { 
     only("$said${s.doubts()?}")
 }
 
-priv fn call(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> Answer needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error, std.json.Bad, std.sys.IoError } {
+priv fn call(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> Answer needs { clot.room.Pages, std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error, std.json.Bad, std.sys.IoError } {
     if name == "open" {
         // A page that is open already shows the new build by itself.
         let link = if s.link.len() > 0 && !s.seen { "\nlive view for the player: ${s.link}" } else { "" }
@@ -174,7 +174,7 @@ priv fn call(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> Answer
 
 /// The message with the result of a call. What goes wrong in a tool is an answer too: the agent can do better the next
 /// time. It is written into one string from the start, as a picture makes it long.
-priv fn called(mut s: clot.studio.Studio, id: str, name: str, c: std.json.Cursor) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks, clot.gpu.Screen } {
+priv fn called(mut s: clot.studio.Studio, id: str, name: str, c: std.json.Cursor) -> str needs { clot.room.Pages, std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks, clot.gpu.Screen } {
     let failed = false
     let a = call(mut s, name, c) catch {
         clot.Bad { why } => {
@@ -212,7 +212,7 @@ priv fn called(mut s: clot.studio.Studio, id: str, name: str, c: std.json.Cursor
 }
 
 /// The answer to one message, or nothing if it wants none.
-pub fn reply(mut s: clot.studio.Studio, line: [u8]) -> Option<str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks, clot.gpu.Screen } {
+pub fn reply(mut s: clot.studio.Studio, line: [u8]) -> Option<str> needs { clot.room.Pages, std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks, clot.gpu.Screen } {
     let id = "null"
     let result = ""
     try {
@@ -245,7 +245,7 @@ pub fn reply(mut s: clot.studio.Studio, line: [u8]) -> Option<str> needs { std.s
 }
 
 /// Answers messages until the input ends, and wakes the live view after each.
-pub fn serve(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Option<std.sys.Waker>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, std.io.TooLong } {
+pub fn serve(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Option<std.sys.Waker>) needs { clot.room.Pages, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, std.io.TooLong } {
     let first = true
     let lines = std.io.StdinLineReader.new(std.io.Options.bounded(LONGEST))
     while lines.next_line_bytes()? is .Some(line) {

@@ -115,7 +115,7 @@ priv fn Studio.note(mut s: Studio, text: str) {
 pub fn Studio.begin(mut s: Studio, file: str) { s.take(clot.build.new([1, 1, 1]), file) }
 
 /// Opens the bytes of a file, and says what is in it.
-pub fn Studio.open(mut s: Studio, file: str, bytes: [u8], origin: Option<[i64; 3]>) -> str needs { std.tasks.Tasks } fails { clot.Bad } {
+pub fn Studio.open(mut s: Studio, file: str, bytes: [u8], origin: Option<[i64; 3]>) -> str needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad } {
     let read = clot.litematic.open(bytes) catch { e => fail bad("$file: ${clot.litematic.why(e)}") }
     let .Some(b) = clot.build.from(move read, origin) else { fail bad("$file is too large to edit; `clot draw` may still draw it") }
     s.take(move b, file)
@@ -296,7 +296,7 @@ priv fn sheet(list: Vec<clot.picture.Canvas>) -> clot.picture.Canvas {
 }
 
 /// Draws the build with the options of `clot draw`, of which `--view` may name up to four, with commas between them.
-pub fn Studio.look(mut s: Studio, args: Vec<str>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error } {
+pub fn Studio.look(mut s: Studio, args: Vec<str>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { clot.room.Pages, std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error } {
     if s.build.extent() is .None { fail bad("the build is empty; there is nothing to see") }
     let words: Vec<str> = ["", "build", "picture.png"]
     let views: Vec<str> = ["south-east"]
@@ -340,7 +340,7 @@ pub fn Studio.look(mut s: Studio, args: Vec<str>, mut steps: clot.steps.Steps) -
 }
 
 /// Makes ready what a window shows of the build. The options get the place that coordinates count from.
-pub fn Studio.prepare(mut s: Studio, mut o: clot.options.Options, mut steps: clot.steps.Steps) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+pub fn Studio.prepare(mut s: Studio, mut o: clot.options.Options, mut steps: clot.steps.Steps) needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     o.origin = .Some(s.show(.None, false, mut steps)?)
     s.held.ready(o, mut s.lib, mut s.scene, true, mut steps)?
 }
@@ -396,7 +396,7 @@ pub fn Studio.has_news(s: Studio, a: Ask) -> bool {
 }
 
 /// What a page needs to show the build as it is now. `run` names this server.
-pub fn Studio.news(mut s: Studio, run: str, a: Ask) -> Vec<Vec<u8>> needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+pub fn Studio.news(mut s: Studio, run: str, a: Ask) -> Vec<Vec<u8>> needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let steps = clot.steps.Steps.new()
     let edits: Vec<(u64, str)> = []
     for e in s.page.log { if e.0 > a.change { edits.push((e.0, e.1.clone())) } }

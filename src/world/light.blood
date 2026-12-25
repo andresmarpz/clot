@@ -35,7 +35,7 @@ const SHARE: u64 = 2048
 
 /// Packs both lights, on all cores and in one pass, as reading and writing the whole grid again would take as long as
 /// filling it. Nothing can change them afterwards.
-priv fn Field.pack(mut f: Field) needs { std.tasks.Tasks } {
+priv fn Field.pack(mut f: Field) needs { clot.room.Pages, std.tasks.Tasks } {
     let n = f.lamp.len()
     let blocks = (n + BLOCK - 1) / BLOCK
     let shares: Vec<u64> = []
@@ -65,8 +65,8 @@ priv fn Field.pack(mut f: Field) needs { std.tasks.Tasks } {
         }
         (move places, own.slice(0, used))
     }
-    f.lamp = []
-    f.sky = []
+    clot.room.bytes(std.mem.replace(mut f.lamp, []))
+    clot.room.bytes(std.mem.replace(mut f.sky, []))
     let size = 256 * BLOCK
     for part in found { size += part.1.len() }
     f.places = Vec.with_capacity(blocks)
@@ -102,7 +102,7 @@ pub struct Sample {
 
 /// Gives up the grid of the blocks, which is that of its scene as long as no cut took any and none changed. For the
 /// faces of one picture it is read from the scene then. Such a light can't follow changes.
-pub fn Field.spare(mut f: Field) { f.cells = clot.cells.new() }
+pub fn Field.spare(mut f: Field) needs { clot.room.Pages } { clot.cells.drop(std.mem.replace(mut f.cells, clot.cells.new())) }
 
 /// The grid to read blocks from, for `on` and `on_fluid`.
 pub fn Field.over(f: Field, s: clot.scene.Scene) -> view clot.cells.Cells from { f, s } {
@@ -347,7 +347,7 @@ pub fn both(s: clot.scene.Scene) -> Field needs { std.tasks.Tasks } {
 /// Both lights for one picture, after which nobody follows changes. They are worked out in the scene's own grid, which
 /// it has back afterwards, so that so many millions of cells are there once, and are packed for the faces. Without a cut
 /// the light keeps no grid, as `spare` leaves it.
-pub fn one_picture(mut s: clot.scene.Scene) -> Field needs { std.tasks.Tasks } {
+pub fn one_picture(mut s: clot.scene.Scene) -> Field needs { clot.room.Pages, std.tasks.Tasks } {
     let all = grid_of(s, std.mem.replace(mut s.cells, clot.cells.new()))
     if !cuts(s) {
         let f = worked(move all, .None, s.cut)

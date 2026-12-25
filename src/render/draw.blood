@@ -300,13 +300,13 @@ priv fn same_places(a: clot.mesh.Mesh, b: clot.mesh.Mesh) -> bool {
 }
 
 /// Everything from the bytes of the files to the picture, with what there is to say about it.
-pub fn picture(given: clot.options.Options, jar: [u8], file: [u8]) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+pub fn picture(given: clot.options.Options, jar: [u8], file: [u8]) -> (clot.picture.Canvas, str) needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let steps = clot.steps.Steps.new()
     show(given, clot.assets.open(jar)?, file, mut steps)?
 }
 
 /// The same from the opened jar, with a note of how long each step took.
-pub fn show(given: clot.options.Options, move files: clot.jar.Jar, file: [u8], mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+pub fn show(given: clot.options.Options, move files: clot.jar.Jar, file: [u8], mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let (o, l, s, font) = staged(given, move files, file, mut steps)?
     let held = nothing_held()
     held.pictures.off = true
@@ -315,7 +315,7 @@ pub fn show(given: clot.options.Options, move files: clot.jar.Jar, file: [u8], m
 }
 
 /// The same from the graphics card.
-pub fn show_on(mut card: clot.gpu.Card, given: clot.options.Options, move files: clot.jar.Jar, file: [u8], mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error } {
+pub fn show_on(mut card: clot.gpu.Card, given: clot.options.Options, move files: clot.jar.Jar, file: [u8], mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { clot.room.Pages, std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error } {
     let (o, l, s, font) = staged(given, move files, file, mut steps)?
     let held = nothing_held()
     held.pictures.off = true
@@ -324,14 +324,14 @@ pub fn show_on(mut card: clot.gpu.Card, given: clot.options.Options, move files:
 }
 
 /// Lets go of what only a second picture would need, or names at corners.
-priv fn spare(o: clot.options.Options, d: clot.scene.Drawing, mut s: clot.scene.Scene) fails { clot.Bad } {
+priv fn spare(o: clot.options.Options, d: clot.scene.Drawing, mut s: clot.scene.Scene) needs { clot.room.Pages } fails { clot.Bad } {
     // Without a face there is nothing to aim at, which the picture says.
     if o.grid || d.count() == 0 { return }
     s.spare(camera(o, d, (0.0, 0.0))?.0.eye)
 }
 
 /// Reads all that a picture needs. The options come back with the origin that the file names.
-priv fn staged(given: clot.options.Options, move files: clot.jar.Jar, file: [u8], mut steps: clot.steps.Steps) -> (clot.options.Options, clot.bake.Library, clot.scene.Scene, Option<clot.font.Font>) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+priv fn staged(given: clot.options.Options, move files: clot.jar.Jar, file: [u8], mut steps: clot.steps.Steps) -> (clot.options.Options, clot.bake.Library, clot.scene.Scene, Option<clot.font.Font>) needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let o = given.clone()
     let read = clot.litematic.open(file) catch { e => fail bad("${o.file}: ${clot.litematic.why(e)}") }
     if o.origin is .None && read.origin is .Some(p) {
@@ -400,7 +400,7 @@ pub fn Held.forget(mut h: Held) {
 pub fn hour_of(o: clot.options.Options) -> clot.hour.Hour { if o.flat { clot.hour.flat() } else { clot.hour.named(o.time ?? "day") ?? clot.hour.flat() } }
 
 /// Makes what the options need, unless it is held already. Whoever changes the scene has to empty the key.
-pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library, mut s: clot.scene.Scene, card: bool, mut steps: clot.steps.Steps) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library, mut s: clot.scene.Scene, card: bool, mut steps: clot.steps.Steps) needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let cut = if o.cut is .Some(y) { std.num.max(y - base(o)[1], -1) } else { std.i64.MAX }
     let key = "$cut ${o.time ?? "day"} ${o.flat} ${o.dark} $card"
     if h.key == key { return }

@@ -1,7 +1,7 @@
 /// Which command is meant.
 namespace clot.cli
 
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen, std.Unsafe, clot.win.Kernel, clot.win.Call } fails { std.sys.IoError, clot.Bad } {
+pub fn run(args: Vec<str>) -> u8 needs { clot.room.Pages, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen, std.Unsafe, clot.win.Kernel, clot.win.Call } fails { std.sys.IoError, clot.Bad } {
     let n = args.len()
     if n == 2 && args[0] == "info" {
         info(args[1])?

@@ -126,7 +126,7 @@ test "standing banners and heads turn clockwise from south and from north" {
 }
 
 /// The compound of a block as text, read from a whole file.
-priv fn told(data: str) -> str needs { std.tasks.Tasks } fails { clot.litematic.Error } {
+priv fn told(data: str) -> str needs { clot.room.Pages, std.tasks.Tasks } fails { clot.litematic.Error } {
     let b = clot.sample.begin()
     clot.sample.put_region_with(mut b, "one", [0, 0, 0], [1, 1, 1], ["red_banner[rotation=0]"], clot.sample.Extras { tiles: ["{'x':0,'y':0,'z':0,$data}"] })
     let r = clot.litematic.read(clot.sample.close(mut b))?
@@ -134,7 +134,7 @@ priv fn told(data: str) -> str needs { std.tasks.Tasks } fails { clot.litematic.
 }
 
 test "patterns and sherds are read in the forms that files have" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         assert told("'patterns':[{'pattern':'minecraft:stripe_top','color':'red'},{'pattern':'mod:x','color':'blue'}]")? == "banner\nstripe_top red\nmod:x blue"
         assert told("'patterns':[]")? == "" && told("'Items':[]")? == "" && told("'patterns':3")? == ""
         let list = "'sherds':['minecraft:brick','minecraft:heart_pottery_sherd','minecraft:brick','minecraft:brick']"
@@ -182,7 +182,7 @@ test "a pot has each sherd at its own side" {
 }
 
 test "only the block with the data gets its looks, also in a region with a negative size" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let b = clot.sample.begin()
         let row: Vec<str> = ["red_banner[rotation=0]", "red_banner[rotation=0]", "red_banner[rotation=0]"]
         clot.sample.put_region_with(mut b, "one", [5, 0, 0], [-3, 1, 1], row, clot.sample.Extras { tiles: ["{'x':2,'y':0,'z':0,'patterns':[{'pattern':'stripe_top','color':'blue'}]}", "{'x':9,'y':0,'z':0,'patterns':[{'pattern':'stripe_top','color':'blue'}]}"] })

@@ -250,7 +250,7 @@ priv fn Guest.serve(mut g: Guest, desk: std.sync.Shared<std.sync.Mutex<Desk>>, r
 }
 
 /// Gives a waiting page what is new, if there is something, or tells it that there is nothing.
-priv fn Guest.update(mut g: Guest, desk: std.sync.Shared<std.sync.Mutex<Desk>>, run: str) needs { std.tasks.Tasks, std.sys.Clock } {
+priv fn Guest.update(mut g: Guest, desk: std.sync.Shared<std.sync.Mutex<Desk>>, run: str) needs { clot.room.Pages, std.tasks.Tasks, std.sys.Clock } {
     let .Some(a) = g.asks.clone() else { return }
     let why = ""
     let news: Vec<Vec<u8>> = desk.with_mutex { mut d =>
@@ -282,7 +282,7 @@ priv fn Guest.update(mut g: Guest, desk: std.sync.Shared<std.sync.Mutex<Desk>>, 
 }
 
 /// Serves until the desk says that all is over.
-pub fn run(move door: Door, desk: std.sync.Shared<std.sync.Mutex<Desk>>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+pub fn run(move door: Door, desk: std.sync.Shared<std.sync.Mutex<Desk>>) needs { clot.room.Pages, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
     let name = "${std.sys.Clock.now()}"
     let guests: Vec<Guest> = []
     let next = WAKER + 1

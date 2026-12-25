@@ -16,6 +16,9 @@ pub fn filled(n: u64, v: u32) -> Cells { Cells { low: Vec.filled(n, v.to_u16()),
 
 pub fn with_capacity(n: u64) -> Cells { Cells { low: Vec.with_capacity(n), high: [] } }
 
+/// Lets go of a grid that nobody needs any more, and of its memory at once.
+pub fn drop(move c: Cells) needs { clot.room.Pages } { clot.room.words(std.mem.replace(mut c.low, [])) }
+
 pub fn of(list: [u32]) -> Cells {
     let out = with_capacity(list.len())
     for v in list { out.push(v) }

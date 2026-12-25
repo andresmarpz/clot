@@ -97,14 +97,14 @@ priv fn hue(p: u32) -> str {
     out
 }
 
-priv fn middle(state: str, view_name: str) -> str needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
+priv fn middle(state: str, view_name: str) -> str needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
     let o = args(["--view", view_name.clone(), "--pitch", "0"])?
     let (c, _) = picture(o, small_jar()?, one([0, 0, 0], [1, 1, 1], [state.clone()]))?
     hue(pixel(c, 32, 32))
 }
 
 test "every side of a block is seen from its own side" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         assert middle("die[facing=north]", "north")? == "r"
         assert middle("die[facing=north]", "south")? == "g"
         assert middle("die[facing=north]", "west")? == "r"
@@ -113,7 +113,7 @@ test "every side of a block is seen from its own side" {
 }
 
 test "a block turned to the east shows its north side there" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         assert middle("die[facing=east]", "east")? == "r"
         assert middle("die[facing=east]", "south")? == "b"
         assert middle("die[facing=east]", "west")? == "g"
@@ -121,7 +121,7 @@ test "a block turned to the east shows its north side there" {
 }
 
 test "a block turned a quarter about x faces down, and its back is above" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // As the blockstate files of the game turn a piston that faces down.
         let (c, _) = picture(clot.options.read(["g.jar", "a.litematic", "a.png", "--size", "64x64", "--view", "top", "--flat"])?, small_jar()?, one([0, 0, 0], [1, 1, 1], ["die[facing=down]"]))?
         assert hue(pixel(c, 32, 32)) == "g"
@@ -129,7 +129,7 @@ test "a block turned a quarter about x faces down, and its back is above" {
 }
 
 test "with uvlock a texture stays upright when its block is turned over" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let free = picture(args(["--view", "south", "--pitch", "0"])?, small_jar()?, one([0, 0, 0], [1, 1, 1], ["striped[lock=false]"]))?
         assert hue(pixel(free.0, 32, 20)) == "b" && hue(pixel(free.0, 32, 44)) == "r"
         let locked = picture(args(["--view", "south", "--pitch", "0"])?, small_jar()?, one([0, 0, 0], [1, 1, 1], ["striped[lock=true]"]))?
@@ -143,7 +143,7 @@ priv fn corner_marks() -> Vec<str> {
 }
 
 test "a map has north at the top and east at the right, not mirrored" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let o = clot.options.read(["g.jar", "a.litematic", "a.png", "--size", "60x40", "--view", "top", "--flat"])?
         let (c, said) = picture(o, small_jar()?, one([0, 0, 0], [3, 1, 2], corner_marks()))?
         // Three blocks in the upper half, one at the left in the lower half.
@@ -155,7 +155,7 @@ test "a map has north at the top and east at the right, not mirrored" {
 }
 
 test "seen from the south, east is at the right; from the north, at the left" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // One block at the west end and two at the east end, with the sky between them.
         let row: Vec<str> = ["die[facing=north]", "air", "die[facing=north]", "die[facing=north]"]
         let (south, _) = picture(args(["--view", "south", "--pitch", "0"])?, small_jar()?, one([0, 0, 0], [4, 1, 1], row))?
@@ -166,7 +166,7 @@ test "seen from the south, east is at the right; from the north, at the left" {
 }
 
 test "a region with a negative size reaches back from its position" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let b = clot.sample.begin()
         clot.sample.put_region(mut b, "a", [10, 5, 10], [1, 1, 1], ["die[facing=north]"])
         // From 12 back to 11, east of the first; its first cell is the one at 11.
@@ -181,7 +181,7 @@ test "a region with a negative size reaches back from its position" {
     }
 }
 
-priv fn quads(size: [i64; 3], cells: Vec<str>, cut: i64) -> u64 needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn quads(size: [i64; 3], cells: Vec<str>, cut: i64) -> u64 needs { clot.room.Pages, std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let l = clot.bake.Library.new(clot.assets.open(small_jar()?)?)
     let s = clot.scene.build(mut l, clot.litematic.read(one([0, 0, 0], size, cells))?, cut)?
     let d = s.draw(mut l)?
@@ -189,7 +189,7 @@ priv fn quads(size: [i64; 3], cells: Vec<str>, cut: i64) -> u64 needs { std.task
 }
 
 test "faces between full blocks are left out, and no others" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         assert quads([1, 1, 1], ["die[facing=north]"], 9)? == 6
         assert quads([2, 1, 1], ["die[facing=north]", "die[facing=east]"], 9)? == 10
         // The slab hides nothing of the block beside it, but loses its own side to it.
@@ -204,7 +204,7 @@ test "faces between full blocks are left out, and no others" {
 }
 
 test "a lake is closed: only its surface and its rim are drawn, without seams" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let still = quads([3, 1, 3], Vec.filled(9, "water"), 9)?
         // Nine tops, nine bottoms and twelve sides.
         assert still == 30
@@ -215,7 +215,7 @@ test "a lake is closed: only its surface and its rim are drawn, without seams" {
 }
 
 test "of two glasses the nearer one gives the colour, from every side" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // Blue at the west, north and bottom, red at the other end, one block of air between them.
         let ends: Vec<str> = ["blue_glass", "air", "red_glass"]
         let looks: [(str, [i64; 3], str); 5] = [("west", [3, 1, 1], "b"), ("east", [3, 1, 1], "r"), ("north", [1, 1, 3], "b"), ("south", [1, 1, 3], "r"), ("top", [1, 3, 1], "r")]
@@ -229,7 +229,7 @@ test "of two glasses the nearer one gives the colour, from every side" {
 }
 
 /// The colour of the middle of a pool of 3 x 3 with this much water over a white floor, from above.
-priv fn pool(depth: i64) -> u32 needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
+priv fn pool(depth: i64) -> u32 needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
     let cells: Vec<str> = Vec.filled(9, "die[facing=north]")
     for _ in 0..depth * 9 { cells.push("water") }
     let (c, _) = picture(args(["--view", "top", "--flat"])?, small_jar()?, one([0, 0, 0], [3, depth + 1, 3], cells))?
@@ -237,7 +237,7 @@ priv fn pool(depth: i64) -> u32 needs { std.tasks.Tasks } fails { clot.Bad, clot
 }
 
 test "deep water is darker than shallow water" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let one_deep = pool(1)?
         let three = pool(3)?
         let seven = pool(7)?
@@ -246,7 +246,7 @@ test "deep water is darker than shallow water" {
 }
 
 test "a waterlogged block has water around it once, and none is lost beside it" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // Three tops, three bottoms, eight sides.
         assert quads([3, 1, 1], ["water", "water", "water"], 9)? == 14
         // The slab adds its six faces and closes the bottom of its water. Between the three there is no wall of water.
@@ -260,14 +260,14 @@ test "a waterlogged block has water around it once, and none is lost beside it" 
 }
 
 test "a cut leaves out all above it and opens what it covered" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         assert quads([1, 3, 1], ["die[facing=north]", "die[facing=north]", "die[facing=north]"], 9)? == 14
         assert quads([1, 3, 1], ["die[facing=north]", "die[facing=north]", "die[facing=north]"], 0)? == 6
     }
 }
 
 test "a block without a model is a box and is named, and so is one that nobody knows" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let (c, said) = picture(args([])?, small_jar()?, one([0, 0, 0], [2, 1, 1], ["ghost", "mod:thing"]))?
         assert said.contains("no model for them: 1 ghost")
         assert said.contains("doesn't know such a block or state: 1 mod:thing")
@@ -278,7 +278,7 @@ test "a block without a model is a box and is named, and so is one that nobody k
 }
 
 test "the picture fits the build from every side" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let cells: Vec<str> = Vec.filled(5 * 9 * 3, "die[facing=north]")
         for name in ["north", "south", "west", "east", "north-west", "north-east", "south-west", "south-east", "top"] {
             let (c, _) = picture(args(["--view", name.clone()])?, small_jar()?, one([0, 0, 0], [5, 9, 3], cells))?
@@ -304,7 +304,7 @@ test "the picture fits the build from every side" {
 }
 
 test "the eye can stand inside, and is told when it is in a block" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // A room of 3 x 3 x 3 with one block in the middle of its east wall that is turned.
         let cells: Vec<str> = Vec.filled(27, "die[facing=north]")
         cells[13] = "air"
@@ -339,7 +339,7 @@ priv fn stage() -> Vec<u8> {
 }
 
 /// What a name at a block points at, in the picture before it is shrunk: its colour, or none if it is hidden.
-priv fn pointed(view_name: str, at: [i64; 3]) -> str needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn pointed(view_name: str, at: [i64; 3]) -> str needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let o = args(["--view", view_name.clone()])?
     let l = clot.bake.Library.new(clot.assets.open(small_jar()?)?)
     let s = clot.scene.build(mut l, clot.litematic.read(stage())?, 9)?
@@ -353,7 +353,7 @@ priv fn pointed(view_name: str, at: [i64; 3]) -> str needs { std.tasks.Tasks } f
 }
 
 test "a name points at its own block in every view, not at its neighbour or its mirror image" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         for name in ["north", "south", "west", "east", "north-west", "north-east", "south-west", "south-east", "top"] {
             assert pointed(name, [5, 1, 2])? == "g"
             assert pointed(name, [6, 1, 0])? == "b"
@@ -365,7 +365,7 @@ test "a name points at its own block in every view, not at its neighbour or its 
 }
 
 test "the corners are named by the block on top of them, in the coordinates of the player" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         for origin in [[0i64, 0, 0], [-120i64, 63, 300]] {
             let o = args(["--grid", "--origin", triple(origin)])?
             let l = clot.bake.Library.new(clot.assets.open(small_jar()?)?)
@@ -396,7 +396,7 @@ priv fn patch(c: clot.picture.Canvas, channel: u32) -> [u64; 4] {
 }
 
 test "the rulers of a map have their white fields at the numbered blocks, on all four sides" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // The green block is at 105,65,-20 then, and the only one with a multiple of five along both axes but 100,64,-20.
         let list: Vec<str> = ["g.jar", "a.litematic", "a.png", "--size", "400x300", "--view", "top", "--grid", "5", "--origin", "100,64,-22", "--flat"]
         let (c, said) = picture(clot.options.read(list)?, small_jar()?, stage())?
@@ -428,7 +428,7 @@ test "the rulers of a map have their white fields at the numbered blocks, on all
 }
 
 test "with an origin the eye, its aim and the cut are given in the world" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let near = picture(args(["--from", "1.5,3.5,4", "--to", "5.5,1,2"])?, small_jar()?, stage())?
         let far = picture(args(["--from", "20000001.5,67.5,-19999996", "--to", "20000005.5,65,-19999998", "--origin", "20000000,64,-20000000"])?, small_jar()?, stage())?
         assert near.0.colour == far.0.colour
@@ -448,7 +448,7 @@ priv fn stood_there(more: str) -> Vec<u8> {
 }
 
 test "without --origin the place comes from the file, and --origin wins over it" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let there = "{'Psychomode':{'Origin':{'x':100,'y':60,'z':-200}}}"
         // Position 0,0,0 of the file was at 100,60,-200, so its lowest corner was at 108,62,-203.
         let (c, said) = picture(args(["--view", "top", "--label", "109,62,-202=green"])?, small_jar()?, stood_there(there))?
@@ -466,7 +466,7 @@ test "without --origin the place comes from the file, and --origin wins over it"
 }
 
 test "a cut is a height in the world if the file says where it stood" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let there = stood_there("{'Psychomode':{'Origin':{'x':100,'y':60,'z':-200}}}")
         let (low, _) = picture(args(["--cut", "62"])?, small_jar()?, there)?
         let (same, _) = picture(args(["--cut", "0"])?, small_jar()?, stood_there("{}"))?
@@ -476,7 +476,7 @@ test "a cut is a height in the world if the file says where it stood" {
 }
 
 test "of a cell with structure_void nothing is said, and what lies there in another region is seen" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         assert quads([2, 1, 1], ["die[facing=north]", "structure_void"], 9)? == 6
         let (_, said) = picture(args([])?, small_jar()?, one([0, 0, 0], [2, 1, 1], ["die[facing=north]", "structure_void"]))?
         assert !said.contains("structure_void") && !said.contains("not drawn")
@@ -490,7 +490,7 @@ test "of a cell with structure_void nothing is said, and what lies there in anot
 }
 
 test "labels are found by the coordinates of the player, and those that can't be seen are told" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let o = args(["--view", "top", "--origin", "100,64,-22", "--label", "105,65,-20=green", "--label", "105,64,-20 = under it", "--label", "5,1,2=lost"])?
         clot.options.more_labels(mut o, "l.txt", std.bytes.of_str("\u{feff}# rooms\r\n\r\n101,64,-19=a floor = b\r\n"))?
         assert o.labels.len() == 4 && o.labels[3].text == "a floor = b" && o.labels[3].at == [101i64, 64, -19]
@@ -502,7 +502,7 @@ test "labels are found by the coordinates of the player, and those that can't be
 }
 
 test "what lies in water or behind glass is not hidden" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         for cover in ["water", "blue_glass"] {
             let (_, said) = picture(args(["--view", "top", "--label", "0,0,0=bed"])?, small_jar()?, one([0, 0, 0], [1, 2, 1], ["die[facing=north]", cover.clone()]))?
             assert !said.contains("hidden")
@@ -537,7 +537,7 @@ priv fn refused(list: Vec<str>) -> str {
 }
 
 /// What is said against a cut, which only the file can decide; more options may follow the height.
-priv fn cut_refused(cut: str, file: Vec<u8>) -> str needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
+priv fn cut_refused(cut: str, file: Vec<u8>) -> str needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
     let list: Vec<str> = ["--cut"]
     for word in cut.split(" ") { list.push(word.clone()) }
     let o = args(list)?
@@ -552,7 +552,7 @@ priv fn cut_refused(cut: str, file: Vec<u8>) -> str needs { std.tasks.Tasks } fa
 }
 
 test "a cut below the lowest layer is refused with the height of that layer" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         assert cut_refused("-1", stage())?.contains("lowest layer is 0")
         assert cut_refused("63 --origin 0,64,0", stage())?.contains("lowest layer is 64")
         assert cut_refused("-60 --origin 0,-60,0", stage())? == ""
@@ -581,7 +581,7 @@ test "wrong options are refused with what is right" {
 }
 
 test "the sample has every row, and its mark in the north-west corner" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let regions = clot.litematic.read(clot.sample.file())?
         assert regions.len() == 2
         // The mark is given from its far corner, with negative sizes, and lies on the floor of the rows.
@@ -591,7 +591,7 @@ test "the sample has every row, and its mark in the north-west corner" {
 }
 
 /// The same picture from a scene and a light that keep all they have.
-priv fn kept(o: clot.options.Options, file: [u8]) -> clot.picture.Canvas needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
+priv fn kept(o: clot.options.Options, file: [u8]) -> clot.picture.Canvas needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
     let steps = clot.steps.Steps.new()
     let (o, l, s, font) = staged(o, clot.assets.open(small_jar()?)?, file, mut steps)?
     let held = nothing_held()
@@ -601,7 +601,7 @@ priv fn kept(o: clot.options.Options, file: [u8]) -> clot.picture.Canvas needs {
 }
 
 test "one picture alone, which lets go of grids early, is that of a build which keeps them" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let cells: Vec<str> = Vec.filled(7 * 6 * 7, "air")
         for y in 0u64..6 {
             for z in 0u64..7 {

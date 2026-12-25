@@ -80,7 +80,7 @@ test "areas are filled, and the build grows to the west without new coordinates"
 }
 
 test "walls have no floor, a box has one, and both are empty inside" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let s = studio()?
         s.edit("walls 0..3,0..3,0..3 stone\nbox 10..13,0..3,0..3 stone")?
         assert s.answer("list 0..3,0..3,0..3")? == "48 stone\n"
@@ -167,7 +167,7 @@ test "replace keeps what the new block has too, and changes the wood of all" {
 }
 
 test "a turned copy turns its blocks, a mirrored one too" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let s = studio()?
         s.edit("fill 0,0,0 oak_stairs[north]\nfill 1,0,0 oak_log[x]\ncopy 0..1,0,0 10,0,0 rot90\ncopy 0..1,0,0 20,0,0 flipx\ncopy 0..1,0,0 30,0,0 flipz")?
         assert at(s, 10, 0, 0).starts_with("oak_stairs[facing=east") && at(s, 10, 0, 1) == "oak_log[axis=z]"
@@ -202,7 +202,7 @@ test "a roof goes up from both sides to a ridge, with its gables filled" {
 }
 
 test "maps and faces are read as they look" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let s = studio()?
         s.edit("map 0,0,0 #=stone p=oak_planks\n##.\n p\n/\n#\nend\nface 10,0,0 x #=stone D=oak_door[south]\n###\n#.#\n#D#\nend")?
         assert at(s, 0, 0, 0) == "stone" && at(s, 1, 0, 1) == "oak_planks" && at(s, 0, 0, 1) == "air" && at(s, 0, 1, 0) == "stone"
@@ -212,7 +212,7 @@ test "maps and faces are read as they look" {
 }
 
 test "round shapes are round, and hollow ones closed" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let s = studio()?
         s.edit("ball 0,0,0 3 stone")?
         let whole = s.answer("list")?
@@ -225,7 +225,7 @@ test "round shapes are round, and hollow ones closed" {
 }
 
 test "a file has all blocks, words on signs and the place to count from when it is read again" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let s = studio()?
         s.edit("fill -3..2,1..2,0..4 60%stone,40%oak_planks\nfill 0,3,0 oak_sign[rotation=4]\nsign 0,3,0 Hello|you & me")?
         let bytes = s.bytes(1000)?
@@ -243,7 +243,7 @@ test "a file has all blocks, words on signs and the place to count from when it 
 }
 
 test "a file names every property of its blocks, and they are matched by name as before" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let s = studio()?
         s.edit("fill 0,0,0 oak_log\nfill 1,0,0 oak_log[y]\nfill 2,0,0 oak_log[x]\nfill 3,0,0 oak_slab\nfill 4,0,0 stone\nfill 5,0,0 mod:thing")?
         assert at(s, 0, 0, 0) == "oak_log" && at(s, 3, 0, 0) == "oak_slab"
@@ -261,7 +261,7 @@ test "a file names every property of its blocks, and they are matched by name as
 }
 
 test "an open build is drawn, joined, turned and asked as its file opened again" {
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks } {
         let s = studio()?
         s.edit("fill 0,0,0 oak_stairs\nfill 2,0,0 oak_slab\nfill 4,0,0 oak_log\nfill 6,0,0 lantern\nfill 8,0,0 oak_fence")?
         let t = studio()?
@@ -280,7 +280,7 @@ test "an open build is drawn, joined, turned and asked as its file opened again"
 }
 
 test "with an origin the coordinates are those of the world, in the file as well" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let s = studio()?
         s.edit("fill 0,0,0 stone")?
         let t = studio()?
@@ -293,7 +293,7 @@ test "with an origin the coordinates are those of the world, in the file as well
 }
 
 test "the picture after a change is that of a new build of the same blocks" {
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks } {
         let steps = clot.steps.Steps.new()
         let size: Vec<str> = ["--size", "160x120", "--view", "south-east,top"]
         let s = studio()?
@@ -316,7 +316,7 @@ test "the picture after a change is that of a new build of the same blocks" {
 /// and a build that grows each change other parts than their own.
 test "after many edits the picture is still that of a build drawn from nothing" {
     provide { std.Unsafe } {
-        provide { std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
+        provide { clot.room.Pages, std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
             let steps = clot.steps.Steps.new()
             let args: Vec<str> = ["--size", "96x72", "--fine", "1", "--time", "night", "--view", "south-east"]
             let s = studio()?
@@ -364,7 +364,7 @@ test "after many edits the picture is still that of a build drawn from nothing" 
 
 /// By day the sun looks again only at what is near a change.
 test "after edits the shadows are still those of a build drawn from nothing" {
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks } {
         let steps = clot.steps.Steps.new()
         let args: Vec<str> = ["--size", "120x90", "--fine", "1", "--view", "south-west"]
         let s = studio()?
@@ -383,7 +383,7 @@ test "after edits the shadows are still those of a build drawn from nothing" {
 /// After an edit only the part of the last picture is drawn again that may have changed. Each way of looking has a studio
 /// of its own, as another time or cut draws all anew; the box of the build stays, so that the camera does too.
 test "after edits a picture drawn over the last one is the same as one drawn from nothing" {
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks } {
         let steps = clot.steps.Steps.new()
         let start = "fill 0..35,0,0..35 stone\nfill 0,14,0 stone\nfill 35,14,35 stone\nwalls 6..16,1..6,6..16 oak_planks\nfill 20..30,1,4..14 water\nfill 4..30,9,22 oak_slab\nfill 22..28,1..5,24 glass"
         let ways: [str; 8] = [
@@ -449,7 +449,7 @@ test "after edits a picture drawn over the last one is the same as one drawn fro
 /// A change beside water, or below a place beside it, turns its flow and its sides, also in another part of the drawing:
 /// the parts are 16 rows each, and these cells lie at the seam of two.
 test "after a change beside a fluid its faces are those of a build drawn from nothing" {
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks } {
         let steps = clot.steps.Steps.new()
         let args: Vec<str> = ["--size", "160x120", "--fine", "1", "--from", "14,9,24", "--to", "4,1,15", "--flat"]
         let s = studio()?
@@ -470,7 +470,7 @@ test "after a change beside a fluid its faces are those of a build drawn from no
 /// What is drawn again is rectangles, which take in clean tiles too: all the faces in those are wanted, not only the faces
 /// near a change. Here a tile is some twenty blocks wide, and two changes have a clean one between them.
 test "what lies between two changes is drawn again with them" {
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks } {
         let steps = clot.steps.Steps.new()
         let args: Vec<str> = ["--size", "100x100", "--fine", "1", "--view", "top", "--flat"]
         let s = studio()?
@@ -487,7 +487,7 @@ test "what lies between two changes is drawn again with them" {
 /// A higher build has more parts, and the old ones keep their faces: without light and with a fixed eye the last picture
 /// is drawn over.
 test "a build that grows under a fixed eye is that of a build drawn from nothing" {
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks } {
         let steps = clot.steps.Steps.new()
         let args: Vec<str> = ["--size", "200x150", "--flat", "--from", "60,3,10", "--to", "10,6,10"]
         let s = studio()?
@@ -504,7 +504,7 @@ test "a build that grows under a fixed eye is that of a build drawn from nothing
 /// With a fixed eye the picture before is drawn over across edits that change the box, at night and flat, where no
 /// picture of the sun lets go of it: what goes with a part that the smaller box doesn't have has to be drawn away.
 test "under a fixed eye a picture is drawn over while the box grows and shrinks" {
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks } {
         let steps = clot.steps.Steps.new()
         let ways: [str; 3] = [
             "--size 200x150 --time night --from 60,30,70 --to 20,3,20"
@@ -544,7 +544,7 @@ priv fn head_of(news: Vec<Vec<u8>>) -> str {
 }
 
 test "a page gets all at first, and then only what changed" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let s = studio()?
         let none = Ask { since: 0, change: 0, time: "day", cut: .None }
         assert head_of(s.news("r", none)?).contains("\"empty\":true")
@@ -595,7 +595,7 @@ test "what the player points at is told once" {
 
 test "the server answers calls, tells what went wrong, and is silent for notifications" {
     let empty = std.sys.EnvMap.empty()
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks, std.sys.MemFs, std.sys.Env.Fixed(move empty), std.sys.Clock.Live } {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks, std.sys.MemFs, std.sys.Env.Fixed(move empty), std.sys.Clock.Live } {
         let s = studio()?
         let ask = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"edit\",\"arguments\":{\"steps\":\"fill 0,0,0 stoen\"}}}"
         let good = clot.mcp.reply(mut s, std.bytes.of_str(ask.replace("stoen", "stone"))) ?? ""
@@ -616,7 +616,7 @@ test "the server answers calls, tells what went wrong, and is silent for notific
 /// The picture of the graphics card beside that of the processor. Without a card there is nothing to compare.
 test "the graphics card draws what the processor draws" {
     provide { std.Unsafe } {
-        provide { std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
+        provide { clot.room.Pages, std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
             let s = studio()?
             s.edit("fill 0..9,0,0..9 stone\nball 4,4,4 3 oak_planks hollow\nfill 8,1..3,8 glowstone\nroof 0..4,1,6..9 oak_stairs x\nfill 7,1,1..3 oak_fence")?
             // Water that flows in several ways, whose texture lies turned, beside glass too.
@@ -658,7 +658,7 @@ test "the graphics card draws what the processor draws" {
 /// over.
 test "far off, the graphics card takes the same level as the processor" {
     provide { std.Unsafe } {
-        provide { std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
+        provide { clot.room.Pages, std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
             let s = studio()?
             s.edit("fill 0..79,0,0..79 stone\nfill 8..70,1..20,40 oak_planks")?
             s.hurry()
@@ -706,7 +706,7 @@ test "a wall has a post under a lantern" {
 }
 
 test "the words of a sign stay with its wood, go with a copy, and go away with one" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let s = studio()?
         s.edit("fill 0,0,0;2,0,0;4,0,0 oak_sign\nsign 0,0,0 FROM # 1\nsign 2,0,0 TO")?
         s.edit("replace oak_* spruce_*")?
@@ -720,7 +720,7 @@ test "the words of a sign stay with its wood, go with a copy, and go away with o
 }
 
 test "strange steps are refused with a reason, and none ends the program" {
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks } {
         let s = studio()?
         s.edit("fill 0,5,0 stone # a remark")?
         assert why(mut s, "move 5,5,5 0,0,0 air").contains("nothing at")
@@ -756,7 +756,7 @@ test "a new build may begin far away, and undo brings back what was saved" {
 }
 
 test "an entity outside of the box is no obstacle, and what it hangs on goes with it" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let s = studio()?
         s.edit("fill 0,0,0 stone")?
         let raw = std.bytes.Bytes.new()
@@ -781,7 +781,7 @@ test "an entity outside of the box is no obstacle, and what it hangs on goes wit
 }
 
 test "names with emoji are written as Java does, and read again" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let b = std.bytes.Bytes.new()
         clot.write.words(mut b, "Haus \u{1f3e0}!")
         let raw = b.into_vec()
@@ -847,7 +847,7 @@ priv fn unlike(a: clot.scene.Drawing, b: clot.scene.Drawing) -> str {
 /// The camera is aimed at the ends of each column of the build, which are looked for again only where something changed.
 /// A picture shows a wrong one only if it was the outermost, so here all of them are compared.
 test "after edits the ends of all columns are those of a build drawn from nothing" {
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks } {
         let steps = clot.steps.Steps.new()
         let ways: [str; 3] = ["--size 32x32 --flat", "--size 32x32", "--size 32x32 --cut 9"]
         let list: Vec<Studio> = []
@@ -905,7 +905,7 @@ test "after edits the ends of all columns are those of a build drawn from nothin
 /// forgotten of that shows here: in the pictures, in the faces and in what a page is sent.
 test "after edits that grow the box, all is that of a build drawn from nothing" {
     provide { std.Unsafe } {
-        provide { std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
+        provide { clot.room.Pages, std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
             let steps = clot.steps.Steps.new()
             let s = studio()?
             // Water at the east and south edges, which slopes down to them; a lamp; a roof.
@@ -975,7 +975,7 @@ test "after edits that grow the box, all is that of a build drawn from nothing" 
 
 /// An edit often leaves the outline as it was, or changes few of its lines, and then the camera is kept or fitted again.
 test "after edits that do and don't move the camera the picture is that of a build drawn from nothing" {
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks } {
         let steps = clot.steps.Steps.new()
         let args: Vec<str> = ["--size", "120x90", "--fine", "1", "--view", "south-east,north-west"]
         let s = studio()?

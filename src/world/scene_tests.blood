@@ -1,7 +1,7 @@
 /// The slopes of water, reckoned by hand from the rule of the game: still water is 8/9 high and counts ten times, the rest once.
 namespace clot.scene
 
-priv fn pond(size: [i64; 3], move cells: Vec<str>) -> Scene needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn pond(size: [i64; 3], move cells: Vec<str>) -> Scene needs { clot.room.Pages, std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let jar = zip.Archive.new()
     jar.put("assets/minecraft/textures/block/white.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [255, 255, 255, 255] })?, .Stored)?
     let f = "{'texture':'#all'}"
@@ -19,7 +19,7 @@ priv fn corners(s: Scene, x: i64, y: i64, z: i64) -> [f32; 4] { slopes(s, s.shap
 priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.000_1 }
 
 test "still water is flat beside stone and at the edge of the file, and sinks beside air" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let s = pond([3, 1, 1], ["water", "water", "stone"])?
         for h in corners(s, 0, 0, 0) { assert near(h, 8.0 / 9.0) }
         for h in corners(s, 1, 0, 0) { assert near(h, 8.0 / 9.0) }
@@ -30,7 +30,7 @@ test "still water is flat beside stone and at the edge of the file, and sinks be
 }
 
 test "flowing water has one height where two cells meet, and reaches the top under a fall" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let s = pond([3, 1, 1], ["water", "water[level=2]", "water[level=4]"])?
         let a = corners(s, 0, 0, 0)
         let b = corners(s, 1, 0, 0)
@@ -63,7 +63,7 @@ test "words are sorted by their upper halves as a whole sort would, and equal on
 }
 
 test "what is looked through comes from far to near, and the equally far in the order of the parts" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // Four blocks of water along x, in the first and the last of three parts.
         let cells: Vec<str> = []
         for z in 0i64..40 {
@@ -94,7 +94,7 @@ test "what is looked through comes from far to near, and the equally far in the 
 }
 
 test "the outline has each corner of the lowest and highest blocks of the columns once, and no other point" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // Heights that differ between neighbours, gaps, and a column with nothing.
         let cells: Vec<str> = []
         let size: [i64; 3] = [6, 5, 4]
@@ -125,7 +125,7 @@ test "the outline has each corner of the lowest and highest blocks of the column
 }
 
 /// A pond with a game that has the textures of water and lava, glass, and the tag of what stops a flow.
-priv fn sea(size: [i64; 3], move cells: Vec<str>) -> (clot.bake.Library, Scene) needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn sea(size: [i64; 3], move cells: Vec<str>) -> (clot.bake.Library, Scene) needs { clot.room.Pages, std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let jar = zip.Archive.new()
     let n: u8 = 0
     for name in ["white", "water_still", "water_flow", "water_overlay", "lava_still", "lava_flow", "clear"] {
@@ -151,7 +151,7 @@ priv fn sea(size: [i64; 3], move cells: Vec<str>) -> (clot.bake.Library, Scene) 
     (move l, move s)
 }
 
-priv fn way(size: [i64; 3], move cells: Vec<str>, x: i64, y: i64, z: i64) -> (f32, f32) needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn way(size: [i64; 3], move cells: Vec<str>, x: i64, y: i64, z: i64) -> (f32, f32) needs { clot.room.Pages, std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let (_, s) = sea(size, move cells)?
     flow(s, s.shapes[s.at(x, y, z).to_u64()], x, y, z)
 }
@@ -159,7 +159,7 @@ priv fn way(size: [i64; 3], move cells: Vec<str>, x: i64, y: i64, z: i64) -> (f3
 priv fn flows(got: (f32, f32), x: f32, z: f32) -> bool { near(got.0, x) && near(got.1, z) }
 
 test "water flows towards what stands lower beside it, or lies lower below what is empty beside it" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // Heights 8/9, 6/9 and 4/9: the middle one rises by 2/9 to the west and drops by 2/9 to the east.
         assert flows(way([3, 1, 1], ["water", "water[level=2]", "water[level=4]"], 1, 0, 0)?, 1.0, 0.0)
         // From 6/9, 2/9 down to the east and 1/9 to the south: (2, 1) over the root of 5.
@@ -180,7 +180,7 @@ test "water flows towards what stands lower beside it, or lies lower below what 
 
 /// The faces of the cell at x and z, each with the side that it looks to as far as these tests need it: 0 down, 1 up,
 /// 2 for a side.
-priv fn faces(size: [i64; 3], move cells: Vec<str>, x: f32, z: f32) -> (clot.bake.Library, Vec<(u64, clot.quad.Quad)>) needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn faces(size: [i64; 3], move cells: Vec<str>, x: f32, z: f32) -> (clot.bake.Library, Vec<(u64, clot.quad.Quad)>) needs { clot.room.Pages, std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let (l, s) = sea(size, move cells)?
     let d = s.draw(mut l)?
     let all: Vec<clot.quad.Quad> = []
@@ -214,7 +214,7 @@ priv fn lies(q: clot.quad.Quad, want: [(f32, f32); 4]) -> bool {
 }
 
 test "the top has the still texture where water stands, and half of the flowing one, turned, where it flows" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let (l, out) = faces([1, 1, 1], ["water"], 0.0, 0.0)?
         let skins = clot.bake.fluid_textures(mut l, false)?
         assert skins[0] != skins[1] && skins[1] != skins[2] && skins[0] != skins[2]
@@ -242,7 +242,7 @@ test "the top has the still texture where water stands, and half of the flowing 
 }
 
 test "the sides have the flowing texture, running down and cut by the height, and the overlay beside glass" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // Alone in its file it stands 8/9 high at all corners, so a side begins half of 1/9 down the texture.
         let (l, out) = faces([1, 1, 1], ["water"], 0.0, 0.0)?
         let skins = clot.bake.fluid_textures(mut l, false)?
@@ -276,7 +276,7 @@ test "the sides have the flowing texture, running down and cut by the height, an
 }
 
 test "flowing water and its overlay have the colour of the biome, as still water has" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let (l, _) = sea([1, 1, 1], ["air"])?
         let plain = clot.bake.fluid_textures(mut l, false)?
         // Red alone.
@@ -287,14 +287,14 @@ test "flowing water and its overlay have the colour of the biome, as still water
 }
 
 test "the tag of the game says what stops a flow, with the tags that it names" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let (l, _) = sea([1, 1, 1], ["air"])?
         for (name, halts) in [("stone", true), ("glass", true), ("oak_sign", true), ("air", false)] { assert clot.bake.shape(mut l, name)?.halts == halts }
     }
 }
 
 test "a drawing with a layer in one part has the same faces in the same order as one with parts of few rows" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let cells: Vec<str> = []
         for y in 0i64..2 { for z in 0i64..40 { for x in 0i64..5 { cells.push(if (x * 7 + y * 3 + z * 5) % 4 == 0 { "stone" } else if y == 0 && z % 9 < 3 { "water" } else if y == 0 && z % 9 == 3 { "water[level=3]" } else { "air" }) } } }
         let (l, s) = sea([5, 2, 40], move cells)?
@@ -332,7 +332,7 @@ priv fn die(mut roll: u64, n: u64) -> u64 {
 }
 
 test "blocks that many cores put into the grid are those of the regions, one after the other" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let jar = zip.Archive.new()
         jar.put("assets/minecraft/textures/block/white.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [255, 255, 255, 255] })?, .Stored)?
         let l = clot.bake.Library.new(clot.assets.open(jar.to_bytes())?)

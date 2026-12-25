@@ -131,7 +131,7 @@ priv fn halves(v: u64) -> (f32, f32) {
 priv fn signed(n: u64) -> f32 { if n >= 0x8000 { n.to_f32() - 65536.0 } else { n.to_f32() } }
 
 /// Shows a file until the window is closed.
-pub fn run(mut s: clot.studio.Studio, file: str) needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.sys.Fs, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, std.sys.IoError } {
+pub fn run(mut s: clot.studio.Studio, file: str) needs { clot.room.Pages, std.Unsafe, clot.win.Kernel, clot.win.Call, std.sys.Fs, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, std.sys.IoError } {
     let c = clot.gpu.none()
     c.open()?
     let v = open(c, "$file - $TITLE")?

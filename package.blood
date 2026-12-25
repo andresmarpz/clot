@@ -5,7 +5,7 @@ Package {
     src: "src"
     entry: "clot.main"
     ffi: .Some { value: Ffi {
-        symbols: ["LoadLibraryExA", "GetProcAddress", "RtlMoveMemory", "memcpy", "VirtualAlloc", "@indirect"]
+        symbols: ["LoadLibraryExA", "GetProcAddress", "RtlMoveMemory", "memcpy", "VirtualAlloc", "mmap", "@indirect"]
     } }
     deps: [
         Dep { name: "color", source: .Blood }

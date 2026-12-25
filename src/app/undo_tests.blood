@@ -94,7 +94,7 @@ priv fn apart(s: Studio, t: Studio) -> str fails { clot.Bad } {
 }
 
 /// What the scene has in each cell, by the words that a shape is known by, and how many it counts of each.
-priv fn grid(mut s: Studio) -> str needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+priv fn grid(mut s: Studio) -> str needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     // Asking for doubts puts the whole build into the scene.
     let _ = s.doubts()?
     let names: Vec<str> = []
@@ -107,7 +107,7 @@ priv fn grid(mut s: Studio) -> str needs { std.tasks.Tasks } fails { clot.Bad, c
 }
 
 /// The picture, or why there is none: what there is may be invisible.
-priv fn seen(mut s: Studio, args: Vec<str>, mut steps: clot.steps.Steps) -> (Vec<u32>, str) needs { std.tasks.Tasks, clot.gpu.Screen } fails { clot.assets.Error } {
+priv fn seen(mut s: Studio, args: Vec<str>, mut steps: clot.steps.Steps) -> (Vec<u32>, str) needs { clot.room.Pages, std.tasks.Tasks, clot.gpu.Screen } fails { clot.assets.Error } {
     let (c, _) = s.look(args, mut steps) catch {
         clot.Bad { why } => return (Vec.new(), why.clone())
         clot.assets.Error.Missing { path } => return (Vec.new(), path.clone())
@@ -140,7 +140,7 @@ priv fn replayed(lines: Vec<str>) -> Studio fails { zip.Error, image.Error, clot
 }
 
 test "after random edits, undos and redos the build is that of the edits which are left" {
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks } {
         let steps = clot.steps.Steps.new()
         let views: [str; 4] = ["--view south-east", "--view north-west --time night", "--view top", "--only 0..6,0..3,0..6"]
         for seed in [1u64, 2, 3, 4] {

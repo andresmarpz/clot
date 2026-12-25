@@ -14,7 +14,7 @@ priv fn typed() -> str needs { std.sys.Stdio } fails { std.sys.IoError, clot.Bad
 }
 
 /// A studio with a file open, if there is one of that name.
-priv fn opened(file: str) -> clot.studio.Studio needs { std.tasks.Tasks, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
+priv fn opened(file: str) -> clot.studio.Studio needs { clot.room.Pages, std.tasks.Tasks, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
     let s = clot.studio.new(clot.assets.load(clot.install.jar()?)?)?
     if file.len() > 0 {
         if std.sys.Fs.exists(file)? { let _ = s.open(file, std.sys.Fs.read(file)?, .None)? } else { s.begin(file) }
@@ -22,7 +22,7 @@ priv fn opened(file: str) -> clot.studio.Studio needs { std.tasks.Tasks, std.sys
     s
 }
 
-pub fn draw(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
+pub fn draw(args: Vec<str>) needs { clot.room.Pages, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
     let steps = clot.steps.Steps.new()
     let o = clot.options.read(args.slice(1, args.len()))?
     if o.jar.len() == 0 { o.jar = clot.install.jar()? }
@@ -49,7 +49,7 @@ priv fn tinted(mut s: clot.studio.Studio, args: Vec<str>) needs { std.sys.Fs } f
 }
 
 /// `clot edit`: changes a file, or makes a new one.
-priv fn change(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
+priv fn change(args: Vec<str>) needs { clot.room.Pages, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
     let file = args[1].clone()
     let to = file.clone()
     let picture = ""
@@ -91,7 +91,7 @@ priv fn change(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
 }
 
 /// Follows a file for the live view until the program is stopped. It asks for the file's time, as that works everywhere.
-priv fn follow(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Option<std.sys.Waker>, file: str) needs { std.tasks.Tasks, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+priv fn follow(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Option<std.sys.Waker>, file: str) needs { clot.room.Pages, std.tasks.Tasks, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let stamp = std.sys.Fs.stat(file)?
     while true {
         std.sys.Clock.sleep(std.time.millis(WAIT))
@@ -115,7 +115,7 @@ priv fn follow(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Opt
 }
 
 /// Serves an agent, or follows a file, with the live view beside it. Without a free port an agent works all the same.
-priv fn hosted(move s: clot.studio.Studio, file: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, clot.Bad } {
+priv fn hosted(move s: clot.studio.Studio, file: str) needs { clot.room.Pages, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } fails { std.sys.IoError, clot.Bad } {
     let off = file.len() == 0 && (std.os.env("CLOT_LIVE") ?? "") == "off"
     let door: Option<(clot.live.Door, std.sys.Waker)> = if off { .None } else { try clot.live.open() }
     let (open, waker): (Option<clot.live.Door>, Option<std.sys.Waker>) = if move door is .Some((d, w)) {
@@ -151,7 +151,7 @@ priv fn hosted(move s: clot.studio.Studio, file: str) needs { std.sys.Net, std.s
 }
 
 /// What the program does beside the live view, until it ends. Says why, if that is an error.
-priv fn work(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Option<std.sys.Waker>, file: str) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } {
+priv fn work(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Option<std.sys.Waker>, file: str) -> str needs { clot.room.Pages, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen } {
     try {
         if file.len() > 0 { follow(desk, waker, file)? } else { clot.mcp.serve(desk, waker)? }
         ""
@@ -165,7 +165,7 @@ priv fn work(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Optio
 const WAIT: i64 = 50
 
 /// The commands that need a studio.
-pub fn studio(args: Vec<str>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen, std.Unsafe, clot.win.Kernel, clot.win.Call } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
+pub fn studio(args: Vec<str>) needs { clot.room.Pages, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, clot.gpu.Screen, std.Unsafe, clot.win.Kernel, clot.win.Call } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
     let n = args.len()
     if args[0] == "edit" {
         change(args)?

@@ -1,0 +1,34 @@
+/// Memory that goes back to the system at once. On macOS `free` keeps large blocks for the next one of their size, and the
+/// system counts them as ours until the program ends.
+namespace clot.room
+
+@target(os: "macos")
+pub shareable extern service Pages {
+    /// With no bytes to copy it only tells where a buffer lies.
+    fn place(@ptr mut of: [u8], from: u64, n: u64) -> u64 = "memcpy"
+    fn place_words(@ptr mut of: [u16], from: u64, n: u64) -> u64 = "memcpy"
+    fn map(at: u64, n: u64, protect: i32, flags: i32, file: i32, from: i64) -> u64 = "mmap"
+}
+
+/// Bytes of a page of Apple's processors; Intel's are a quarter of it.
+const PAGE: u64 = 16_384
+/// Smaller buffers aren't worth a call.
+const LARGE: u64 = 1 << 20
+
+/// Puts fresh pages, which take no memory until somebody writes to them, in place of those of a buffer.
+priv fn renew(at: u64, n: u64) needs { Pages } {
+    let from = (at + PAGE - 1) / PAGE * PAGE
+    let end = (at + n) / PAGE * PAGE
+    // Read and write; private, at this very place, without a file.
+    if end > from { let _ = Pages.map(from, end - from, 3, 0x1012, -1, 0) }
+}
+
+/// Lets go of a buffer.
+pub fn bytes(move v: Vec<u8>) needs { Pages } {
+    if std.os.target() is .MacOs { if v.len() >= LARGE { renew(Pages.place(mut v.slice_mut(0, v.len()), 0, 0), v.len()) } }
+}
+
+/// The same for numbers of two bytes.
+pub fn words(move v: Vec<u16>) needs { Pages } {
+    if std.os.target() is .MacOs { if v.len() * 2 >= LARGE { renew(Pages.place_words(mut v.slice_mut(0, v.len()), 0, 0), v.len() * 2) } }
+}

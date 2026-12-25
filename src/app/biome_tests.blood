@@ -37,7 +37,7 @@ priv fn worn(s: Studio) -> Vec<u32> {
 
 test "in another biome an open build is drawn as one that never had another" {
     provide { std.Unsafe } {
-        provide { std.tasks.PoolTasks, std.sys.MemFs, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
+        provide { clot.room.Pages, std.tasks.PoolTasks, std.sys.MemFs, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
             let steps = clot.steps.Steps.new()
             let s = painted()?
             s.edit(BUILD)?
@@ -89,7 +89,7 @@ priv fn call(name: str, fields: str) -> str {
 
 test "the server keeps a biome, and a wrong one changes nothing" {
     let empty = std.sys.EnvMap.empty()
-    provide { clot.gpu.Nowhere, std.tasks.PoolTasks, std.sys.MemFs, std.sys.Env.Fixed(move empty), std.sys.Clock.Live } {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks, std.sys.MemFs, std.sys.Env.Fixed(move empty), std.sys.Clock.Live } {
         let s = painted()?
         let wrong = clot.mcp.reply(mut s, call("edit", "'steps':'fill 0,0,0 stone','biome':'swomp'")) ?? ""
         assert wrong.contains("near: swamp") && wrong.contains("\"isError\":true")

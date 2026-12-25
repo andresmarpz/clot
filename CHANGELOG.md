@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On a Mac one picture needs much less memory, on the five large builds about a third less: large buffers go back to the
+  system as soon as they are done with.
 - An edit that makes the box of the build taller takes about as long as any other edit, on the card a tenth of what it
   took: the build, its grid and its light keep every block where it is in memory and only get layers on top. Undo and
   redo of such an edit too. An edit that grows the box to a side or downwards is a little faster.

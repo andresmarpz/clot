@@ -71,7 +71,7 @@ priv fn file(layers: Vec<str>) -> Vec<u8> {
     clot.sample.close(mut b)
 }
 
-priv fn field(layers: Vec<str>, cut: i64) -> Field needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn field(layers: Vec<str>, cut: i64) -> Field needs { clot.room.Pages, std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
     let s = clot.scene.build(mut l, clot.litematic.read(file(layers))?, cut)?
     let f = lamps(s)
@@ -84,7 +84,7 @@ priv fn lamp(f: Field, x: i64, y: i64, z: i64) -> u64 { f.levels(x, y, z).0 }
 priv fn sky(f: Field, x: i64, y: i64, z: i64) -> u64 { f.levels(x, y, z).1 }
 
 test "a torch in a closed room loses one with every step, and nothing gets out or in" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let wall = "#######/#######/#######/#######/#######/#######/#######"
         let room = "#######/#.....#/#.....#/#.....#/#.....#/#.....#/#######"
         let f = field([wall.clone(), "#######/#.....#/#.....#/#..t..#/#.....#/#.....#/#######", room.clone(), room.clone(), wall.clone()], 99)?
@@ -98,7 +98,7 @@ test "a torch in a closed room loses one with every step, and nothing gets out o
 }
 
 test "behind a wall there is only what comes through its gap" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let shut = "#########/#########/#########/#########/#########"
         let f = field([shut.clone(), "#########/#t..#...#/#...#...#/#.......#/#########", shut.clone()], 99)?
         assert lamp(f, 3, 1, 1) == 12
@@ -110,7 +110,7 @@ test "behind a wall there is only what comes through its gap" {
 }
 
 test "light goes around a corner, step by step" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let shut = "#######/#######/#######/#######/#######/#######/#######"
         let f = field([shut.clone(), "#######/#t....#/#####.#/#####.#/#####.#/#####.#/#######", shut.clone()], 99)?
         assert lamp(f, 5, 1, 1) == 10 && lamp(f, 5, 1, 3) == 8 && lamp(f, 5, 1, 5) == 6
@@ -119,14 +119,14 @@ test "light goes around a corner, step by step" {
 }
 
 /// Lamp light in a closed passage to the east with a torch at its west end: what the cells 2 to 5 have.
-priv fn passage(cells: str) -> [u64; 4] needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn passage(cells: str) -> [u64; 4] needs { clot.room.Pages, std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let shut = "#######/#######/#######"
     let f = field([shut.clone(), "#######/#t$cells#/#######", shut.clone()], 99)?
     [lamp(f, 2, 1, 1), lamp(f, 3, 1, 1), lamp(f, 4, 1, 1), lamp(f, 5, 1, 1)]
 }
 
 test "a slab lets light pass beside it, two that complete each other don't" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         assert passage("....")? == [13, 12, 11, 10]
         assert passage("._..")? == [13, 12, 11, 10]
         assert passage(".-..")? == [13, 12, 11, 10]
@@ -136,7 +136,7 @@ test "a slab lets light pass beside it, two that complete each other don't" {
 }
 
 test "a stair stops light at its high back only" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // With its back to the east light gets in, but not out.
         assert passage(".e..")? == [13, 12, 0, 0]
         assert passage(".o..")? == [13, 0, 0, 0]
@@ -145,7 +145,7 @@ test "a stair stops light at its high back only" {
 }
 
 test "a slab over a torch stops its light, at its lower side or its upper one" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let up: Vec<str> = ["###/###/###", "###/#t#/###"]
         let low = field([up[0].clone(), up[1].clone(), "###/#_#/###", "###/#.#/###", "###/###/###"], 99)?
         assert lamp(low, 1, 2, 1) == 0 && lamp(low, 1, 3, 1) == 0
@@ -155,7 +155,7 @@ test "a slab over a torch stops its light, at its lower side or its upper one" {
 }
 
 test "in water the light of the sky gets one weaker with each block, that of lamps as in air" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let ring = "###/#w#/###"
         let f = field(["###/#G#/###", ring.clone(), ring.clone(), ring.clone(), ring.clone(), "###/#.#/###"], 99)?
         assert sky(f, 1, 5, 1) == 15
@@ -165,7 +165,7 @@ test "in water the light of the sky gets one weaker with each block, that of lam
 }
 
 test "the sky shines through glass at full strength, weaker through leaves, and in under a roof from the side" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let shaft = "###/#.#/###"
         let glass = field(["###/###/###", shaft.clone(), shaft.clone(), "###/#g#/###"], 99)?
         assert sky(glass, 1, 3, 1) == 15 && sky(glass, 1, 1, 1) == 15
@@ -183,7 +183,7 @@ test "the sky shines through glass at full strength, weaker through leaves, and 
 priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.001 }
 
 /// The shade at the four corners of the top of the middle block, north-west, north-east, south-west, south-east.
-priv fn shades(above: str) -> [f32; 4] needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn shades(above: str) -> [f32; 4] needs { clot.room.Pages, std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let f = field(["###/###/###", above.clone(), ".../.../..."], 99)?
     let top = clot.bake.cuboid(math.Vec3.ZERO, math.Vec3.ONE, 1, 0)
     let on = f.on(f.cells, 1, 0, 1, top)
@@ -196,7 +196,7 @@ priv fn shades(above: str) -> [f32; 4] needs { std.tasks.Tasks } fails { clot.as
 }
 
 test "the corners of a face are darker beside blocks, a fifth for each that touches them" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let free = shades(".../.../...")?
         for s in free { assert near(s, 1.0) }
         let west = shades(".../#../...")?
@@ -211,7 +211,7 @@ test "the corners of a face are darker beside blocks, a fifth for each that touc
 }
 
 /// A map in the light of a time, 16 pixels for each block.
-priv fn seen(layers: Vec<str>, time: str, size: str) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
+priv fn seen(layers: Vec<str>, time: str, size: str) -> (clot.picture.Canvas, str) needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {
     let o = clot.options.read(["g.jar", "a.litematic", "a.png", "--view", "top", "--size", size.clone(), "--time", time.clone()])?
     clot.draw.picture(o, jar()?, file(layers))?
 }
@@ -223,7 +223,7 @@ priv fn at(c: clot.picture.Canvas, x: u64, z: u64) -> [i64; 3] {
 }
 
 test "a post throws its shadow away from the sun: to the north-west by day, to the east at dusk, nowhere at night" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let row = "#########"
         let ground = "$row/$row/$row/$row/$row/$row/$row/$row/$row"
         let bare = "........."
@@ -238,7 +238,7 @@ test "a post throws its shadow away from the sun: to the north-west by day, to t
 }
 
 test "at night a lamp is what one sees by, and its light is warm" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let (c, _) = seen(["##############", "t............."], "night", "224x16")?
         let close = at(c, 1, 0)
         let far = at(c, 13, 0)
@@ -248,7 +248,7 @@ test "at night a lamp is what one sees by, and its light is warm" {
 }
 
 test "monsters appear on closed ground without light of lamps and with room above, and nowhere else" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // The torch has 14 at its place, so 1 at x 13 and 0 from x 14 on. There: stone; a lower slab, which is not closed above;
         // an upper one, which is; glass; leaves; stone under a block at head height; stone under water; stone.
         let f: Vec<str> = ["###############_-gL####", "t....................w.", "...................#..."]
@@ -266,7 +266,7 @@ test "monsters appear on closed ground without light of lamps and with room abov
 }
 
 test "blocks that no list knows are named with what was taken for them" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let b = clot.sample.begin()
         clot.sample.put_region(mut b, "one", [0, 0, 0], [2, 1, 1], ["stone", "other:lamp"])
         let o = clot.options.read(["g.jar", "a.litematic", "a.png", "--size", "64x64"])?
@@ -282,7 +282,7 @@ priv fn dice(mut roll: u64, n: u64) -> u64 {
 }
 
 test "light that follows changes is the light that is worked out anew" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
         let names = "#tGLgw_-eon.#####........"
         let palette: Vec<str> = []
@@ -343,7 +343,7 @@ priv fn around(w: Vec<u32>, size: [u64; 3], palette: Vec<str>) -> clot.litematic
 /// An edit may make the box of the build larger, in any direction, and undo makes it smaller again. The light is carried
 /// into the new box then, which has to give what working it all out gives.
 test "light in a box that grows and shrinks is the light that is worked out anew" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
         let names = "#tGLgw_-eon.#####"
         let palette: Vec<str> = []
@@ -407,7 +407,7 @@ test "light in a box that grows and shrinks is the light that is worked out anew
 
 /// Brings a light up to date and holds it against one that is worked out from nothing. Says whether it was told what
 /// had changed.
-priv fn checked(mut f: Field, s: clot.scene.Scene) -> bool needs { std.tasks.Tasks } {
+priv fn checked(mut f: Field, s: clot.scene.Scene) -> bool needs { clot.room.Pages, std.tasks.Tasks } {
     let fresh = both(s)
     let old = Field { bodies: f.bodies.clone(), size: f.size, origin: f.origin, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone(), room: 0, seen: 0, places: [], packed: [] }
     let told = s.since(f.seen) is .Some(_)
@@ -440,7 +440,7 @@ priv fn checked(mut f: Field, s: clot.scene.Scene) -> bool needs { std.tasks.Tas
 /// A scene that takes the changes of a build says which cells they are, and only the light that hung on them is worked
 /// out. One who looks after each change and one who looks after every fifth both get what working it all out gives.
 test "light that is mended after patches is the light that is worked out anew" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
         let names = "#tGLgw_-eon.#####........"
         let size: [u64; 3] = [50, 30, 44]
@@ -497,7 +497,7 @@ test "light that is mended after patches is the light that is worked out anew" {
 /// the top takes layers there and the cells that changed; the light follows it. All must be what working it out from
 /// nothing gives.
 test "a scene and its light that take layers on top are those that are made from nothing" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
         let names = "#tGLgw_-eon.#####........"
         let b = clot.build.new([30, 14, 26])
@@ -621,7 +621,7 @@ priv fn same_levels(a: Field, b: Field, size: [u64; 3]) -> bool {
 }
 
 test "both lights of a scene are those worked out one after the other, with a cut and without" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let room = "...../.###./.#G#./.###./....."
         let layers: Vec<str> = ["#####/#####/#####/#####/#####", "...../...../..t../...../.....", room.clone(), "...../.###./.###./.###./.....", "...../...../..G../...../....."]
         for cut in [99i64, 4, 3, 2, 0] {
@@ -658,7 +658,7 @@ priv fn crowd(unused: u64, size: [u64; 3], seed: u64) -> clot.litematic.Region {
 priv fn like(a: Field, b: Field) -> bool { a.lamp == b.lamp && a.sky == b.sky }
 
 test "shapes beyond what two bytes count have the same light and faces, patched and in a larger box" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // More shapes than 65,536, so that the numbers of the blocks that are used don't fit in two bytes.
         let many: u64 = 66_000
         let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
@@ -722,7 +722,7 @@ test "shapes beyond what two bytes count have the same light and faces, patched 
 
 /// Flat pictures hold the blocks alone, and take the cells that changed, with a cut too.
 test "blocks that follow a patched scene are those that are taken anew, and say the same rows" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
         let size: [u64; 3] = [20, 12, 18]
         let b = clot.build.new(size)
@@ -758,7 +758,7 @@ test "blocks that follow a patched scene are those that are taken anew, and say 
 }
 
 test "packed light is the light in every cell, where many lamps and open air lie beside each other" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         for cut in [std.i64.MAX, 5] {
             let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
             let s = clot.scene.build(mut l, [crowd(0, [70, 14, 40], 1)], cut)?
@@ -769,7 +769,7 @@ test "packed light is the light in every cell, where many lamps and open air lie
     }
 }
 test "light from many lamps at once, more than a queue holds before it is moved up, is that of the nearest one" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // Glowstone every 8 blocks each way in one layer of an open box.
         let size: [u64; 3] = [200, 3, 200]
         let cells = clot.cells.filled(size[0] * size[1] * size[2], 0)
@@ -841,7 +841,7 @@ priv fn plain_sky(f: Field) -> Vec<u8> {
 }
 
 test "light flooded in slabs by several cores is the light carried one cell after the other" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
         let names = "#tGLgw_-eon.#####"
         let palette: Vec<str> = []

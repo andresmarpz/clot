@@ -158,9 +158,10 @@ pub fn empty(mut l: clot.bake.Library) -> Scene fails { clot.assets.Error } {
 }
 
 /// Puts the regions at their places and reads how each of their blocks looks. They have to fit.
-pub fn build(mut l: clot.bake.Library, move regions: Vec<clot.litematic.Region>, cut: i64) -> Scene needs { std.tasks.Tasks } fails { clot.assets.Error } {
+pub fn build(mut l: clot.bake.Library, move regions: Vec<clot.litematic.Region>, cut: i64) -> Scene needs { clot.room.Pages, std.tasks.Tasks } fails { clot.assets.Error } {
     let s = empty(mut l)?
     s.place(mut l, regions)?
+    for r in mut regions { clot.cells.drop(std.mem.replace(mut r.cells, clot.cells.new())) }
     s.cut = cut
     s
 }
@@ -430,12 +431,12 @@ priv fn has(sorted: Vec<u64>, v: u64) -> bool {
 
 /// Gives up the grid if the one picture from this eye reads no block from it: none at the eye, which is outside of the
 /// build. No names of corners may be asked for, and the scene can't be drawn or changed any more.
-pub fn Scene.spare(mut s: Scene, eye: math.Vec3) {
+pub fn Scene.spare(mut s: Scene, eye: math.Vec3) needs { clot.room.Pages } {
     let at: [f32; 3] = [eye.x, eye.y, eye.z]
     for i in 0u64..3 {
         // A block above the eye's is asked too.
         if at[i] < -2.0 || at[i] > s.size[i].to_f32() + 1.0 {
-            s.cells = clot.cells.new()
+            clot.cells.drop(std.mem.replace(mut s.cells, clot.cells.new()))
             return
         }
     }

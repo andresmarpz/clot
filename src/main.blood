@@ -4,7 +4,7 @@ namespace clot
 pub fn main() -> u8 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     try {
         provide { std.Unsafe } {
-            provide { std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } { clot.cli.run(std.os.args())? }
+            provide { std.tasks.PoolTasks, clot.room.Pages, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } { clot.cli.run(std.os.args())? }
         }
     } catch {
         std.sys.IoError { path, kind } => {

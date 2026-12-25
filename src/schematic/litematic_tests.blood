@@ -85,7 +85,7 @@ priv fn nbt_of(y: u32, z: u32, states: Vec<u32>) -> std.bytes.Bytes {
 }
 
 test "a small schematic comes back as it was written" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let regions = read(std.compress.gzip.compress(small_nbt()))?
         assert regions.len() == 1
         let r = regions[0]
@@ -102,14 +102,14 @@ test "a small schematic comes back as it was written" {
 }
 
 /// Where a file with this beside its regions says that it stood.
-priv fn origin_of(more: str) -> Option<[i64; 3]> needs { std.tasks.Tasks } fails { Error } {
+priv fn origin_of(more: str) -> Option<[i64; 3]> needs { clot.room.Pages, std.tasks.Tasks } fails { Error } {
     let b = clot.sample.begin()
     clot.sample.put_region(mut b, "one", [0, 0, 0], [1, 1, 1], ["stone"])
     open(clot.sample.close_with(mut b, more))?.origin
 }
 
 test "a file says where it stood with three whole numbers, or not at all" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         assert origin_of("{'Psychomode':{'Origin':{'x':-120,'y':-60,'z':3000},'Dimension':'minecraft:overworld'}}")? == .Some([-120i64, -60, 3000])
         assert origin_of("{}")? == .None
         // Never from the text for people, nor from a place that is not whole or in no world.
@@ -123,7 +123,7 @@ test "a file says where it stood with three whole numbers, or not at all" {
 }
 
 test "states of every width survive the borders of the longs" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         for bits in 2u64..=17 {
             let cells: Vec<u32> = []
             for i in 0u64..200 { cells.push(((i * 40503 + 7) % (1u64 << bits)).to_u32()) }
@@ -149,14 +149,14 @@ test "a file cut short anywhere is refused, not trapped on" {
 }
 
 test "what is no gzip is refused" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let r = try read(b"not a schematic")
         assert r.is_err()
     }
 }
 
 test "too few longs are refused" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let r = try unpack([0u64, 0u64], 3, 45)
         assert r.is_err()
     }
@@ -179,7 +179,7 @@ test "nesting without end is refused" {
 }
 
 test "states that many cores unpack are those that were packed, at every width" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         // More than three pieces, the last of them short.
         let count: u64 = 3 * 65_536 + 7
         for bits in 2u64..=16 {
@@ -191,7 +191,7 @@ test "states that many cores unpack are those that were packed, at every width" 
 }
 
 test "a state outside of the palette is found wherever it is" {
-    provide { std.tasks.PoolTasks } {
+    provide { clot.room.Pages, std.tasks.PoolTasks } {
         let cells: Vec<u32> = []
         for i in 0u64..200_000 { cells.push((i % 5).to_u32()) }
         // A region without blocks is read too.

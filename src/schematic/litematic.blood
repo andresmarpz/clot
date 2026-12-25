@@ -266,13 +266,13 @@ pub fn lowest(regions: Vec<Region>) -> [i64; 3] {
 }
 
 /// Every region of a .litematic, from the bytes of the file.
-pub fn read(file: [u8]) -> Vec<Region> needs { std.tasks.Tasks } fails { Error } {
+pub fn read(file: [u8]) -> Vec<Region> needs { clot.room.Pages, std.tasks.Tasks } fails { Error } {
     let s = open(file)?
     move s.regions
 }
 
 /// The regions, and where they stood.
-pub fn open(file: [u8]) -> Schematic needs { std.tasks.Tasks } fails { Error } {
+pub fn open(file: [u8]) -> Schematic needs { clot.room.Pages, std.tasks.Tasks } fails { Error } {
     let data = std.compress.gzip.decompress(file, MAX_BYTES) catch { _ => fail Error.Gzip }
     let root = clot.nbt.read(data) catch { _ => fail Error.Nbt }
     let out: Vec<Region> = []
@@ -294,6 +294,7 @@ pub fn open(file: [u8]) -> Schematic needs { std.tasks.Tasks } fails { Error } {
         dimension = words(ours, "Dimension")
         if dimension.len() == 0 { dimension = "minecraft:overworld" }
     }
+    clot.room.bytes(move data)
     Schematic { regions: move out, origin, dimension: move dimension, about: move about }
 }
 
