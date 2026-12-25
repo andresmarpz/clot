@@ -21,7 +21,10 @@
 - **A box that grows and shrinks**: after random growing edits, undos and redos, light, faces, what a page is sent and
   pictures (processor and card) are compared with those of a build drawn from nothing, and 816 pictures of a house, a
   village and a city with those of the version before. Not tried: a barrier or other unseen block that widens the box
-  beside lava, where only a guard keeps the shadows right, and the live view in a browser.
+  beside lava, and the live view in a browser.
+- **The sun in another box**: a test grows, shrinks and undoes beside lava and compares the sun's camera and picture
+  with those made anew; trusting the changed cells alone, or leaving out the faces that went, makes it fail. The page's
+  rounding of the sun's camera was not tried in a browser.
 - **Growing at the top in place**: tests move the top of a box up and down, among other changes and undo, and compare
   the cells, counts and light of the scene with those made from nothing, also for one who looks only now and then;
   another holds undo and redo of the build against what it was. Planted faults make them fail. On five large builds and

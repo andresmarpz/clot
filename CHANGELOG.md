@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- On the processor a taller build no longer sees all from the sun again. Shadows stay still while a build grows; on
+  large builds their edges may differ a little from before.
+
 ## 0.5.0
 
 - A row of edits of some thousand blocks each is faster: the scene remembers 65,536 changed cells instead of 4,096, so

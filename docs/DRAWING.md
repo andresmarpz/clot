@@ -60,7 +60,8 @@ out.
 - The sky behind the build is only a colour for each height above and below the horizon, chosen by eye: no sun, clouds or
   stars. Maps and `--flat` have one plain colour.
 - Dusk and night are chosen by eye. The shadows of the sun have smooth edges, a little wider in large builds, and there
-  are none under water.
+  are none under water. The sun looks at the box of what is drawn, rounded outwards to steps of at most a 32nd
+  of its longest side, so that shadows don't creep while a build grows.
 - At the edge of the file, and with `--cut`, the sky shines into what is opened.
 - Nothing moves: banners hang straight, chests are shut. Minecarts don't tilt with a rail on a slope.
 - Player heads have the usual face. Books on lecterns, what stands wear, who rides in a boat and the pictures of maps

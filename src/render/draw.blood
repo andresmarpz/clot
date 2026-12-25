@@ -251,6 +251,30 @@ priv fn under(d: clot.scene.Drawing, c: clot.camera.Camera, area: [i64; 4], side
     (move some, move near)
 }
 
+/// The box, in blocks, around the solid faces that came or went since the drawing before: only there can the sun see
+/// something else. None if all are new.
+priv fn faced(d: clot.scene.Drawing) -> Option<([i64; 3], [i64; 3])> {
+    if d.anew { return .None }
+    let found: Vec<[math.Vec3; 4]> = []
+    for old in d.gone {
+        if old.quads.equals(d.quads[old.part]) { continue }
+        clot.dirty.changed(clot.dirty.List { quads: old.quads.unpack(), cells: [] }, clot.dirty.List { quads: d.quads[old.part].unpack(), cells: [] }, mut found)
+    }
+    if found.len() == 0 { return .Some(([0, 0, 0], [0, 0, 0])) }
+    let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
+    let high: [i64; 3] = [std.i64.MIN, std.i64.MIN, std.i64.MIN]
+    for quad in found {
+        for p in quad {
+            let at: [f32; 3] = [p.x, p.y, p.z]
+            for i in 0u64..3 {
+                low[i] = std.num.min(low[i], at[i].floor().to_i64())
+                high[i] = std.num.max(high[i], at[i].ceil().to_i64())
+            }
+        }
+    }
+    .Some((low, high))
+}
+
 /// The sun with what it sees of a drawing. The graphics card draws that by itself. `old` is the sun of the drawing before it,
 /// at the same time of day, if since then only blocks between `low` and `high` changed: then only their part is drawn again.
 /// With `watch` it also says where its picture is another than the old one, or nothing if that isn't known.
@@ -481,8 +505,9 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
         spare(o, h.drawing, mut s)?
     }
     let sun = std.mem.replace(mut h.sun, clot.raster.no_sun())
-    // In another box much may have changed far from the edit: water at the old edges, and all if the corner moved.
-    let (shone, spreads) = shine(h.drawing, l.textures, hour, card, move sun, if boxed { .None } else { near }, pictures.any())
+    // In another box much may have changed far from the edit, such as lava at the old edges, so the faces say where.
+    if boxed && !card && hour.sunny() { near = faced(h.drawing) }
+    let (shone, spreads) = shine(h.drawing, l.textures, hour, card, move sun, near, pictures.any())
     pictures.follow(h.drawing, shone, spreads)
     h.drawing.gone.clear()
     h.sun = move shone
@@ -582,7 +607,7 @@ priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library
     let before: Option<clot.repaint.Picture> = .None
     if keep { before = pictures.take(camera, o.w, o.h, fine, dive) }
     // Else one that is about to go gives its memory, all of which is then drawn again.
-    if keep && before is .None { before = pictures.spare(o.w, o.h, fine) }
+    if keep && before is .None { before = pictures.spare(o.w, o.h, fine, d.size) }
     // One picture without names asks nothing of the depths, and is made a strip at a time.
     if pictures.off && !named {
         let sky = if hour.flat { Vec.filled(h, hour.backdrop) } else { hour.behind(a.camera, h) }
@@ -631,7 +656,7 @@ priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library
     if keep {
         // Names and numbers are written into a copy.
         let clean = clot.picture.Canvas { w: small.w, h: small.h, colour: small.colour.clone() }
-        pictures.keep(clot.repaint.Picture { camera, w: o.w, h: o.h, fine, dive, big: move big, small: move clean, mask: clot.dirty.Mask.new(w, h) })
+        pictures.keep(clot.repaint.Picture { camera, w: o.w, h: o.h, fine, dive, size: d.size, big: move big, small: move clean, mask: clot.dirty.Mask.new(w, h) })
     }
     steps.done("shrink")
     let out = tell(o, s, l, d, dark, a, n, font, blank, mut small)

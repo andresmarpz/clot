@@ -106,7 +106,16 @@ pub fn above(low: math.Vec3, high: math.Vec3, aspect: f32, beside: f32, over: f3
 
 /// What the sun sees of a box, without perspective, from the direction `to_sun`. Behind the camera: how many blocks its view
 /// is wide or high, whichever is more, and how many deep.
+///
+/// The box is first rounded outwards to whole steps, of at most a 32nd of its longest side: so the camera stays while a
+/// build grows by a few blocks, and only what changed has to be seen again. web/live.html does the same.
 pub fn from_sun(low: math.Vec3, high: math.Vec3, to_sun: math.Vec3) -> (Camera, f32, f32) {
+    let size = high.sub(low)
+    let long = std.f32.max(size.x, std.f32.max(size.y, size.z))
+    let step: f32 = 1.0
+    while step * 64.0 <= long { step *= 2.0 }
+    let low = math.Vec3.new((low.x / step).floor() * step, (low.y / step).floor() * step, (low.z / step).floor() * step)
+    let high = math.Vec3.new((high.x / step).ceil() * step, (high.y / step).ceil() * step, (high.z / step).ceil() * step)
     let ahead = to_sun.scale(-1.0)
     let (right, up) = basis(ahead)
     let middle = low.add(high).scale(0.5)

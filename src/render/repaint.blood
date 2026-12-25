@@ -24,6 +24,8 @@ pub struct Picture {
     pub fine: u64
     /// The colour of the water in which the eye was.
     pub dive: Option<u32>
+    /// The size of the build.
+    pub size: [u64; 3]
     pub big: clot.raster.Sheet
     pub small: clot.picture.Canvas
     pub mask: clot.dirty.Mask
@@ -56,13 +58,19 @@ pub fn Pictures.take(mut p: Pictures, camera: math.Mat4, w: u64, h: u64, fine: u
 
 priv fn pixels(p: Picture) -> u64 { p.big.w * p.big.h }
 
-/// Takes out the oldest picture if it has the size of a new one and there is no room for both, so that the new one can be
-/// drawn into its memory: fresh memory costs time.
-pub fn Pictures.spare(mut p: Pictures, w: u64, h: u64, fine: u64) -> Option<Picture> {
+/// Takes out a picture that is about to go, if it has the size of a new one, so that the new one can be drawn into its
+/// memory: fresh memory costs time. That is the oldest, if there is no room for both, and any of a build of another
+/// size: the camera of a view moved with that, so it won't be asked for again.
+pub fn Pictures.spare(mut p: Pictures, w: u64, h: u64, fine: u64, size: [u64; 3]) -> Option<Picture> {
     let sum = w * h * fine * fine
     for one in p.list { sum += pixels(one) }
-    if sum <= TOGETHER || p.list.len() == 0 || p.list[0].w != w || p.list[0].h != h || p.list[0].fine != fine { return .None }
-    let found: Option<Picture> = try p.list.remove(0)
+    let at: u64 = 0
+    while at < p.list.len() && (p.list[at].size == size || p.list[at].w != w || p.list[at].h != h || p.list[at].fine != fine) { at += 1 }
+    if at == p.list.len() {
+        if sum <= TOGETHER || p.list.len() == 0 || p.list[0].w != w || p.list[0].h != h || p.list[0].fine != fine { return .None }
+        at = 0
+    }
+    let found: Option<Picture> = try p.list.remove(at)
     let .Some(old) = found else { return .None }
     old.mask.fill()
     .Some(move old)
