@@ -44,7 +44,7 @@ that they get. The folder is removed at the end, and every process that was star
 - **Edit**: one block changes, until the new picture is there. Clot and Nucleation change the block themselves and draw.
   Blockscope and deepslate-mcp can't edit: they get another file that already has the change, so the time of making it
   is not in their numbers.
-- **MB**: peak memory of the cold process, as the system counts it. On a Mac, memory of the graphics card is partly in
+- **MB**: peak memory of the cold process, and of the one kept open, as the system counts it. On a Mac, memory of the graphics card is partly in
   it; on Windows it is not.
 
 Runs that are thrown away come first (`--warmup`), and the tools take turns in a new order in each round. A tool that
@@ -60,7 +60,9 @@ has used `--budget` seconds in one place stops after 3 runs; the table says `n=`
 | `skyfalls` | 207 x 230 x 185 | 541,684 | Floating islands with a palace and a volcano, water and lava that flow |
 | `harbour` | 204 x 280 x 212 | 1,508,503 | A harbour with ships, pagodas and a spire |
 
-Each takes up to a minute or two to sculpt. It then stays in the folder of the rivals until its script changes. They have
+Each takes up to a minute or two to sculpt. It then stays in the folder of the rivals until its script changes. Make
+them with Clot 0.2.1 or newer: older ones leave out default properties, and Blockscope and deepslate-mcp draw such blocks
+wrong. They have
 52 to 169 kinds of blocks, much air between them, and much surface. An edit puts gold in place of a block that the eye meets, at
 another place each time; of 60 tried, 57 changed the picture.
 

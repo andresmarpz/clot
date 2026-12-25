@@ -195,10 +195,12 @@ BUILDS = {"guardian": "angel", "dragon": "dragon", "citadel": "citadel", "skyfal
 
 
 def sculpt(name, ctx):
-    """The file of a scene. To make one takes up to a minute or two, so it stays with the rivals until its script changes."""
+    """The file of a scene. To make one takes up to a minute or two, so it stays with the rivals until its script changes.
+
+    The 2 is for files that name every property, as Clot writes them since 0.2.1: others draw older ones wrong."""
     folder = Path(__file__).resolve().parent / "showcase"
     script = folder / (BUILDS[name] + ".py")
-    mark = hashlib.sha256(script.read_bytes() + (folder / "voxel.py").read_bytes()).hexdigest()[:12]
+    mark = hashlib.sha256(script.read_bytes() + (folder / "voxel.py").read_bytes() + b"2").hexdigest()[:12]
     file = ctx.tools / "builds" / ("%s-%s.litematic" % (name, mark))
     if not file.is_file():
         print("sculpt", name)
@@ -363,7 +365,7 @@ class Clot(Tool):
     fields = {}
     cold_only = False
     camera = "perspective, 40 degrees"
-    leaves_out = ("Draws block light, sky light, soft corners and sun shadows; 2x supersampling. Water flat, no animation. "
+    leaves_out = ("Draws block light, sky light, soft corners and sun shadows; 2x supersampling. No animation. "
                   "`draw` uses the processor; `mcp` takes the graphics card on Windows if there is one.")
     edit_is = "`edit` in the open MCP process: applies the step, relights and draws"
 
@@ -1061,7 +1063,7 @@ def report(results):
     lines += ["", "## Times", "",
               "Milliseconds, median / min / p90. Cold: a new process until the picture is on the disk. Warm: a "
               "picture from another angle, from a process that stays open. Edit: from a change to its picture. MB: peak memory of the "
-              "cold process.", ""]
+              "cold process, and of the open one.", ""]
 
     def cell(r):
         if not r:
@@ -1073,13 +1075,14 @@ def report(results):
         name = key.rsplit(" ", 1)[0]
         b = results["builds"][name]
         lines += ["### %s (%s, %d blocks)" % (key, "x".join(map(str, b["size"])), b["blocks"]), "",
-                  "| Tool | Cold | Warm | Edit | MB |", "|---|---|---|---|---|"]
+                  "| Tool | Cold | Warm | Edit | MB cold | MB open |", "|---|---|---|---|---|---|"]
         for tool in results["tools"]:
             r = rows.get(tool)
             if r:
-                lines.append("| %s | %s | %s | %s | %s |" % (tool, cell(r.get("cold")), cell(r.get("warm")),
+                lines.append("| %s | %s | %s | %s | %s | %s |" % (tool, cell(r.get("cold")), cell(r.get("warm")),
                                                              cell(r.get("edit")),
-                                                             r.get("cold", {}).get("peak_mb", "-")))
+                                                             r.get("cold", {}).get("peak_mb", "-"),
+                                                             r.get("open_peak_mb", "-")))
         lines.append("")
     if results["errors"]:
         lines += ["## Failures", ""] + ["- %s" % e.replace("\n", " ") for e in results["errors"]]
