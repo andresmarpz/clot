@@ -44,7 +44,7 @@ each file says what it reads.
 
 What it claims, and how that was measured:
 
-- **The guardian** goes up in the times of a real run on a MacBook Pro (M5), the middle one of 15. Its 91 edits were written
+- **The guardian** goes up in the times of a real run on a MacBook Pro (M5), the middle one of 15. Its 59 edits were written
   beforehand, some thousand lines each; the clock counts Clot's work, and leaves out the start of the server and one picture
   to warm up. The pictures themselves were drawn on another computer.
 - **The milliseconds** of the opening are those of the charts: a new process, from its start until the picture is on the

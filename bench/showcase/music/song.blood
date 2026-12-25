@@ -156,38 +156,72 @@ pub fn scale(degree: i32) -> i32 {
     steps[(d % 7).to_u64()] + 12 * (d / 7 - 10)
 }
 
-/// Bars 0 to 4: dread.
+/// One hit of the opening, sized 0 to 1: thump, a distorted skin a small speaker can show, and metal.
+pub fn Song.word(mut s: Song, beat: f64, size: f32, pan: f32, trim: f32) {
+    let f = at(beat)
+    slam(mut s.fx, mut s.s_words, f, (0.2 + 0.3 * size) * trim)
+    struck(mut s.fx, mut s.s_fx, f, audio.ModalMaterial.Metal, hz(29) * (1.0 + 0.1 * size), 1.0, pan, 0.35 + 0.35 * size, 0.55)
+    struck(mut s.fx, mut s.s_fx, f, audio.ModalMaterial.Bell, hz(24), 0.9, -pan, 0.14 + 0.14 * size, 0.6)
+    boom(mut s.fx, mut s.s_fx, f, 49.0, 0.25 + 0.45 * size, 380.0 + 500.0 * size)
+    s.mark(f, 2, 0.3 + 0.7 * size)
+}
+
+/// Bars 0 to 4: the dragon from the first sample, four cuts, then the floor falls away.
 pub fn Song.intro(mut s: Song) {
-    drone(mut s.music, mut s.s_music, at(0.0), at(15.5), 0.3)
-    for bar in 0..2 {
-        heart(mut s.drums, at((bar * 4).to_f64() + 1.0), 0.34)
-        heart(mut s.drums, at((bar * 4).to_f64() + 3.0), 0.38)
+    // Beat 0 and beat 2: AN AI. BUILT THIS.
+    s.word(0.0, 0.8, -0.3, 1.0)
+    s.k(0.0, 1.0)
+    crash(mut s.fx, mut s.s_fx, at(0.0), 0.3, 0.6)
+    braam(mut s.fx, mut s.s_fx, at(0.0), at(1.5), hz(0), 1.1, 1.0, 0.36)
+    roar(mut s.fx, mut s.s_fx, at(0.0), 1.2, 0.58)
+    fire(mut s.fx, at(0.0), 1.35, 0.34)
+    s.word(2.0, 1.0, 0.3, 1.0)
+    s.k(2.0, 1.0)
+    s.sn(2.0, 1.1, 0.2, 0.5)
+    crash(mut s.fx, mut s.s_fx, at(2.0), 0.42, 0.7)
+    braam(mut s.fx, mut s.s_fx, at(2.0), at(1.5), hz(0), 1.2, 6.0, 0.5)
+    braam(mut s.fx, mut s.s_fx, at(2.0), at(1.0), hz(12), 1.0, 0.0, 0.24)
+    sub_drop(mut s.fx, at(2.0), 0.6, 110.0, 34.0, 0.34)
+
+    // Beats 4 to 7: AND THIS, four times, each higher, over half time.
+    let climb: [i32; 4] = [0, 3, 5, 7]
+    for i in 0..4 {
+        let b = 4.0 + i.to_f64()
+        let r = climb[i]
+        let u = i.to_f32() / 3.0
+        s.word(b, 0.55 + 0.25 * u, if (i % 2) == 0 { -0.4 } else { 0.4 }, 1.0)
+        braam(mut s.fx, mut s.s_fx, at(b), at(0.55), hz(r), 1.15, 1.0, 0.34 + 0.06 * u)
+        let tones: [i32; 4] = [24, 31, 36, 37]
+        for k in 0..4 {
+            saws(mut s.music, mut s.s_music, at(b), at(0.45), hz(r + tones[k]), 0.12 + 0.03 * u, 9000.0, 1500.0, 0.001, 0.08, 28.0, 0.3)
+        }
+        crash(mut s.fx, mut s.s_fx, at(b), 0.14 + 0.08 * u, 0.25)
     }
-    let pulse: [f64; 6] = [9.0, 10.5, 11.5, 12.5, 13.5, 14.5]
-    for i in 0..6 { heart(mut s.drums, at(pulse[i]), 0.34 + 0.03 * i.to_f32()) }
-    let words: [f64; 10] = [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 13.0, 14.0, 15.0]
-    for i in 0..10 {
-        let f = at(words[i])
-        let u = i.to_f32() / 9.0
-        let pan = if (i % 2) == 0 { -0.35 } else { 0.35 }
-        struck(mut s.fx, mut s.s_fx, f, audio.ModalMaterial.Metal, hz(29) * (1.0 + 0.06 * u), 1.0, pan, 0.42 + 0.3 * u, 0.55)
-        struck(mut s.fx, mut s.s_fx, f, audio.ModalMaterial.Bell, hz(24), 0.9, -pan, 0.16 + 0.1 * u, 0.6)
-        boom(mut s.fx, mut s.s_fx, f, 49.0, 0.26 + 0.18 * u, 420.0)
-        hat(mut s.fx, f, 0.16 + 0.14 * u, 0.05, pan)
-        s.mark(f, 2, 0.35 + 0.35 * u)
-        let trim: [f32; 10] = [1.3, 1.26, 0.72, 1.22, 0.93, 1.0, 1.08, 1.3, 1.1, 1.38]
-        slam(mut s.fx, mut s.s_words, f, (0.17 + 0.25 * u) * trim[i])
+    s.k(4.0, 1.0)
+    s.sn(6.0, 1.1, 0.18, 0.5)
+    s.k(5.5, 0.7)
+    s.k(7.0, 0.85)
+    for q in 0..8 { hat(mut s.drums, at(4.0 + 0.5 * q.to_f64()), if (q % 2) == 0 { 0.3 } else { 0.2 }, 0.035, if (q % 2) == 0 { 0.35 } else { -0.35 }) }
+    for i in 0..4 { s.sn(7.5 + 0.125 * i.to_f64(), 0.45 + 0.1 * i.to_f32(), 0.03, 0.2) }
+    riser(mut s.fx, mut s.s_fx, at(4.0), at(15.5), 0.24)
+
+    // Beat 8: the floor falls away. NOW, LET IT, SEE. LET, IT, SEE.
+    s.k(8.0, 0.55)
+    drone(mut s.music, mut s.s_music, at(8.0), at(15.5), 0.34)
+    sub_drop(mut s.fx, at(8.0), 0.9, 90.0, 32.0, 0.26)
+    let words: [f64; 6] = [8.0, 9.0, 10.0, 12.0, 13.0, 14.0]
+    for i in 0..6 {
+        let trim: [f32; 6] = [0.3, 1.32, 1.12, 1.16, 1.42, 1.5]
+        s.word(words[i], 0.12 + 0.11 * i.to_f32(), if (i % 2) == 0 { -0.35 } else { 0.35 }, trim[i])
     }
+    let pulse: [f64; 5] = [8.5, 11.0, 12.5, 13.5, 14.5]
+    for i in 0..5 { heart(mut s.drums, at(pulse[i]), 0.34 + 0.04 * i.to_f32()) }
     // The motif, far away.
     for i in 0..5 {
-        let f = at(4.0 + motif_start(i))
-        bell(mut s.music, mut s.s_music, f, at(motif_len(i)), hz(scale(motif_degree(i)) + 36), 0.16, if (i % 2) == 0 { -0.3 } else { 0.3 })
+        let f = at(8.0 + motif_start(i))
+        bell(mut s.music, mut s.s_music, f, at(motif_len(i)), hz(scale(motif_degree(i)) + 36), 0.12, if (i % 2) == 0 { -0.3 } else { 0.3 })
     }
-    for i in 0..2 {
-        bell(mut s.music, mut s.s_music, at(12.0 + motif_start(i)), at(motif_len(i)), hz(scale(motif_degree(i)) + 48), 0.14, 0.2)
-    }
-    riser(mut s.fx, mut s.s_fx, at(8.0), at(15.5), 0.3)
-    swell(mut s.fx, at(14.0), at(15.5), 0.2)
+    swell(mut s.fx, at(14.0), at(15.5), 0.24)
 }
 
 /// Bars 4 to 8: the first drop.
@@ -220,90 +254,116 @@ pub fn Song.drop_one(mut s: Song) {
     swell(mut s.fx, at(30.5), at(32.0), 0.22)
 }
 
-/// Bars 8 to 12: the castle twice. In real time to beat 35.75, the card at 36 and a beat of air, then again at half
-/// speed from beat 39 over a dry, tight groove, up to the number.
-pub fn Song.build_clock(mut s: Song) {
+/// The beat of the last tick: the statue stands. Times are seconds from bar 8.
+pub fn last_tick(times: [f64]) -> f64 {
+    let last: f64 = 0.0
+    for i in 0..times.len {
+        if times[i] > last { last = times[i] }
+    }
+    if last <= 0.0 { last = 4.4 }
+    32.0 + last * 48000.0 / BEAT
+}
+
+/// Bars 8 to 12: the guardian angel goes up once, one stone per edit, over a driving groove and a choir that
+/// opens. On the last tick it stands: F major after D flat and E flat, ringing until the cut at 47.5.
+pub fn Song.build_angel(mut s: Song, times: [f64]) {
+    let done = last_tick(times)
+    let span_beats = done - 32.0
     s.impact(32.0, 0.65)
     s.k(32.0, 1.0)
-    for bar in 8..12 {
-        let b = (bar * 4).to_f64()
-        let u = (bar - 8).to_f32() / 3.0
-        // Beats 36 to 37 belong to the card.
-        let air = bar == 9
-        if !air {
-            s.k(b, 0.72)
-            sub(mut s.bass, at(b), at(0.5), hz(0), hz(0), 0.3)
-        }
-        s.k(b + 2.5, 0.62)
-        if (bar % 2) == 1 { s.k(b + 1.75, 0.42) }
-        rim(mut s.drums, at(b + 1.0), 0.34, -0.12)
-        rim(mut s.drums, at(b + 3.0), 0.38, 0.12)
-        s.mark(at(b + 1.0), 1, 0.45)
-        s.mark(at(b + 3.0), 1, 0.45)
-        sub(mut s.bass, at(b + 2.5), at(0.4), hz(0), hz(0), 0.24)
-        for st in 0..16 {
-            if air && st < 4 { continue }
-            let v: f32 = if (st % 4) == 2 { 0.2 } else if (st % 2) == 0 { 0.13 } else { 0.085 }
-            hat(mut s.drums, swung(bar, st), v * (0.8 + 0.5 * u), 0.012 + 0.012 * u, if (st % 2) == 0 { 0.5 } else { -0.5 })
-        }
-        if bar >= 10 {
-            for q in 0..8 { rim(mut s.drums, at(b + 0.5 * q.to_f64() + 0.25), 0.07 + 0.12 * u, if (q % 2) == 0 { -0.6 } else { 0.6 }) }
-        }
-        // A low pulse in eighths that opens, bar by bar.
-        for q in 0..8 {
-            if air && q < 2 { continue }
-            saws(mut s.music, mut s.s_music, at(b + 0.5 * q.to_f64()), at(0.18), hz(12), 0.07 + 0.09 * u, 300.0 + 900.0 * u, 200.0 + 500.0 * u, 0.003, 0.04, 10.0, 0.15)
+
+    // The groove grows with the statue. Positions are in beats of a bar.
+    for q in 0..64 {
+        let b = 32.0 + 0.25 * q.to_f64()
+        if b >= done - 0.3 { break }
+        let u = ((b - 32.0) / span_beats).to_f32()
+        let step = q % 16
+        if step == 10 || (q > 0 && step == 0) { s.k(b, 0.7 + 0.25 * u) }
+        if step == 7 && u > 0.45 { s.k(b, 0.45 + 0.2 * u) }
+        if step == 4 || step == 12 { s.sn(b, 0.5 + 0.3 * u, 0.08, 0.3) }
+        let v: f32 = if (step % 4) == 2 { 0.24 } else if (step % 2) == 0 { 0.16 } else { 0.1 }
+        hat(mut s.drums, swung((q / 16) + 8, step), v * (0.7 + 0.6 * u), 0.016 + 0.016 * u, if (step % 2) == 0 { 0.45 } else { -0.45 })
+        if (step % 2) == 0 {
+            let root: i32 = if u < 0.55 { -4 } else { -2 }
+            saws(mut s.bass, mut s.s_music, at(b), at(0.3), hz(root + 12), 0.1 + 0.08 * u, 300.0 + 900.0 * u, 180.0 + 500.0 * u, 0.004, 0.04, 9.0, 0.05)
+            sub(mut s.bass, at(b), at(0.36), hz(root), hz(root), 0.2 + 0.14 * u)
         }
     }
-    saws(mut s.music, mut s.s_music, at(32.0), at(3.7), hz(37), 0.03, 500.0, 1400.0, 1.0, 0.05, 25.0, 0.5)
-    saws(mut s.music, mut s.s_music, at(37.0), at(10.5), hz(37), 0.035, 900.0, 5200.0, 1.0, 0.05, 25.0, 0.5)
-
-    // The card: 1.3 SECONDS. A size under the hit at 48.
-    s.impact(36.0, 0.75)
-    s.k(36.0, 1.0)
-    braam(mut s.fx, mut s.s_fx, at(36.0), at(0.4), hz(0), 1.0, 1.0, 0.42)
-    sub_drop(mut s.fx, at(36.0), 0.5, 100.0, 34.0, 0.35)
-
-    // Again, at half speed: a reverse pull into beat 39 and the tape running down from it.
-    swell(mut s.fx, at(38.4), at(38.9), 0.16)
-    boom(mut s.fx, mut s.s_fx, at(39.0), hz(0), 0.45, 450.0)
-    crash(mut s.fx, mut s.s_fx, at(39.0), 0.12, 0.2)
-    tape_stop(mut s.fx, mut s.s_fx, at(39.0), at(0.9), 0.27)
-    s.mark(at(39.0), 2, 0.6)
-
-    saws(mut s.music, mut s.s_music, at(40.0), at(7.5), hz(42), 0.035, 800.0, 8000.0, 1.0, 0.05, 25.0, 0.5)
-    riser(mut s.fx, mut s.s_fx, at(40.0), at(47.5), 0.26)
-    // The second castle stands.
-    s.impact(46.5, 0.36)
-    // Into the number.
-    for i in 0..10 {
-        s.sn(45.0 + 0.25 * i.to_f64(), 0.3 + 0.05 * i.to_f32(), 0.05, 0.15)
+    // Choir and wide saws: D flat, then E flat, swelling, the filter opening all the way.
+    let turn = 32.0 + span_beats * 0.55
+    let first: [i32; 3] = [20, 27, 36]
+    let second: [i32; 3] = [22, 29, 38]
+    for i in 0..3 {
+        choir(mut s.music, mut s.s_music, at(32.0), at(turn) - at(32.0), hz(first[i] + 12), 0.02, 0.06, 0.5)
+        choir(mut s.music, mut s.s_music, at(turn), at(done) - at(turn), hz(second[i] + 12), 0.055, 0.11, 0.05)
+        saws(mut s.music, mut s.s_music, at(32.0), at(turn) - at(32.0), hz(first[i]), 0.045, 250.0, 2200.0, 0.8, 0.08, 22.0, 0.45)
+        saws(mut s.music, mut s.s_music, at(turn), at(done) - at(turn), hz(second[i]), 0.075, 1800.0, 11000.0, 0.02, 0.05, 26.0, 0.45)
     }
-    swell(mut s.fx, at(46.0), at(47.5), 0.3)
+    riser(mut s.fx, mut s.s_fx, at(32.0 + span_beats * 0.4), at(done), 0.2)
+    swell(mut s.fx, at(done - 1.5), at(done), 0.26)
+    for i in 0..8 { s.sn(done - 1.0 + 0.125 * i.to_f64(), 0.25 + 0.06 * i.to_f32(), 0.03, 0.2) }
+
+    s.stones(times)
+
+    // It stands.
+    s.impact(done, 0.76)
+    s.k(done, 1.0)
+    let f = at(done)
+    let ring = if at(47.5) > f { at(47.5) - f } else { at(1.0) }
+    crash(mut s.fx, mut s.s_fx, f, 0.4, 1.6)
+    boom(mut s.fx, mut s.s_fx, f, 65.4, 0.5, 900.0)
+    braam(mut s.fx, mut s.s_fx, f, at(1.6), hz(0), 1.1, 0.0, 0.42)
+    sub_drop(mut s.fx, f, 1.0, 95.0, 40.0, 0.3)
+    sub(mut s.bass, f, ring, hz(0), hz(0), 0.3)
+    // F major, high and wide.
+    let chord: [i32; 6] = [24, 31, 36, 40, 43, 48]
+    for i in 0..6 {
+        saws(mut s.music, mut s.s_music, f, ring, hz(chord[i]), 0.072, 12000.0, 4500.0, 0.002, 0.1, 27.0, 0.6)
+    }
+    let sung: [i32; 4] = [36, 40, 43, 48]
+    for i in 0..4 { choir(mut s.music, mut s.s_music, f, ring, hz(sung[i]), 0.115, 0.09, 0.01) }
+    // The halo: bells running up the chord.
+    let halo: [i32; 8] = [60, 64, 67, 72, 67, 72, 76, 79]
+    for i in 0..8 {
+        bell(mut s.music, mut s.s_music, at(done + 0.25 * i.to_f64()), at(0.5), hz(halo[i]), 0.09, if (i % 2) == 0 { -0.6 } else { 0.6 })
+    }
 }
 
 /// Bars 12 to 14: one enormous hit and air, then the fill.
 pub fn Song.number(mut s: Song) {
+    // 1 MILLION BLOCKS.
     s.impact(48.0, 1.0)
     s.k(48.0, 1.0)
     boom(mut s.fx, mut s.s_fx, at(48.0), 65.4, 0.6, 700.0)
     braam(mut s.fx, mut s.s_fx, at(48.0), at(1.25), hz(0), 1.25, 1.0, 0.8)
     braam(mut s.fx, mut s.s_fx, at(48.0), at(0.8), hz(12), 1.1, 6.0, 0.4)
     sub_drop(mut s.fx, at(48.0), 1.0, 100.0, 30.0, 0.45)
+    // The card with the seconds.
+    s.impact(50.0, 1.0)
+    s.sn(50.0, 1.1, 0.2, 0.5)
+    boom(mut s.fx, mut s.s_fx, at(50.0), 65.4, 0.45, 600.0)
+    s.k(50.0, 1.0)
+    braam(mut s.fx, mut s.s_fx, at(50.0), at(0.9), hz(1), 1.2, 6.0, 0.78)
+    sub_drop(mut s.fx, at(50.0), 0.6, 110.0, 34.0, 0.35)
+    slam(mut s.fx, mut s.s_words, at(50.0), 0.4)
+
     for i in 0..14 {
         let b = if i < 8 { 52.0 + 0.25 * i.to_f64() } else { 54.0 + 0.25 * (i - 8).to_f64() }
-        s.sn(b, 0.36 + 0.04 * i.to_f32(), 0.06, 0.2)
-        if i >= 8 { s.sn(b + 0.125, 0.3 + 0.04 * i.to_f32(), 0.03, 0.15) }
+        s.sn(b, 0.24 + 0.028 * i.to_f32(), 0.045, 0.2)
+        if i >= 8 { s.sn(b + 0.125, 0.2 + 0.028 * i.to_f32(), 0.025, 0.15) }
     }
-    s.k(52.0, 0.9)
-    s.k(53.0, 0.8)
-    s.k(54.0, 0.85)
-    let toms: [f32; 6] = [220.0, 175.0, 147.0, 117.0, 98.0, 78.0]
-    for i in 0..6 {
-        tom(mut s.drums, mut s.s_drums, at(52.5 + 0.5 * i.to_f64()), toms[i], 0.34, -0.5 + 0.2 * i.to_f32())
+    // Eight pictures, one a half beat: a chord, a skin and a drum on each, climbing.
+    let toms: [f32; 8] = [98.0, 110.0, 123.0, 131.0, 147.0, 165.0, 185.0, 220.0]
+    for i in 0..8 {
+        let b = 52.0 + 0.5 * i.to_f64()
+        let u = i.to_f32() / 7.0
+        s.cut(b, i.to_i32(), 0.85 + 0.25 * u)
+        slam(mut s.fx, mut s.s_words, at(b), 0.2 + 0.12 * u)
+        s.k(b, 0.8 + 0.2 * u)
+        tom(mut s.drums, mut s.s_drums, at(b), toms[i], 0.36, if (i % 2) == 0 { -0.45 } else { 0.45 })
     }
-    riser(mut s.fx, mut s.s_fx, at(52.0), at(55.5), 0.4)
-    swell(mut s.fx, at(54.0), at(55.5), 0.34)
+    riser(mut s.fx, mut s.s_fx, at(52.0), at(55.38), 0.4)
+    swell(mut s.fx, at(54.0), at(55.38), 0.3)
 }
 
 /// Bars 14 to 24: five builds, two bars each. The bass changes its phrase and the chord climbs with each.
@@ -523,48 +583,41 @@ pub fn Song.last(mut s: Song) {
     sub(mut s.bass, at(143.0), at(2.0), hz(0), hz(0), 0.22)
 }
 
-/// The last edit of a run: the click, two glasses and a soft thump.
-pub fn Song.accent(mut s: Song, f: u64, tone: f32) {
-    tick(mut s.ticks, mut s.s_ticks, f, tone, 1.25, 0.0)
-    struck(mut s.ticks, mut s.s_ticks, f, audio.ModalMaterial.Glass, tone * 2.0, 1.0, 0.25, 2.4, 0.6)
-    struck(mut s.ticks, mut s.s_ticks, f, audio.ModalMaterial.Glass, tone * 1.5, 1.0, -0.25, 1.8, 0.6)
-    heart(mut s.ticks, f, 0.3)
-    s.mark(f, 3, 1.0)
-}
-
-/// One click per edit. The first half of the times is the castle in real time, a ratchet that climbs as one
-/// gesture; the second half is the same at half speed, lower and heavier.
-pub fn Song.clock(mut s: Song, times: [f64]) {
+/// One stone per edit, climbing two octaves of the scale, louder and brighter as the run goes. A step that took
+/// long lands as a heavier blow, and the last one is the accent.
+pub fn Song.stones(mut s: Song, times: [f64]) {
     let n = times.len
-    let half = n / 2
-    let frames: Vec<u64> = []
+    let gaps: Vec<u64> = []
+    for i in 1..n {
+        let g = (times[i] - times[i - 1]) * 48000.0
+        gaps.push(if g > 0.0 { g.to_u64() } else { 0 })
+    }
+    gaps.sort_u64()
+    let usual: f64 = if gaps.len() > 0 { gaps[gaps.len() / 2].to_f64() / 48000.0 } else { 1.0 }
     for i in 0..n {
         let f = at(32.0) + (times[i] * 48000.0 + 0.5).to_u64()
-        frames.push(if f < at(TOTAL_BEATS) { f } else { at(TOTAL_BEATS) - 1 })
-    }
-    if half > 1 { glide(mut s.ticks, mut s.s_ticks, frames[0], frames[half - 1], 0.16) }
-    for i in 0..n {
-        let f = frames[i]
-        if at(32.0) + (times[i] * 48000.0 + 0.5).to_u64() >= at(TOTAL_BEATS) { continue }
-        let first = i < half
-        let k = if first { i } else { i - half }
-        let count = if first { half } else { n - half }
-        let u = if count > 1 { k.to_f32() / (count - 1).to_f32() } else { 1.0 }
-        if k + 1 == count {
-            s.accent(f, hz(if first { 60 } else { 48 }))
-            if !first { knock(mut s.ticks, mut s.s_ticks, f, hz(48), 2.2, 0.0) }
+        if f >= at(TOTAL_BEATS) { continue }
+        let u = if n > 1 { i.to_f32() / (n - 1).to_f32() } else { 1.0 }
+        let pan = (if (i % 2) == 0 { -0.3 } else { 0.3 }) * (0.5 + 0.7 * u)
+        if i + 1 == n {
+            let tone = hz(60)
+            tick(mut s.ticks, mut s.s_ticks, f, tone, 1.25, 0.0)
+            struck(mut s.ticks, mut s.s_ticks, f, audio.ModalMaterial.Glass, tone * 2.0, 1.0, 0.25, 2.4, 0.6)
+            struck(mut s.ticks, mut s.s_ticks, f, audio.ModalMaterial.Glass, tone * 1.5, 1.0, -0.25, 1.8, 0.6)
+            knock(mut s.ticks, mut s.s_ticks, f, hz(48), 2.0, 0.0, 1.0)
+            s.mark(f, 3, 1.0)
             continue
         }
-        let pan = (if (k % 2) == 0 { -0.3 } else { 0.3 }) * (0.4 + 0.8 * u)
-        // Every fourth a little louder, so the ratchet has a beat and isn't one tone.
-        let lean: f32 = if (k % 4) == 0 { 1.0 } else { 0.66 }
-        if first {
-            grain(mut s.ticks, f, 520.0 * audio.fast_exp2(2.1 * u), u, lean * (0.55 + 0.35 * u), pan)
-            s.mark(f, 3, 0.2 + 0.35 * u)
+        let degree = (u * 14.0 + 0.001).to_i32()
+        let heavy = i > 0 && times[i] - times[i - 1] > 1.8 * usual
+        let lean: f32 = if (i % 4) == 0 { 1.0 } else { 0.72 }
+        knock(mut s.ticks, mut s.s_ticks, f, hz(scale(degree) + 36), (0.55 + 0.6 * u) * lean, pan, u)
+        if heavy {
+            knock(mut s.ticks, mut s.s_ticks, f, hz(scale(degree) + 24), 1.3 + 0.5 * u, 0.0, u)
+            tom(mut s.drums, mut s.s_drums, f, 92.0, 0.34 + 0.2 * u, 0.0)
+            s.mark(f, 3, 0.9)
         } else {
-            let degree = (u * 11.0 + 0.001).to_i32()
-            knock(mut s.ticks, mut s.s_ticks, f, hz(scale(degree) + 36), (0.62 + 0.38 * u) * (0.55 + 0.45 * lean), pan)
-            s.mark(f, 3, 0.35 + 0.45 * u)
+            s.mark(f, 3, 0.25 + 0.45 * u)
         }
     }
 }
@@ -572,11 +625,10 @@ pub fn Song.clock(mut s: Song, times: [f64]) {
 pub fn Song.play(mut s: Song, times: [f64]) {
     s.intro()
     s.drop_one()
-    s.build_clock()
+    s.build_angel(times)
     s.number()
     s.drop_two()
     s.charts()
     s.finale()
     s.last()
-    s.clock(times)
 }

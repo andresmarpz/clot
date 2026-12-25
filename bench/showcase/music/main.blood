@@ -3,7 +3,7 @@ namespace music
 
 /// The hard silences, in beats.
 pub fn silent(frame: u64) -> f32 {
-    let from: [f64; 4] = [15.5, 47.5, 55.5, 135.75]
+    let from: [f64; 4] = [15.5, 47.5, 55.75, 135.75]
     let to: [f64; 4] = [16.0, 48.0, 56.0, 136.0]
     for i in 0..4 {
         let a = at(from[i])
@@ -15,43 +15,19 @@ pub fn silent(frame: u64) -> f32 {
     1.0
 }
 
-/// The hit at bar 8 keeps its attack and then gets out of the way of the ratchet: 14 dB down, back before the card.
+/// The hit at bar 8 keeps its attack and then gets out of the way of the first stones, back by beat 35.
 pub fn clear_hit(mut b: audio.Buffer) {
     let a = at(32.0) + 720
-    for i in a..at(35.8) {
+    for i in a..at(35.0) {
         let g: f32 = if i < a + 1200 {
-            1.0 - 0.8 * (i - a).to_f32() / 1200.0
-        } else if i < at(35.0) {
-            0.2
+            1.0 - 0.65 * (i - a).to_f32() / 1200.0
+        } else if i < at(33.0) {
+            0.35
         } else {
-            0.2 + 0.8 * (i - at(35.0)).to_f32() / (at(35.8) - at(35.0)).to_f32()
+            0.35 + 0.65 * (i - at(33.0)).to_f32() / (at(35.0) - at(33.0)).to_f32()
         }
         b.samples[i * 2] *= g
         b.samples[i * 2 + 1] *= g
-    }
-}
-
-/// A straight ramp from 1 before `from` to `low` at `to`.
-pub fn ramp(frame: u64, from: f64, to: f64, low: f32) -> f32 {
-    let a = at(from)
-    let b = at(to)
-    if frame <= a { 1.0 } else if frame >= b { low } else { 1.0 - (1.0 - low) * (frame - a).to_f32() / (b - a).to_f32() }
-}
-
-/// Near air around the card: a breath before beat 36, and after the hit only its tail until beat 37.
-pub fn air(mut drums: audio.Buffer, mut bass: audio.Buffer, mut music: audio.Buffer, mut fx: audio.Buffer) {
-    for i in at(35.8)..at(37.0) {
-        let before = i < at(36.0)
-        // The groove is gone by 36, but the drums hold the card's own kick.
-        let bed = if before { ramp(i, 35.8, 35.9, 0.15) } else { 0.0 }
-        let kit = if before { bed } else { ramp(i, 36.2, 36.45, 0.0) }
-        let tail = if before { 1.0 } else if i < at(36.9) { ramp(i, 36.25, 36.6, 0.08) } else { 0.08 + 0.92 * (i - at(36.9)).to_f32() / (at(37.0) - at(36.9)).to_f32() }
-        for c in 0..2 {
-            drums.samples[i * 2 + c] *= kit
-            bass.samples[i * 2 + c] *= bed
-            music.samples[i * 2 + c] *= bed
-            fx.samples[i * 2 + c] *= tail
-        }
     }
 }
 
@@ -82,7 +58,7 @@ pub fn late_ticks(times: [f64]) -> Vec<f32> needs { std.sys.Stdio } {
         }
     }
     if late > 0 {
-        std.sys.Stdio.eprintln("warning: $late ticks reach beat 47.5 (5.34 s after bar 8) or later. They are kept, also through the silences, but may be buried under the 44 MS hit and what follows.")
+        std.sys.Stdio.eprintln("warning: $late ticks reach beat 47.5 (5.34 s after bar 8) or later. They are kept, also through the silences, but the last one should come before beat 47.5 to be heard as the statue standing.")
     }
     if beyond > 0 {
         std.sys.Stdio.eprintln("warning: $beyond ticks lie after the end of the film and cannot sound.")
@@ -97,10 +73,10 @@ pub fn wakes(frame: u64) -> bool {
 
 /// The level of each part of the film, in dB, by the beat it begins at.
 pub fn section_db(frame: u64) -> f32 {
-    let from: [f64; 10] = [0.0, 16.0, 32.0, 48.0, 52.0, 56.0, 96.0, 120.0, 128.0, 136.0]
-    let db: [f32; 10] = [-0.7, 1.8, 5.2, 0.0, -1.5, 3.0, 2.1, 0.5, 1.2, 0.5]
+    let from: [f64; 11] = [0.0, 8.0, 16.0, 32.0, 48.0, 52.0, 56.0, 96.0, 120.0, 128.0, 136.0]
+    let db: [f32; 11] = [-0.5, -1.9, 2.3, 2.5, 0.0, -1.5, 3.0, 2.1, 0.5, 1.2, 0.5]
     let v: f32 = db[0]
-    for i in 0..10 {
+    for i in 0..11 {
         if frame >= at(from[i]) { v = db[i] }
     }
     v
@@ -115,8 +91,8 @@ pub fn print_gain(frame: u64) -> f32 {
         }
     }
     // A breath before each chart and before the finale.
-    let hits: [f64; 4] = [96.0, 104.0, 112.0, 120.0]
-    for i in 0..4 {
+    let hits: [f64; 6] = [50.0, 55.5, 96.0, 104.0, 112.0, 120.0]
+    for i in 0..6 {
         if frame < at(hits[i]) && frame >= at(hits[i] - 0.18) { return 0.3 }
     }
     1.0
@@ -229,7 +205,6 @@ pub fn edges(mut b: audio.Buffer, keep: [f32]) {
             let u = audio.clamp_f32((n - 1 - i).to_f32() / fade.to_f32(), 0.0, 1.0)
             g *= u * std.f32.sqrt(u)
         }
-        if i < 48 { g *= i.to_f32() / 48.0 }
         b.samples[i * 2] *= g
         b.samples[i * 2 + 1] *= g
     }
@@ -284,12 +259,11 @@ pub fn run(ticks_path: str, out: str) needs { std.sys.Fs, std.sys.Stdio } fails 
     reverb(s.s_ticks, mut s.ticks, 0.9, 12.0, 0.2, 0.5, none.view_of(), 0.0)
 
     clear_hit(mut s.fx)
-    air(mut s.drums, mut s.bass, mut s.music, mut s.fx)
     finish(mut s.drums, none.view_of(), 0.0, 1.0, 1.0, unkept.view_of())
     finish(mut s.bass, duck.view_of(), 0.78, 0.9, 1.35, unkept.view_of())
     finish(mut s.music, duck.view_of(), 0.6, 1.1, 1.25, unkept.view_of())
     finish(mut s.fx, duck.view_of(), 0.2, 0.9, 1.15, unkept.view_of())
-    finish(mut s.ticks, none.view_of(), 0.0, 0.4, 1.0, keep.view_of())
+    finish(mut s.ticks, none.view_of(), 0.0, 0.85, 1.0, keep.view_of())
 
     let mix = audio.Buffer.silent(48000u32, n)
     for i in 0..(n * 2) {
