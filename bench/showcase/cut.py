@@ -300,6 +300,12 @@ class Cut:
         under = Image.new("RGBA", (W, H))
         under.paste((0, 0, 0, 255), (0, 0), o.getchannel("A").filter(ImageFilter.GaussianBlur(14)).point(lambda v: min(int(v * 1.1), 170)))
         o = Image.alpha_composite(under, o)
+        if b >= 8 and over > 0.8:
+            # It stands long before the part is over, so the camera goes around it.
+            q = (b - 8) % 4
+            x, y, r = shake(t, q * BEAT, 0.025)
+            return dict(one=self.dive(29 + int((b - 8) // 4), q, 4), over=o, pose=(x, y, 1.015, r), was=(-x, -y, 1.015, -r), glow=0.05 + 0.5 * math.exp(-q * BEAT * 8), floor=0.8, own=1.0, edge=0.45,
+                        flash=(1, 0.3, 0.25, 0.4 * math.exp(-q * BEAT * 20)))
         since = s - at[done - 1] if done else 9
         big = done and (at[done - 1] - (at[done - 2] if done > 1 else 0)) > 0.09
         x, y, r = shake(t, over, 0.03) if over >= 0 else shake(t, since, 0.008 if big else 0.0)

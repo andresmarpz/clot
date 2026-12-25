@@ -31,6 +31,8 @@ LAST = [
 ]
 # The first seconds. They begin where the others are at half, at rest: the very first frame has to be a good picture.
 HOOK = [("dragon", "fire", "night", -44, 0.7, -14, 42), ("dragon", "eye", "night", 50, 0.5, 10, 42)]
+# The guardian once it stands: past the water, then from the other side.
+STANDS = [("angel", "fall", "dusk", -56, 0.35, 34, 83), ("angel", "day", "dusk", 44, 0.35, -50, 83)]
 
 
 def way(u):
@@ -50,7 +52,7 @@ def main():
     o = a.parse_args()
     linear = (np.arange(256) / 255.0) ** 2.2
     server, open_ = None, None
-    for n, (name, shot, hour, turn, near, climb, frames) in sorted(enumerate(MAIN + LAST + HOOK), key=lambda v: v[1][0]):
+    for n, (name, shot, hour, turn, near, climb, frames) in sorted(enumerate(MAIN + LAST + HOOK + STANDS), key=lambda v: v[1][0]):
         if o.only and str(n) not in o.only.split(","):
             continue
         if open_ != name:
@@ -68,7 +70,7 @@ def main():
             # The shutter is open for 0.7 of a frame.
             for k in range(o.blur):
                 u = min((f + 0.7 * k / o.blur) / (frames - 1), 1)
-                w = way(0.5 + u / 2 if n >= len(MAIN + LAST) else u)
+                w = way(0.5 + u / 2 if 0 <= n - len(MAIN + LAST) < len(HOOK) else u)
                 angle = math.radians(turn) * w
                 d = at - to
                 s = 1 + near * abs(w) if w < 0 else 1 - 0.3 * near * w

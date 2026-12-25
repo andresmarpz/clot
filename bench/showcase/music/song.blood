@@ -327,6 +327,16 @@ pub fn Song.build_angel(mut s: Song, times: [f64]) {
     for i in 0..8 {
         bell(mut s.music, mut s.s_music, at(done + 0.25 * i.to_f64()), at(0.5), hz(halo[i]), 0.09, if (i % 2) == 0 { -0.6 } else { 0.6 })
     }
+    // The camera goes around it from beat 40, with a cut at 44, and the bells run up again.
+    for c in 0..2 {
+        let cut = 40.0 + 4.0 * c.to_f64()
+        if cut < done + 1.5 { continue }
+        s.impact(cut, 0.5 + 0.1 * c.to_f32())
+        s.k(cut, 0.9)
+        for i in 0..8 {
+            bell(mut s.music, mut s.s_music, at(cut + 0.25 * i.to_f64()), at(0.5), hz(halo[i]), 0.07, if (i % 2) == 0 { 0.6 } else { -0.6 })
+        }
+    }
 }
 
 /// Bars 12 to 14: one enormous hit and air, then the fill.
@@ -338,7 +348,7 @@ pub fn Song.number(mut s: Song) {
     braam(mut s.fx, mut s.s_fx, at(48.0), at(1.25), hz(0), 1.25, 1.0, 0.8)
     braam(mut s.fx, mut s.s_fx, at(48.0), at(0.8), hz(12), 1.1, 6.0, 0.4)
     sub_drop(mut s.fx, at(48.0), 1.0, 100.0, 30.0, 0.45)
-    // The card with the seconds.
+    // 4.4 SECONDS.
     s.impact(50.0, 1.0)
     s.sn(50.0, 1.1, 0.2, 0.5)
     boom(mut s.fx, mut s.s_fx, at(50.0), 65.4, 0.45, 600.0)
