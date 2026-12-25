@@ -7,6 +7,7 @@
 - The first edit that makes an opened build taller is faster, as the room for it is taken when the build is opened.
   On Windows some more memory counts as committed.
 - With the server, the first edit waits less, as the looks of the states are learned after the answer before it.
+- Another view of an open build costs the processor about a fifth less, as on a Mac, with the same picture to the byte.
 
 ## 0.5.0
 
