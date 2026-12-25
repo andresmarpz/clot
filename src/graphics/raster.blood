@@ -832,6 +832,9 @@ priv fn prepare<L: clot.mesh.Faces>(lists: Vec<L>, list: u64, first: u64, h: u64
         for b in r.0..r.1 { out.begins[b + 1] += 1 }
     }
     for b in 0..bands { out.begins[b + 1] += out.begins[b] }
+    // All are made ready before the first is drawn, a large build's 20 MB of them with room for every quad. About half
+    // look away or lie beside the picture, so they keep only what they fill.
+    if out.shards.len() < out.shards.cap() { out.shards = out.shards.slice(0, out.shards.len()) }
     let next = out.begins.clone()
     out.order = Vec.filled(out.begins[bands].to_u64(), 0)
     for n in 0..out.shards.len() {
