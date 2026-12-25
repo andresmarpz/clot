@@ -899,8 +899,8 @@ priv fn near_parts(boxes: Vec<([i64; 3], [i64; 3])>, full: Vec<bool>, first: u64
                 continue
             }
             for k in 0u64..3 {
-                low[k] = std.num.min(low[k], boxes[i].0[k])
-                high[k] = std.num.max(high[k], boxes[i].1[k])
+                if boxes[i].0[k] < low[k] { low[k] = boxes[i].0[k] }
+                if boxes[i].1[k] > high[k] { high[k] = boxes[i].1[k] }
             }
         }
         if !whole && (low[0] > high[0] || !touches(low, high)) { return }
@@ -921,8 +921,8 @@ priv fn near_parts(boxes: Vec<([i64; 3], [i64; 3])>, full: Vec<bool>, first: u64
 }
 
 priv fn stretches(first: u64, end: u64, low: [i64; 3], high: [i64; 3], width: i64, touches: ([i64; 3], [i64; 3]) -> bool) -> u64 {
-    let from = if first == 0 { low[0] } else { std.num.max(low[0], first.to_i64() * width) }
-    let to = if end == 64 { high[0] } else { std.num.min(high[0], end.to_i64() * width) }
+    let from = if first == 0 { low[0] } else { (if low[0] > first.to_i64() * width { low[0] } else { first.to_i64() * width }) }
+    let to = if end == 64 { high[0] } else { (if high[0] < end.to_i64() * width { high[0] } else { end.to_i64() * width }) }
     if from > to || !touches([from, low[1], low[2]], [to, high[1], high[2]]) { return 0 }
     if end - first == 1 { return 1u64 << first.to_u32() }
     let middle = (first + end) / 2

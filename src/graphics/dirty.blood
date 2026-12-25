@@ -45,14 +45,18 @@ pub fn Mask.fill(mut m: Mask) {
 }
 
 /// The tiles under some pixels, from and up to and without, across and down. None if these are all beside the picture.
+@inline(always)
 priv fn Mask.under(m: Mask, b: [f32; 4]) -> Option<[u64; 4]> {
     if !(b[2] >= 0.0 && b[3] >= 0.0 && b[0] < m.w.to_f32() && b[1] < m.h.to_f32()) { return .None }
     let x = clot.vec.max(b[0], 0.0).to_u64() / TILE
     let y = clot.vec.max(b[1], 0.0).to_u64() / TILE
-    .Some([x, y, std.num.min(clot.vec.min(b[2], m.w.to_f32()).to_u64() / TILE + 1, m.across), std.num.min(clot.vec.min(b[3], m.h.to_f32()).to_u64() / TILE + 1, m.down)])
+    let right = clot.vec.min(b[2], m.w.to_f32()).to_u64() / TILE + 1
+    let under = clot.vec.min(b[3], m.h.to_f32()).to_u64() / TILE + 1
+    .Some([x, y, if right < m.across { right } else { m.across }, if under < m.down { under } else { m.down }])
 }
 
 /// Widens a box of pixels, from and up to, by a point after the camera that is before the eye.
+@inline(always)
 priv fn Mask.take(m: Mask, c: math.Vec4, mut b: [f32; 4]) {
     let x = (c.x / c.w + 1.0) * m.w.to_f32() * 0.5
     let y = (1.0 - c.y / c.w) * m.h.to_f32() * 0.5
@@ -61,6 +65,7 @@ priv fn Mask.take(m: Mask, c: math.Vec4, mut b: [f32; 4]) {
 
 /// The tiles that the space between some points may show in after a camera, with two pixels to spare. What of it is
 /// behind the eye is cut off where its edges, which are among the lines between the points, cross that plane.
+@inline(always)
 priv fn Mask.around(m: Mask, points: [math.Vec3], camera: math.Mat4) -> Option<[u64; 4]> {
     let b: [f32; 4] = [std.f32.MAX, std.f32.MAX, -std.f32.MAX, -std.f32.MAX]
     let behind: u64 = 0

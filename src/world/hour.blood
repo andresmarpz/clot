@@ -82,15 +82,16 @@ pub fn Hour.behind(t: Hour, c: clot.camera.Camera, h: u64) -> Vec<u32> {
     let m = c.matrix
     let tall = 1.0 / math.Vec3.new(m.x_axis.y, m.y_axis.y, m.z_axis.y).length()
     let out: Vec<u32> = []
+    let paces: [math.Vec3; 5] = [t.pace(0), t.pace(1), t.pace(2), t.pace(3), t.pace(4)]
     for y in 0..h {
-        let way = c.ahead.add(c.up.scale((1.0 - (y.to_f32() + 0.5) * 2.0 / h.to_f32()) * tall)).normalize_or_zero()
+        let way = clot.vec.normal(clot.vec.add(c.ahead, clot.vec.scale(c.up, (1.0 - (y.to_f32() + 0.5) * 2.0 / h.to_f32()) * tall)))
         let i: u64 = 0
         while i < 3 && way.y > HEIGHTS[i + 1] { i += 1 }
         let step = HEIGHTS[i + 1] - HEIGHTS[i]
-        let part = std.f32.clamp((way.y - HEIGHTS[i]) / step, 0.0, 1.0)
+        let part = clot.vec.clamp((way.y - HEIGHTS[i]) / step, 0.0, 1.0)
         let rest = 1.0 - part
         let k = t.heaven[i].lerp(t.heaven[i + 1], part * part * (3.0 - 2.0 * part))
-            .add(t.pace(i).scale(part * rest * rest * step)).sub(t.pace(i + 1).scale(part * part * rest * step))
+        k = clot.vec.sub(clot.vec.add(k, clot.vec.scale(paces[i], part * rest * rest * step)), clot.vec.scale(paces[i + 1], part * part * rest * step))
         out.push(0xff000000 | k.x.round().to_u32() | k.y.round().to_u32() << 8 | k.z.round().to_u32() << 16)
     }
     out

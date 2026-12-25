@@ -165,13 +165,15 @@ pub fn Pictures.follow(mut p: Pictures, d: clot.scene.Drawing, sun: clot.raster.
 }
 
 /// The corners of a box of blocks, with the few blocks around it that its faces may reach into.
+@inline(always)
 priv fn around(low: [i64; 3], high: [i64; 3]) -> [math.Vec3; 8] {
-    let hull: [math.Vec3; 8] = [math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO, math.Vec3.ZERO]
+    let none = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    let hull: [math.Vec3; 8] = [none, none, none, none, none, none, none, none]
     for c in 0u64..8 {
         let x = if c & 1 == 0 { low[0] - 3 } else { high[0] + 3 }
         let y = if c & 2 == 0 { low[1] - 3 } else { high[1] + 3 }
         let z = if c & 4 == 0 { low[2] - 3 } else { high[2] + 3 }
-        hull[c] = math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32())
+        hull[c] = math.Vec3 { x: x.to_f32(), y: y.to_f32(), z: z.to_f32() }
     }
     hull
 }
