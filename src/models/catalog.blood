@@ -79,20 +79,26 @@ priv fn apart(a: str, b: str) -> u64 {
     row[y.len()]
 }
 
+/// The blocks whose names are most like this one.
+pub fn Catalog.near(c: Catalog, id: str) -> Vec<str> { nearest(c.names, id) }
+
+/// Forgets the colours of the blocks, as these are others in another biome.
+pub fn Catalog.recolour(mut c: Catalog) { c.colours = Map.new() }
+
 /// The names that are most like this one: with the same words, or nearly the same letters.
-pub fn Catalog.near(c: Catalog, id: str) -> Vec<str> {
+pub fn nearest(names: Vec<str>, id: str) -> Vec<str> {
     let words = id.split("_")
     let marks: Vec<(u64, u64)> = []
-    for i in 0..c.names.len() {
-        let have = c.names[i].split("_")
+    for i in 0..names.len() {
+        let have = names[i].split("_")
         let lost: u64 = 0
         for w in words { if !have.contains(w) { lost += 6 } }
         for w in have { if !words.contains(w) { lost += 2 } }
-        marks.push((lost + 2 * apart(id, c.names[i]), i))
+        marks.push((lost + 2 * apart(id, names[i]), i))
     }
     marks.sort()
     let out: Vec<str> = []
-    for i in 0..std.num.min(OFFERS, marks.len()) { out.push(c.names[marks[i].1].clone()) }
+    for i in 0..std.num.min(OFFERS, marks.len()) { out.push(names[marks[i].1].clone()) }
     out
 }
 

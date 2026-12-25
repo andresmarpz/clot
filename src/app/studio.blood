@@ -122,6 +122,31 @@ pub fn Studio.open(mut s: Studio, file: str, bytes: [u8], origin: Option<[i64; 3
     s.summary()
 }
 
+/// Colours grass, leaves and water as in another biome, from now on. Shapes have their textures in them, so all that was
+/// made from them goes: the shapes, the faces and the pictures, also those of the live view, which gets all anew.
+pub fn Studio.biome(mut s: Studio, name: str) needs { std.sys.Fs } fails { clot.Bad, clot.assets.Error } {
+    let colours = s.colours_of(name)?
+    if colours == s.lib.colours { return }
+    s.lib.colours = colours
+    s.scene = clot.scene.empty(mut s.lib)?
+    s.stale = .None
+    s.shown = ""
+    s.held.forget()
+    s.page.held.forget()
+    s.page.shown = ""
+    s.page.sent.clear()
+    s.catalog.recolour()
+    // News for a page that waits; the build itself is as saved as before.
+    s.change += 1
+    s.note("biome ${clot.biome.named(name)}")
+}
+
+/// Looks for a biome without taking it, so that a wrong name is refused before anything is done.
+pub fn Studio.colours_of(mut s: Studio, name: str) -> clot.biome.Colours needs { std.sys.Fs } fails { clot.Bad, clot.assets.Error } {
+    s.lib.fetch(name)?
+    s.lib.colours_of(name)?
+}
+
 /// Size and main blocks.
 pub fn Studio.summary(s: Studio) -> str {
     let .Some(e) = s.build.extent() else { return "empty\n" }

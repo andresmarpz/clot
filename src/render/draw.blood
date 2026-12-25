@@ -359,6 +359,7 @@ priv fn staged(given: clot.options.Options, move files: clot.jar.Jar, file: [u8]
     let font: Option<clot.font.Font> = .None
     if o.grid || o.labels.len() > 0 { font = .Some(clot.font.open(files)?) }
     let l = clot.bake.Library.new(move files)
+    if o.biome is .Some(name) { l.colours = l.colours_of(name)? }
     let s = clot.scene.build(mut l, move regions, std.i64.MAX)?
     steps.done("models")
     if given.origin.is_some() { o.named = true }
@@ -388,6 +389,14 @@ pub struct Held {
 
 pub fn nothing_held() -> Held {
     Held { key: "", number: 0, drawing: clot.scene.nothing_drawn(), light: clot.light.none(), made: "", whole: false, sun: clot.raster.no_sun(), dark: [], touched: .None, pictures: clot.repaint.none(), fits: no_fits() }
+}
+
+/// Lets go of all that was made, as the shapes are others now. The count of drawings goes on, so that nobody takes a new
+/// one for an old one.
+pub fn Held.forget(mut h: Held) {
+    let number = h.number
+    h = nothing_held()
+    h.number = number
 }
 
 pub fn hour_of(o: clot.options.Options) -> clot.hour.Hour { if o.flat { clot.hour.flat() } else { clot.hour.named(o.time ?? "day") ?? clot.hour.flat() } }

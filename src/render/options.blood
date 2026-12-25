@@ -47,6 +47,8 @@ pub struct Options {
     pub fine: Option<u64> = Option.None
     /// Only this part of the build is drawn.
     pub only: Option<clot.area.Area> = Option.None
+    /// Whose colours grass, leaves and water have; plains if left out. Whoever has the jar looks for the name.
+    pub biome: Option<str> = Option.None
 }
 
 priv fn bad(why: str) -> clot.Bad { clot.Bad { why: why.clone() } }
@@ -150,7 +152,7 @@ pub fn read(args: Vec<str>) -> Options fails { clot.Bad } {
             o.dark = true
             continue
         }
-        if !(a is "--view" | "--from" | "--to" | "--size" | "--cut" | "--fov" | "--pitch" | "--origin" | "--label" | "--labels" | "--time" | "--focus" | "--only" | "--fine") {
+        if !(a is "--view" | "--from" | "--to" | "--size" | "--cut" | "--fov" | "--pitch" | "--origin" | "--label" | "--labels" | "--time" | "--focus" | "--only" | "--fine" | "--biome") {
             fail bad("there is no option $a; `clot help` lists them all")
         }
         if i == args.len() { fail bad("$a needs a value after it; see `clot help`") }
@@ -168,6 +170,8 @@ pub fn read(args: Vec<str>) -> Options fails { clot.Bad } {
             let n = std.num.parse_u64(v) ?? 0
             if n < 1 || n > 4 { fail bad("--fine takes 1 to 4, not \"$v\"") }
             o.fine = .Some(n)
+        } else if a == "--biome" {
+            o.biome = .Some(move v)
         } else if a == "--only" {
             o.only = .Some(clot.area.read(v)?)
         } else if a == "--time" {

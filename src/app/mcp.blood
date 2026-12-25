@@ -12,7 +12,7 @@ const TELL: str = "Builds and shows Minecraft schematics (.litematic) with the p
 
 /// The fields that a picture takes, in the schemas of two tools.
 const PICTURE: str = """
-    "view":{"type":"string","description":"south-east (corner, default), other corners, north, south, east, west, top; up to 4 with commas give one sheet"},"cut":{"type":"integer","description":"hide all above this y, to see inside"},"only":{"type":"string","description":"AREA: draw just this part"},"focus":{"type":"string","description":"AREA: come close to this part"},"from":{"type":"string","description":"x,y,z of the eye, with to; a player's eye is 1.6 above the floor"},"to":{"type":"string"},"time":{"enum":["day","dusk","night"]},"grid":{"type":"boolean","description":"coordinates in the picture"},"labels":{"type":"array","items":{"type":"string"},"description":"x,y,z=TEXT"},"size":{"type":"string","description":"768x512 if left out"}
+    "view":{"type":"string","description":"south-east (corner, default), other corners, north, south, east, west, top; up to 4 with commas give one sheet"},"cut":{"type":"integer","description":"hide all above this y, to see inside"},"only":{"type":"string","description":"AREA: draw just this part"},"focus":{"type":"string","description":"AREA: come close to this part"},"from":{"type":"string","description":"x,y,z of the eye, with to; a player's eye is 1.6 above the floor"},"to":{"type":"string"},"time":{"enum":["day","dusk","night"]},"grid":{"type":"boolean","description":"coordinates in the picture"},"labels":{"type":"array","items":{"type":"string"},"description":"x,y,z=TEXT"},"size":{"type":"string","description":"768x512 if left out"},"biome":{"type":"string","description":"colours of grass, leaves, water, such as swamp; stays set; plains at first"}
     """
 
 priv fn quote(text: str) -> str { std.json.encode(text) }
@@ -24,7 +24,7 @@ priv fn tool(name: str, words: str, fields: str, needed: str) -> str {
 pub fn tools() -> str {
     let list: Vec<str> = [
         tool("open", "Opens a .litematic, or begins an empty build if there is no such file. Returns size and blocks.", "\"file\":{\"type\":\"string\"},\"origin\":{\"type\":\"string\",\"description\":\"x,y,z of its lowest corner in the world, if you want such coordinates\"},\"discard\":{\"type\":\"boolean\",\"description\":\"drop unsaved changes of the build before\"},\"window\":{\"type\":\"boolean\",\"description\":\"also shows the player a window that follows each edit\"}", "\"file\"")
-        tool("edit", "Changes the open build. With view it also returns a picture (with the other options of the last look).\n${clot.edit.HELP.trim_end()}\nundo [N], redo [N]                   alone, without other steps", "\"steps\":{\"type\":\"string\"},\"view\":{\"type\":\"string\",\"description\":\"as in look, or same for the last views\"}", "\"steps\"")
+        tool("edit", "Changes the open build. With view it also returns a picture (with the other options of the last look).\n${clot.edit.HELP.trim_end()}\nundo [N], redo [N]                   alone, without other steps", "\"steps\":{\"type\":\"string\"},\"view\":{\"type\":\"string\",\"description\":\"as in look, or same for the last views\"},\"biome\":{\"type\":\"string\",\"description\":\"as in look\"}", "\"steps\"")
         tool("look", "A picture of the open build, with light and shadows.", PICTURE, "")
         tool("ask", "Exact answers as text:\n${clot.ask.HELP}", "\"question\":{\"type\":\"string\"}", "\"question\"")
         tool("blocks", "Finds blocks of the game: by words (dark oak), pattern (*_stairs), exact name (gives its properties), or full cubes by colour (#a08050).", "\"query\":{\"type\":\"string\"}", "\"query\"")
@@ -124,7 +124,10 @@ priv fn call(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> Answer
         return only("${said.text.trim_end()}$link")
     }
     if name == "edit" {
+        let biome = word(c, "biome")? ?? ""
+        if biome.len() > 0 { let _ = s.colours_of(biome)? }
         let said = s.edit(c.field("steps")?.as_str()?)?
+        if biome.len() > 0 { s.biome(biome)? }
         live(s)?
         if s.waiting && s.build.extent() is .Some(_) {
             s.waiting = false
@@ -148,7 +151,11 @@ priv fn call(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> Answer
         }
         return Answer { text: "$said${a.text}", picture: move a.picture }
     }
-    if name == "look" { return picture(mut s, options(c)?)? }
+    if name == "look" {
+        let args = options(c)?
+        if word(c, "biome")? is .Some(b) { if b.len() > 0 { s.biome(b)? } }
+        return picture(mut s, args)?
+    }
     if name == "ask" { return only(s.answer(c.field("question")?.as_str()?)?) }
     if name == "blocks" { return only(s.blocks(c.field("query")?.as_str()?)) }
     if name == "save" {

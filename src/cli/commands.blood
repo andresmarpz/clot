@@ -26,6 +26,7 @@ pub fn draw(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.
     let o = clot.options.read(args.slice(1, args.len()))?
     if o.jar.len() == 0 { o.jar = clot.install.jar()? }
     let jar = clot.assets.load(o.jar)?
+    if o.biome is .Some(b) { clot.bake.fetch(mut jar, b)? }
     steps.done("jar")
     let file = std.sys.Fs.read(o.file)?
     if o.label_file.clone() is .Some(path) { clot.options.more_labels(mut o, path, std.sys.Fs.read(path)?)? }
@@ -39,6 +40,11 @@ pub fn draw(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.
     steps.done("png")
     said.push("wrote ${o.out}, ${o.w} x ${o.h}, in ${clot.bench.ms(steps.total())}\n${steps.line()}\n")
     std.sys.Stdio.write_out(said)?
+}
+
+/// Takes the biome that the options name, if they name one.
+priv fn tinted(mut s: clot.studio.Studio, args: Vec<str>) needs { std.sys.Fs } fails { clot.Bad, clot.assets.Error } {
+    for i in 0..args.len() { if args[i] == "--biome" && i + 1 < args.len() { s.biome(args[i + 1])? } }
 }
 
 /// `clot edit`: changes a file, or makes a new one.
@@ -70,6 +76,8 @@ priv fn change(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
     }
     for name in [file.clone(), to.clone()] { if !name.ends_with(".litematic") { fail clot.Bad { why: "a build is a file that ends in .litematic, not $name" } } }
     let s = opened(file)?
+    // Before the file is written, as a wrong name changes nothing.
+    tinted(mut s, more)?
     let out = s.edit(steps)?
     clot.mcp.write(to, s.bytes(clot.mcp.now())?)?
     if picture.len() > 0 {
@@ -177,6 +185,10 @@ pub fn studio(args: Vec<str>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, 
         std.sys.Stdio.write_out(s.answer(std.text.join(args.slice(2, n), " "))?)?
         return
     }
+    if args[0] is "live" | "view" {
+        if n > 2 && !(n == 4 && args[2] == "--biome") { fail clot.Bad { why: "${args[0]} takes a file and maybe --biome NAME" } }
+        tinted(mut s, args)?
+    }
     if args[0] == "live" {
         hosted(move s, args[1])?
         return
@@ -186,6 +198,7 @@ pub fn studio(args: Vec<str>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, 
         return
     }
     let steps = clot.steps.Steps.new()
+    tinted(mut s, args)?
     let (c, said) = s.look(args.slice(3, n), mut steps)?
     save(c, args[2])?
     std.sys.Stdio.write_out(said)?

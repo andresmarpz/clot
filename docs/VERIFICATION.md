@@ -59,6 +59,9 @@
 
 Not verified:
 
+- Biome colours beside screenshots of the game. The rule was read in the code of 26.4.1 (`javap`), gives the plains
+  colours that Clot had, and was looked at in pictures of both renderers and of the page in Edge. `--biome` with
+  `clot view` and `clot live` was only tried as far as the refusals.
 - The live view in Firefox and Safari, on macOS and Linux, and on a real touch screen. The build itself differs
   from `clot draw`: of a far village 1 to 9 % of the pixels by more than 16 of 255. Why was not looked into.
 - Cards of AMD and Intel. A card without "rasterizer ordered views" is refused, and the server then takes the processor.

@@ -25,6 +25,8 @@ pub const USAGE: str = """
                          the file itself names, as those saved by Psychomode do
         --time NAME      day, dusk or night: day if left out. The sun stands in the south-east by day and in the west at
                          dusk; at night there are only the lamps and a little sky
+        --biome NAME     grass, leaves, vines, sugar cane and water as in that biome, such as swamp or snowy_taiga: plains
+                         if left out. A .litematic doesn't name one, so one counts for the whole build
         --flat           without light and shadows, only with the fixed shade of each direction
         --dark           red stripes on the ground where monsters can appear at night: closed above, with room for one,
                          and no light of lamps at all. The output says how many blocks these are and names the first.
@@ -58,10 +60,12 @@ pub const USAGE: str = """
     clot look FILE.litematic OUT.png [options]
         As draw, but says only what is needed, takes up to four views for one picture, such as --view south-east,top, and
         --only AREA to draw just that part.
-    clot live FILE.litematic          shows the build in your browser, at a link that it prints, and follows the file when
+    clot live FILE.litematic [--biome NAME]
+                                      shows the build in your browser, at a link that it prints, and follows the file when
                                       somebody changes it. The server for agents does so by itself, unless the
                                       variable CLOT_LIVE is off
-    clot view FILE.litematic          a window that shows the build and follows the file when somebody changes it. Windows
+    clot view FILE.litematic [--biome NAME]
+                                      a window that shows the build and follows the file when somebody changes it. Windows
                                       only, as is --gpu
     clot blocks WORDS                 finds blocks: dark oak, *_stairs, an exact name for its properties, or #a08050 for full
                                         cubes of such a colour

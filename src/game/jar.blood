@@ -4,6 +4,8 @@ namespace clot.jar
 
 /// Folders below `assets/NAME/` that are of use here.
 const WANTED: [str; 5] = ["blockstates", "models", "textures", "items", "font"]
+/// What names the biomes. Few pictures need it, so it is read only when asked for.
+const BIOMES: [u8] = b"data/minecraft/worldgen/biome/"
 /// Two stretches with less than this between them are read as one.
 const GAP: u64 = 65_536
 /// The end of a zip: a record of 22 bytes, and a comment of up to 65,535.
@@ -32,6 +34,9 @@ pub struct Jar {
     /// Places of entries in the directory plus one, by the hash of their names; 0 is a free slot.
     priv slots: Vec<u32>
     priv stretches: Vec<Stretch>
+    /// The stretches that `more` reads, and the file that they are in.
+    priv later: Vec<(u64, u64)>
+    priv path: str
     pub files: u64
 }
 
@@ -65,6 +70,7 @@ priv fn index(move directory: Vec<u8>) -> (Jar, Vec<(u64, u64)>) fails { Error }
     let d = directory.view_of()
     let slots: Vec<u32> = Vec.filled(131_072, 0)
     let spans: Vec<(u64, u64)> = []
+    let later: Vec<(u64, u64)> = []
     let at: u64 = 0
     let files: u64 = 0
     while at + 46 <= d.len() {
@@ -78,15 +84,22 @@ priv fn index(move directory: Vec<u8>) -> (Jar, Vec<(u64, u64)>) fails { Error }
         if next > d.len() { fail .Zip }
         let name = d[at + 46..at + 46 + long]
         files += 1
-        if wanted(name) {
+        let biome = std.bytes.starts_with(name, BIOMES)
+        if biome || wanted(name) {
             if files * 2 > slots.len() { fail .Zip }
             let i = std.hash.wyhash(name, 0) & (slots.len() - 1)
             while slots[i] != 0 { i = (i + 1) & (slots.len() - 1) }
             slots[i] = at.to_u32() + 1
-            spans.push((place, place + 30 + long + extra + packed + SLACK))
+            let span = (place, place + 30 + long + extra + packed + SLACK)
+            if biome { later.push(span) } else { spans.push(span) }
         }
         at = next
     }
+    (Jar { directory: move directory, slots: move slots, stretches: [], later: joined(move later), path: "", files }, joined(move spans))
+}
+
+/// The stretches that hold all of these, in the order of the zip.
+priv fn joined(move spans: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
     spans.sort_by() { a, b => a.0.cmp(b.0) }
     let joined: Vec<(u64, u64)> = []
     for s in spans {
@@ -97,7 +110,7 @@ priv fn index(move directory: Vec<u8>) -> (Jar, Vec<(u64, u64)>) fails { Error }
             joined.push(s)
         }
     }
-    (Jar { directory: move directory, slots: move slots, stretches: [], files }, move joined)
+    move joined
 }
 
 /// From all bytes of a jar.
@@ -105,10 +118,13 @@ pub fn from_bytes(all: [u8]) -> Jar fails { Error } {
     let (at, long) = end(all[all.len() - std.num.min(all.len(), TAIL)..])?
     if at + long > all.len() { fail .Zip }
     let (j, spans) = index(all[at..at + long].to_vec())?
-    for s in spans {
-        let to = std.num.min(s.1, all.len())
-        if s.0 > to { fail .Zip }
-        j.stretches.push(Stretch { at: s.0, bytes: all[s.0..to].to_vec() })
+    let later = std.mem.replace(mut j.later, [])
+    for list in [move spans, move later] {
+        for s in list {
+            let to = std.num.min(s.1, all.len())
+            if s.0 > to { fail .Zip }
+            j.stretches.push(Stretch { at: s.0, bytes: all[s.0..to].to_vec() })
+        }
     }
     j
 }
@@ -126,6 +142,12 @@ pub fn open(path: str) -> Jar needs { std.sys.Fs } fails { std.sys.IoError, Erro
     let directory = std.bytes.Bytes.with_capacity(long)
     let _ = std.sys.Fs.read_at(file, at, long, mut directory)?
     let (j, spans) = index(directory.into_vec())?
+    j.take(file, size, spans)?
+    j.path = path.clone()
+    j
+}
+
+priv fn Jar.take(mut j: Jar, file: std.os.Fd, size: u64, spans: Vec<(u64, u64)>) needs { std.sys.Fs } fails { std.sys.IoError, Error } {
     for s in spans {
         let to = std.num.min(s.1, size)
         if s.0 > to { fail Error.Zip }
@@ -133,7 +155,17 @@ pub fn open(path: str) -> Jar needs { std.sys.Fs } fails { std.sys.IoError, Erro
         let _ = std.sys.Fs.read_at(file, s.0, to - s.0, mut bytes)?
         j.stretches.push(Stretch { at: s.0, bytes: bytes.into_vec() })
     }
-    j
+}
+
+/// Reads what `open` left for later, once. A jar from bytes has it all.
+pub fn Jar.more(mut j: Jar) needs { std.sys.Fs } fails { std.sys.IoError, Error } {
+    if j.later.len() == 0 { return }
+    let file: std.os.Fd = std.sys.Fs.open(j.path, std.sys.OpenHow.Read)?
+    defer std.sys.Fs.close_quiet(move file)
+    let size = std.sys.Fs.size(file)?
+    let spans = j.later.clone()
+    j.take(file, size, spans)?
+    j.later.clear()
 }
 
 priv fn Jar.name(j: Jar, at: u64) -> [u8] {

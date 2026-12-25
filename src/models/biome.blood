@@ -1,0 +1,100 @@
+/// The colours that a biome gives to grass, leaves and water, from the numbers of the player's own jar, by the rule of the
+/// game (`Biome` and `ColorMapColorUtil`, which are code there). A `.litematic` doesn't name its biome, so somebody says
+/// it, and it counts for the whole build.
+namespace clot.biome
+
+/// Where the jar describes its biomes.
+pub const FOLDER: str = "data/minecraft/worldgen/biome/"
+
+/// Each 0xBBGGRR, as the textures are.
+@derive(Copy, Eq)
+pub struct Colours {
+    pub grass: u32
+    pub foliage: u32
+    /// Of leaf litter.
+    pub dry: u32
+    pub water: u32
+}
+
+/// Those of the biome that counts if none is named. They are written here so that nothing more has to be read for it.
+pub fn plains() -> Colours { Colours { grass: 0x59bd91, foliage: 0x2fab77, dry: 0x4675a3, water: 0xe4763f } }
+
+/// A name as the jar has it, from one that somebody wrote.
+pub fn named(given: str) -> str {
+    let text = std.text.ascii_lower_str(given.trim().clone())
+    if text.starts_with("minecraft:") { text[10..].clone() } else { text.clone() }
+}
+
+/// What the file of a biome says. Colours are 0xRRGGBB here, as there.
+struct Said {
+    temperature: f32
+    downfall: f32
+    grass: Option<u32>
+    foliage: Option<u32>
+    dry: Option<u32>
+    water: u32
+    modifier: str
+}
+
+priv fn turned(c: u32) -> u32 { (c & 255) << 16 | c & 0xff00 | c >> 16 & 255 }
+
+/// A colour as "#3f76e4", or as a number, as older versions of the game have it.
+priv fn colour(c: std.json.Cursor) -> u32 fails { std.json.Bad } {
+    if !(c.kind()? is .Str) { return (c.as_f64()?.to_i64() & 0xffffff).to_u32() }
+    let text: [u8] = c.as_str()?
+    let v: u32 = 0
+    for b in text {
+        let digit = if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10 } else if b >= 'A' && b <= 'F' { b - 'A' + 10 } else { continue }
+        v = v << 4 & 0xffffff | digit.to_u32()
+    }
+    v
+}
+
+priv fn said(json: [u8]) -> Said fails { std.json.Bad } {
+    let root = std.json.Cursor.new(json)
+    let effects = root.field("effects")?
+    let own: [Option<u32>; 3] = [.None, .None, .None]
+    for (name, i) in [("grass_color", 0u64), ("foliage_color", 1), ("dry_foliage_color", 2)] {
+        if effects.opt_field(name)? is .Some(c) { own[i] = .Some(colour(c)?) }
+    }
+    Said {
+        temperature: root.field("temperature")?.as_f64()?.to_f32()
+        downfall: root.field("downfall")?.as_f64()?.to_f32()
+        grass: own[0]
+        foliage: own[1]
+        dry: own[2]
+        water: colour(effects.field("water_color")?)?
+        modifier: effects.opt_str("grass_color_modifier")? ?? "none"
+    }
+}
+
+/// The pixel of a colormap for a climate: warmer ones to the left, wetter ones up. The game has both as `float` and
+/// works with them as `double`, which decides the pixel: plains are at 50, not at 51.
+pub fn place(temperature: f32, downfall: f32) -> (u64, u64) {
+    let t = std.f32.clamp(temperature, 0.0, 1.0).to_f64()
+    let d = std.f32.clamp(downfall, 0.0, 1.0).to_f64() * t
+    (((1.0 - t) * 255.0).to_u64(), ((1.0 - d) * 255.0).to_u64())
+}
+
+/// The colour that a colormap of the jar has for a climate, 0xRRGGBB.
+priv fn mapped(jar: clot.jar.Jar, map: str, s: Said) -> u32 fails { clot.assets.Error } {
+    let t = clot.assets.texture(jar, "colormap/$map")?
+    let (x, y) = place(s.temperature, s.downfall)
+    let at = y * 256 + x
+    if at >= t.texels.len() { return 0xff00ff }
+    turned(t.texels[at])
+}
+
+/// The colours of the biome of that name, which the jar has to have.
+pub fn read(jar: clot.jar.Jar, name: str) -> Colours fails { clot.assets.Error } {
+    let path = "$FOLDER$name.json"
+    let json = clot.assets.bytes(jar, path)?
+    let s = said(json) catch { _ => fail clot.assets.Error.Damaged { path: path.clone() } }
+    let grass = if s.grass is .Some(c) { c } else { mapped(jar, "grass", s)? }
+    if s.modifier == "dark_forest" { grass = ((grass & 0xfefefe) + 0x28340a) >> 1 }
+    // The game has darker patches by a noise over the place, 0x4c763c. This is the colour of most of a swamp.
+    if s.modifier == "swamp" { grass = 0x6a7039 }
+    let foliage = if s.foliage is .Some(c) { c } else { mapped(jar, "foliage", s)? }
+    let dry = if s.dry is .Some(c) { c } else { mapped(jar, "dry_foliage", s)? }
+    Colours { grass: turned(grass), foliage: turned(foliage), dry: turned(dry), water: turned(s.water) }
+}

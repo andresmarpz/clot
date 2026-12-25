@@ -1,0 +1,86 @@
+/// The rule of the colormaps against numbers that were worked out by hand, on a jar with invented maps whose pixels say
+/// where they are: red is the column, green the row and blue the map.
+namespace clot.biome
+
+priv fn map(blue: u8) -> Vec<u8> fails { image.Error } {
+    let pixels: Vec<u8> = []
+    for y in 0u64..256 {
+        for x in 0u64..256 { pixels.append_cloned([(x & 255).to_u8(), (y & 255).to_u8(), blue, 255]) }
+    }
+    image.png_encode(image.Image { w: 256, h: 256, pixels: move pixels })?
+}
+
+priv fn jar() -> Vec<u8> fails { zip.Error, image.Error } {
+    let out = zip.Archive.new()
+    for (name, blue) in [("grass", 1u8), ("foliage", 2), ("dry_foliage", 3)] { out.put("assets/minecraft/textures/colormap/$name.png", map(blue)?, .Deflated)? }
+    // Far enough from the biomes that no stretch for the textures reaches over them.
+    out.put("assets/minecraft/textures/block/filler.png", Vec.filled(200_000, 7u8), .Stored)?
+    out.put("assets/minecraft/sounds/long.ogg", Vec.filled(200_000, 7u8), .Stored)?
+    for (name, climate, effects) in [
+        ("meadow", "'temperature':0.8,'downfall':0.4", "'water_color':'#43d5ee'")
+        ("hot", "'temperature':2.0,'downfall':0.0", "'water_color':4159204")
+        ("own", "'temperature':0.8,'downfall':0.4", "'water_color':'#000001','grass_color':'#112233','foliage_color':'#445566','dry_foliage_color':'#778899'")
+        ("dark_forest", "'temperature':0.5,'downfall':0.5", "'water_color':'#43d5ee','grass_color_modifier':'dark_forest'")
+        ("cold_dark", "'temperature':-0.5,'downfall':0.4", "'water_color':'#43d5ee','grass_color_modifier':'dark_forest'")
+        ("swamp", "'temperature':0.8,'downfall':0.9", "'water_color':'#43d5ee','grass_color_modifier':'swamp','foliage_color':'#6a7039'")
+    ] {
+        out.put("$FOLDER$name.json", std.bytes.of_str("{$climate,'effects':{$effects}}".replace("'", "\"")), .Deflated)?
+    }
+    out.to_bytes()
+}
+
+priv fn library() -> clot.bake.Library fails { zip.Error, image.Error, clot.assets.Error } { clot.bake.Library.new(clot.assets.open(jar()?)?) }
+
+test "a climate has its pixel as the game works it out" {
+    // Warm is left and wet is up. 0.8 as a float is a little more than 0.8, so plains are in column 50 and not 51.
+    assert place(0.8, 0.4) == (50, 173)
+    assert place(0.95, 0.9) == (12, 36)
+    assert place(0.5, 0.5) == (127, 191)
+    assert place(1.0, 1.0) == (0, 0)
+    // Beyond 0 and 1 counts as these.
+    assert place(2.0, 0.0) == (0, 255)
+    assert place(-0.5, 0.4) == (255, 255)
+}
+
+test "colours come from the maps, from the file of the biome, and by the special rules" {
+    let l = library()?
+    let meadow = l.colours_of("meadow")?
+    assert meadow == Colours { grass: 0x01ad32, foliage: 0x02ad32, dry: 0x03ad32, water: 0xeed543 }
+    let hot = l.colours_of("hot")?
+    assert hot == Colours { grass: 0x01ff00, foliage: 0x02ff00, dry: 0x03ff00, water: 0xe4763f }
+    assert l.colours_of("own")? == Colours { grass: 0x332211, foliage: 0x665544, dry: 0x998877, water: 0x010000 }
+    // (0x7fbf01 & 0xfefefe) + 0x28340a, halved: 0x537905.
+    assert l.colours_of("dark_forest")?.grass == 0x057953
+    // From 0xffff01, where the sums pass 255: 0x939905.
+    assert l.colours_of("cold_dark")?.grass == 0x059993
+    let swamp = l.colours_of("swamp")?
+    assert swamp.grass == 0x39706a && swamp.foliage == 0x39706a
+}
+
+test "a name is taken as written by people, and a wrong one is told with near ones" {
+    let l = library()?
+    assert l.colours_of("minecraft:Meadow")? == l.colours_of("meadow")?
+    // Plains need nothing of the jar.
+    assert l.colours_of("plains")? == plains()
+    let why = ""
+    let _ = l.colours_of("swomp") catch {
+        clot.Bad { why: said } => {
+            why = said
+            plains()
+        }
+        _ => ?
+    }
+    assert why.starts_with("there is no biome \"swomp\"; near: swamp, ")
+}
+
+test "the biomes of a jar in a file are read only when asked for" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("game.jar", jar()?)?
+        let l = clot.bake.Library.new(clot.assets.load("game.jar")?)
+        l.fetch("minecraft:Plains")?
+        let early: Option<Colours> = try l.colours_of("meadow")
+        assert early is .None
+        l.fetch("meadow")?
+        assert l.colours_of("meadow")?.water == 0xeed543
+    }
+}

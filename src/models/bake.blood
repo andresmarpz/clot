@@ -10,11 +10,6 @@ pub const SHADE: [u32; 6] = [128, 256, 204, 204, 153, 153]
 /// How high still water and lava stand in their block.
 const FULL_FLUID: f32 = 0.888_888_9
 
-/// Colours that the game gives to grey textures, as in plains, 0xBBGGRR. What is not here stays as it is.
-const GRASS: u32 = 0x59bd91
-const FOLIAGE: u32 = 0x2fab77
-const DRY: u32 = 0x4675a3
-const WATER: u32 = 0xe4763f
 const WHITE: u32 = 0xffffff
 
 pub struct Face {
@@ -89,10 +84,33 @@ pub struct Library {
     pub missing: Vec<str>
     /// The letters for signs, read for the first one.
     priv font: Option<clot.font.Font>
+    /// What grass, leaves and water are coloured with, by the biome.
+    pub colours: clot.biome.Colours
 }
 
 pub fn Library.new(move jar: clot.jar.Jar) -> Library {
-    Library { jar: move jar, textures: [], solid: [], clear: [], by_name: Map.new(), models: Map.new(), missing: [], font: .None }
+    Library { jar: move jar, textures: [], solid: [], clear: [], by_name: Map.new(), models: Map.new(), missing: [], font: .None, colours: clot.biome.plains() }
+}
+
+/// Reads the part of the jar that names the biomes, if that of this name needs it. No other picture does.
+pub fn fetch(mut jar: clot.jar.Jar, biome: str) needs { std.sys.Fs } fails { clot.Bad } {
+    if clot.biome.named(biome) == "plains" { return }
+    jar.more() catch { _ => fail clot.Bad { why: "the jar of the game can't be read for its biomes" } }
+}
+
+/// The same for the jar of a library.
+pub fn Library.fetch(mut l: Library, biome: str) needs { std.sys.Fs } fails { clot.Bad } { fetch(mut l.jar, biome)? }
+
+/// The colours of a biome, as somebody wrote its name. A wrong one is told with the right ones beside it.
+pub fn Library.colours_of(l: Library, given: str) -> clot.biome.Colours fails { clot.Bad, clot.assets.Error } {
+    let name = clot.biome.named(given)
+    if name == "plains" { return clot.biome.plains() }
+    let names = l.jar.list(clot.biome.FOLDER, ".json")
+    if !names.contains(name) {
+        let near = if names.len() == 0 { "the jar names none" } else { "near: ${std.text.join(clot.catalog.nearest(names, name), ", ")}" }
+        fail clot.Bad { why: "there is no biome \"$name\"; $near" }
+    }
+    clot.biome.read(l.jar, name)?
 }
 
 priv fn channel(texel: u32, tint: u32, shift: u32) -> u32 {
@@ -177,7 +195,8 @@ pub fn item(mut l: Library, id: str) -> Option<Item> fails { clot.assets.Error }
         for e in elements {
             for f in e.faces {
                 let tint = match f.tint {
-                    .Some(i) => tint_of(s, i)
+                    // The game colours items as in no biome.
+                    .Some(i) => tint_of(s, i, clot.biome.plains())
                     .None => WHITE
                 }
                 faces.push(face(e, f, as_is, texture(mut l, m.texture(f.texture) ?? "missingno", tint)?, false))
@@ -299,19 +318,19 @@ pub fn mean(t: clot.picture.Texture) -> u32 {
 }
 
 /// The colour of a face with a tint. In the game this is code too (`BlockColors`), not data.
-priv fn tint_of(s: clot.state.State, index: u64) -> u32 {
+priv fn tint_of(s: clot.state.State, index: u64, of: clot.biome.Colours) -> u32 {
     let id = s.id
-    if id == "pink_petals" || id == "wildflowers" { return if index == 0 { WHITE } else { GRASS } }
+    if id == "pink_petals" || id == "wildflowers" { return if index == 0 { WHITE } else { of.grass } }
     for g in ["grass_block", "short_grass", "tall_grass", "fern", "large_fern", "potted_fern", "bush", "sugar_cane"] {
-        if id == g { return GRASS }
+        if id == g { return of.grass }
     }
     for f in ["oak_leaves", "jungle_leaves", "acacia_leaves", "dark_oak_leaves", "mangrove_leaves", "vine"] {
-        if id == f { return FOLIAGE }
+        if id == f { return of.foliage }
     }
     if id == "spruce_leaves" { return 0x619961 }
     if id == "birch_leaves" { return 0x55a780 }
-    if id == "leaf_litter" { return DRY }
-    if id == "water_cauldron" { return WATER }
+    if id == "leaf_litter" { return of.dry }
+    if id == "water_cauldron" { return of.water }
     if id == "lily_pad" { return 0x308020 }
     if id == "attached_melon_stem" || id == "attached_pumpkin_stem" { return 0x1cc7e0 }
     if id == "melon_stem" || id == "pumpkin_stem" {
@@ -588,7 +607,7 @@ priv fn looks(mut l: Library, text: str, detail: str) -> Shape fails { clot.asse
                     for e in elements {
                         for f in e.faces {
                             let tint = match f.tint {
-                                .Some(i) => tint_of(s, i)
+                                .Some(i) => tint_of(s, i, l.colours)
                                 .None => WHITE
                             }
                             let name = m.texture(f.texture) ?? "missingno"
@@ -651,5 +670,5 @@ priv fn looks(mut l: Library, text: str, detail: str) -> Shape fails { clot.asse
 
 /// The texture of water or lava.
 pub fn fluid_texture(mut l: Library, lava: bool) -> u64 fails { clot.assets.Error } {
-    if lava { texture(mut l, "block/lava_still", WHITE)? } else { texture(mut l, "block/water_still", WATER)? }
+    if lava { texture(mut l, "block/lava_still", WHITE)? } else { texture(mut l, "block/water_still", l.colours.water)? }
 }

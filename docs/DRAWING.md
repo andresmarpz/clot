@@ -25,7 +25,11 @@ out.
   the output names them. `--no-entities` leaves all of them out.
 - Properties that a file leaves out are taken with the game's defaults. For blocks that the table of defaults doesn't
   have, such as those of mods, they are guessed, and the output names them.
-- Grass, leaves and water have the colours of plains, whatever the biome will be.
+- Grass, leaves, vines, sugar cane, leaf litter and water have the colours of plains, or of the biome that `--biome`
+  names (`biome` in `look` and `edit`), as a file names none; one counts for the whole build. The numbers are those of
+  the jar, `data/minecraft/worldgen/biome/`: a colour that the biome names, else the pixel of a colormap at column
+  (1 - temperature) x 255 and row (1 - downfall x temperature) x 255, both from 0 to 1. Dark forests darken their
+  grass, swamps have a colour of their own. Items in frames keep theirs, as in the game.
 - Water and lava slope where they flow, by the rule of the game. At the edge of the file they stay flat, as nobody knows
   what comes next. All of it has the texture of still water; in the game streaks run along the flow.
 - Glass and water are drawn last, far ones first, each mixed with what is behind it. Water takes away more of it the
@@ -33,6 +37,9 @@ out.
 
 ## What looks different from the game
 
+- Colours don't blend between biomes. A swamp has none of the darker patches in its grass (`#4c763c`, by a noise over
+  the place). The sky and the fog in water are not the biome's. The window that `open` starts has plains; `clot view`
+  takes `--biome`.
 - The sky behind the build is only a colour for each height above and below the horizon, chosen by eye: no sun, clouds or
   stars. Maps and `--flat` have one plain colour.
 - Dusk and night are chosen by eye. The shadows of the sun have smooth edges, a little wider in large builds, and there

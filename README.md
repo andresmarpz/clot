@@ -69,7 +69,7 @@ card takes some 0.3 s; the server and the window wake it once.
 |---|---|
 | `open` | Opens a file or begins an empty build, and gives you the link of the live view |
 | `edit` | Changes the build by steps, all or nothing. With `view` the answer brings a picture along |
-| `look` | A picture: corners, sides, top, up to four views in one; cut open, close up, from a player's eyes, by night |
+| `look` | A picture: corners, sides, top, up to four views in one; cut open, close up, from a player's eyes, by night, in a biome's colours |
 | `ask` | Exact answers as text: counts, a map of a layer or a side as letters, where a block is, dark places |
 | `blocks` | Finds blocks by words, pattern or colour, with their properties |
 | `save` | Writes the `.litematic` |

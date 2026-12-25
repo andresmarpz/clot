@@ -1,0 +1,105 @@
+/// Another biome in a build that is open: all that had the old colours in it has to go.
+namespace clot.studio
+
+priv fn put(mut jar: zip.Archive, path: str, text: str) fails { zip.Error } {
+    jar.put(path, std.bytes.of_str(text.replace("'", "\"")), .Deflated)?
+}
+
+/// Grass, leaves and stone as full blocks, and water. The grass and the leaves take a colour.
+priv fn painted_jar() -> Vec<u8> fails { zip.Error, image.Error } {
+    let out = zip.Archive.new()
+    for t in ["white", "water_still"] { out.put("assets/minecraft/textures/block/$t.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [200, 200, 200, 255] })?, .Stored)? }
+    for (model, tint) in [("tinted", "'tintindex':0,"), ("plain", "")] {
+        let f = "{$tint'texture':'#all'}"
+        put(mut out, "assets/minecraft/models/block/$model.json", "{'textures':{'all':'block/white'},'elements':[{'from':[0,0,0],'to':[16,16,16],'faces':{'down':$f,'up':$f,'north':$f,'south':$f,'west':$f,'east':$f}}]}")?
+    }
+    for (block, model) in [("grass_block", "tinted"), ("oak_leaves", "tinted"), ("stone", "plain"), ("water", "plain")] {
+        put(mut out, "assets/minecraft/blockstates/$block.json", "{'variants':{'':{'model':'block/$model'}}}")?
+    }
+    put(mut out, "data/minecraft/worldgen/biome/swamp.json", "{'temperature':0.8,'downfall':0.9,'effects':{'grass_color':'#ff0000','foliage_color':'#00ff00','dry_foliage_color':'#000000','water_color':'#0000ff'}}")?
+    out.to_bytes()
+}
+
+const BUILD: str = "fill 0..11,0,0..11 grass_block\nfill 2..5,0,2..5 water\nfill 8,1..3,8 oak_leaves\nfill 9,1,2 stone"
+
+priv fn painted() -> Studio fails { zip.Error, image.Error, clot.assets.Error } {
+    let s = new(clot.assets.open(painted_jar()?)?)?
+    s.begin("test.litematic")
+    s
+}
+
+/// The colour of the texture of each face that a page has, in their order.
+priv fn worn(s: Studio) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for part in s.page.held.drawing.quads { for q in part.unpack() { out.push(clot.bake.mean(s.lib.textures[q.texture])) } }
+    out
+}
+
+test "in another biome an open build is drawn as one that never had another" {
+    provide { std.Unsafe } {
+        provide { std.tasks.PoolTasks, std.sys.MemFs, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
+            let steps = clot.steps.Steps.new()
+            let s = painted()?
+            s.edit(BUILD)?
+            s.hurry()
+            let card = s.fast
+            let none = Ask { since: 0, change: 0, time: "day", cut: .None }
+            for fast in [false, true] {
+                if fast && !card { continue }
+                s.fast = fast
+                let args: Vec<str> = ["--size", "96x72", "--fine", "1", "--view", "south-east,top"]
+                s.biome("plains")?
+                let first = s.look(args, mut steps)?.0.colour.clone()
+                let _ = s.news("r", none)?
+                let have = Ask { since: s.page.held.number, change: s.change, time: "day", cut: .None }
+                let saved = s.at
+                s.biome("swamp")?
+                // The page that waits gets all anew, and the build is as saved as before.
+                assert s.has_news(have) && s.at == saved
+                let news = head_of(s.news("r", have)?)
+                assert news.contains("\"all\":true") && news.contains("biome swamp")
+                let swamp = s.look(args, mut steps)?.0.colour.clone()
+                assert swamp != first
+                let t = painted()?
+                t.biome("swamp")?
+                t.edit(BUILD)?
+                if fast { t.hurry() }
+                assert t.look(args, mut steps)?.0.colour == swamp
+                // The page too has the faces of a build that never had other colours.
+                let _ = t.news("r", none)?
+                assert worn(s) == worn(t)
+                // Edits after the change, over what was held.
+                s.edit("fill 1,1,1 grass_block\nfill 8,2,8 air")?
+                t.edit("fill 1,1,1 grass_block\nfill 8,2,8 air")?
+                assert s.look(args, mut steps)?.0.colour == t.look(args, mut steps)?.0.colour
+                s.edit("undo")?
+                assert s.look(args, mut steps)?.0.colour == swamp
+                s.biome("plains")?
+                assert s.look(args, mut steps)?.0.colour == first
+            }
+        }
+    }
+}
+
+/// The line of a message that calls a tool.
+priv fn call(name: str, fields: str) -> str {
+    let args = fields.replace("'", "\"")
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$name\",\"arguments\":{$args}}}"
+}
+
+test "the server keeps a biome, and a wrong one changes nothing" {
+    let empty = std.sys.EnvMap.empty()
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks, std.sys.MemFs, std.sys.Env.Fixed(move empty), std.sys.Clock.Live } {
+        let s = painted()?
+        let wrong = clot.mcp.reply(mut s, call("edit", "'steps':'fill 0,0,0 stone','biome':'swomp'")) ?? ""
+        assert wrong.contains("near: swamp") && wrong.contains("\"isError\":true")
+        assert s.build.extent() is .None
+        let _ = clot.mcp.reply(mut s, call("edit", "'steps':'fill 0,0,0 grass_block','biome':'swamp'"))
+        let swamp = s.lib.colours
+        assert swamp.grass == 0x0000ff
+        let _ = clot.mcp.reply(mut s, call("look", "'size':'32x32'"))
+        assert s.lib.colours == swamp
+        let _ = clot.mcp.reply(mut s, call("look", "'size':'32x32','biome':'plains'"))
+        assert s.lib.colours == clot.biome.plains()
+    }
+}
