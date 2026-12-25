@@ -508,13 +508,15 @@ priv fn Scene.columns(s: Scene, top: i64, move had: Vec<[u32; 2]>, was: [u64; 3]
                 continue
             }
             let b = top - 1
+            // The layers go up, so those above `b` are passed once for a column, not again at each step.
+            let left = layers.len()
             while !seen[s.at(x, b, z).to_u64()] {
                 b -= 1
                 // Between the changed layers it is as it was, and nothing was above the old highest one.
                 if b >= old[1].to_i64() {
+                    while left > 0 && layers[left - 1] > b { left -= 1 }
                     let next: i64 = old[1].to_i64() - 1
-                    for y in layers { if y <= b { next = std.num.max(next, y) } }
-                    b = next
+                    b = if left > 0 { std.num.max(next, layers[left - 1]) } else { next }
                 }
             }
             let now: [u32; 2] = [a.to_u32(), (b + 1).to_u32()]

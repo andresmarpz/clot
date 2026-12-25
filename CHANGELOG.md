@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Large edits of tall builds are fast again: 0.3.0 looked through all changed layers at each step down a column, which made
+  a build that goes up in large edits slower than in 0.2.1.
 - `--biome NAME` for `draw`, `look`, `edit --png`, `live` and `view`, and `biome` in the tools `look` and `edit`: grass,
   leaves, vines, sugar cane and water in the colours of that biome, by the numbers of the game's jar. Plains as before if
   none is named.
