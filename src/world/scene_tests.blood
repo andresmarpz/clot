@@ -1,7 +1,7 @@
 /// The slopes of water, reckoned by hand from the rule of the game: still water is 8/9 high and counts ten times, the rest once.
 namespace clot.scene
 
-priv fn pond(size: [i64; 3], move cells: Vec<str>) -> Scene fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn pond(size: [i64; 3], move cells: Vec<str>) -> Scene needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let jar = zip.Archive.new()
     jar.put("assets/minecraft/textures/block/white.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [255, 255, 255, 255] })?, .Stored)?
     let f = "{'texture':'#all'}"
@@ -19,25 +19,29 @@ priv fn corners(s: Scene, x: i64, y: i64, z: i64) -> [f32; 4] { slopes(s, s.shap
 priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.000_1 }
 
 test "still water is flat beside stone and at the edge of the file, and sinks beside air" {
-    let s = pond([3, 1, 1], ["water", "water", "stone"])?
-    for h in corners(s, 0, 0, 0) { assert near(h, 8.0 / 9.0) }
-    for h in corners(s, 1, 0, 0) { assert near(h, 8.0 / 9.0) }
-    let open = corners(pond([2, 1, 1], ["water", "air"])?, 0, 0, 0)
-    // 80/9 over a weight of 11.
-    assert near(open[0], 8.0 / 9.0) && near(open[1], 80.0 / 99.0) && near(open[2], open[0]) && near(open[3], open[1])
+    provide { std.tasks.PoolTasks } {
+        let s = pond([3, 1, 1], ["water", "water", "stone"])?
+        for h in corners(s, 0, 0, 0) { assert near(h, 8.0 / 9.0) }
+        for h in corners(s, 1, 0, 0) { assert near(h, 8.0 / 9.0) }
+        let open = corners(pond([2, 1, 1], ["water", "air"])?, 0, 0, 0)
+        // 80/9 over a weight of 11.
+        assert near(open[0], 8.0 / 9.0) && near(open[1], 80.0 / 99.0) && near(open[2], open[0]) && near(open[3], open[1])
+    }
 }
 
 test "flowing water has one height where two cells meet, and reaches the top under a fall" {
-    let s = pond([3, 1, 1], ["water", "water[level=2]", "water[level=4]"])?
-    let a = corners(s, 0, 0, 0)
-    let b = corners(s, 1, 0, 0)
-    let c = corners(s, 2, 0, 0)
-    assert a[1] == b[0] && b[1] == c[0]
-    // Ten times 8/9 and once 6/9; then the mean of 6/9 and 4/9.
-    assert near(b[0], 86.0 / 99.0) && near(b[1], 5.0 / 9.0) && near(c[1], 4.0 / 9.0)
-    let fall = pond([2, 2, 1], ["water", "water[level=3]", "water[level=8]", "air"])?
-    let d = corners(fall, 1, 0, 0)
-    assert d[0] == 1.0 && d[2] == 1.0 && near(d[1], 5.0 / 9.0)
+    provide { std.tasks.PoolTasks } {
+        let s = pond([3, 1, 1], ["water", "water[level=2]", "water[level=4]"])?
+        let a = corners(s, 0, 0, 0)
+        let b = corners(s, 1, 0, 0)
+        let c = corners(s, 2, 0, 0)
+        assert a[1] == b[0] && b[1] == c[0]
+        // Ten times 8/9 and once 6/9; then the mean of 6/9 and 4/9.
+        assert near(b[0], 86.0 / 99.0) && near(b[1], 5.0 / 9.0) && near(c[1], 4.0 / 9.0)
+        let fall = pond([2, 2, 1], ["water", "water[level=3]", "water[level=8]", "air"])?
+        let d = corners(fall, 1, 0, 0)
+        assert d[0] == 1.0 && d[2] == 1.0 && near(d[1], 5.0 / 9.0)
+    }
 }
 
 test "words are sorted by their upper halves as a whole sort would, and equal ones stay in their order" {
@@ -90,36 +94,38 @@ test "what is looked through comes from far to near, and the equally far in the 
 }
 
 test "the outline has each corner of the lowest and highest blocks of the columns once, and no other point" {
-    // Heights that differ between neighbours, gaps, and a column with nothing.
-    let cells: Vec<str> = []
-    let size: [i64; 3] = [6, 5, 4]
-    for y in 0i64..size[1] { for z in 0i64..size[2] { for x in 0i64..size[0] {
-        cells.push(if (x * 7 + y * 3 + z * 5) % 4 == 0 && !(x == 2 && z == 1) { "stone" } else { "air" })
-    } } }
-    let s = pond(size, move cells)?
-    let columns: Vec<[u32; 2]> = []
-    let want: Vec<str> = []
-    for z in 0i64..size[2] { for x in 0i64..size[0] {
-        let a: i64 = 0
-        while a < size[1] && s.at(x, a, z) == 0 { a += 1 }
-        let b = size[1]
-        while b > a && s.at(x, b - 1, z) == 0 { b -= 1 }
-        columns.push([a.to_u32(), b.to_u32()])
-        if a == b { continue }
-        for y in [a, b] { for i in [0i64, 1] { for k in [0i64, 1] {
-            let p = "${x + i} $y ${z + k}"
-            if !want.contains(p) { want.push(move p) }
+    provide { std.tasks.PoolTasks } {
+        // Heights that differ between neighbours, gaps, and a column with nothing.
+        let cells: Vec<str> = []
+        let size: [i64; 3] = [6, 5, 4]
+        for y in 0i64..size[1] { for z in 0i64..size[2] { for x in 0i64..size[0] {
+            cells.push(if (x * 7 + y * 3 + z * 5) % 4 == 0 && !(x == 2 && z == 1) { "stone" } else { "air" })
         } } }
-    } }
-    let got: Vec<str> = []
-    for p in outline(s, columns, [0, 0, 0], size) { got.push("${p.x.to_i64()} ${p.y.to_i64()} ${p.z.to_i64()}") }
-    want.sort()
-    got.sort()
-    assert got == want
+        let s = pond(size, move cells)?
+        let columns: Vec<[u32; 2]> = []
+        let want: Vec<str> = []
+        for z in 0i64..size[2] { for x in 0i64..size[0] {
+            let a: i64 = 0
+            while a < size[1] && s.at(x, a, z) == 0 { a += 1 }
+            let b = size[1]
+            while b > a && s.at(x, b - 1, z) == 0 { b -= 1 }
+            columns.push([a.to_u32(), b.to_u32()])
+            if a == b { continue }
+            for y in [a, b] { for i in [0i64, 1] { for k in [0i64, 1] {
+                let p = "${x + i} $y ${z + k}"
+                if !want.contains(p) { want.push(move p) }
+            } } }
+        } }
+        let got: Vec<str> = []
+        for p in outline(s, columns, [0, 0, 0], size) { got.push("${p.x.to_i64()} ${p.y.to_i64()} ${p.z.to_i64()}") }
+        want.sort()
+        got.sort()
+        assert got == want
+    }
 }
 
 /// A pond with a game that has the textures of water and lava, glass, and the tag of what stops a flow.
-priv fn sea(size: [i64; 3], move cells: Vec<str>) -> (clot.bake.Library, Scene) fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn sea(size: [i64; 3], move cells: Vec<str>) -> (clot.bake.Library, Scene) needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let jar = zip.Archive.new()
     let n: u8 = 0
     for name in ["white", "water_still", "water_flow", "water_overlay", "lava_still", "lava_flow", "clear"] {
@@ -145,7 +151,7 @@ priv fn sea(size: [i64; 3], move cells: Vec<str>) -> (clot.bake.Library, Scene) 
     (move l, move s)
 }
 
-priv fn way(size: [i64; 3], move cells: Vec<str>, x: i64, y: i64, z: i64) -> (f32, f32) fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn way(size: [i64; 3], move cells: Vec<str>, x: i64, y: i64, z: i64) -> (f32, f32) needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let (_, s) = sea(size, move cells)?
     flow(s, s.shapes[s.at(x, y, z).to_u64()], x, y, z)
 }
@@ -270,17 +276,21 @@ test "the sides have the flowing texture, running down and cut by the height, an
 }
 
 test "flowing water and its overlay have the colour of the biome, as still water has" {
-    let (l, _) = sea([1, 1, 1], ["air"])?
-    let plain = clot.bake.fluid_textures(mut l, false)?
-    // Red alone.
-    l.colours.water = 0x0000ff
-    let other = clot.bake.fluid_textures(mut l, false)?
-    for i in 0u64..3 { assert other[i] != plain[i] && l.textures[other[i]].texels[0] & 0xffff00 == 0 }
+    provide { std.tasks.PoolTasks } {
+        let (l, _) = sea([1, 1, 1], ["air"])?
+        let plain = clot.bake.fluid_textures(mut l, false)?
+        // Red alone.
+        l.colours.water = 0x0000ff
+        let other = clot.bake.fluid_textures(mut l, false)?
+        for i in 0u64..3 { assert other[i] != plain[i] && l.textures[other[i]].texels[0] & 0xffff00 == 0 }
+    }
 }
 
 test "the tag of the game says what stops a flow, with the tags that it names" {
-    let (l, _) = sea([1, 1, 1], ["air"])?
-    for (name, halts) in [("stone", true), ("glass", true), ("oak_sign", true), ("air", false)] { assert clot.bake.shape(mut l, name)?.halts == halts }
+    provide { std.tasks.PoolTasks } {
+        let (l, _) = sea([1, 1, 1], ["air"])?
+        for (name, halts) in [("stone", true), ("glass", true), ("oak_sign", true), ("air", false)] { assert clot.bake.shape(mut l, name)?.halts == halts }
+    }
 }
 
 test "a drawing with a layer in one part has the same faces in the same order as one with parts of few rows" {
@@ -314,3 +324,88 @@ test "parts for one picture are large, but a wide layer is shared among cores" {
     assert rows_once([700, 3, 700]) == 46
     assert rows_once([9000, 1, 9000]) == DEEP && rows_once([0, 0, 0]) > 0
 }
+
+/// The same numbers in the same order on every run.
+priv fn die(mut roll: u64, n: u64) -> u64 {
+    roll = (roll * 1103515245 + 12345) % 2147483648
+    (roll >> 8) % n
+}
+
+test "blocks that many cores put into the grid are those of the regions, one after the other" {
+    provide { std.tasks.PoolTasks } {
+        let jar = zip.Archive.new()
+        jar.put("assets/minecraft/textures/block/white.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [255, 255, 255, 255] })?, .Stored)?
+        let l = clot.bake.Library.new(clot.assets.open(jar.to_bytes())?)
+        let names: [str; 5] = ["air", "stone", "dirt", "glass", "sand"]
+        let roll: u64 = 17
+        for turn in 0u64..30 {
+            // Once with more shapes than two bytes count.
+            let unused: u64 = if turn == 29 { 66_000 } else { 0 }
+            let regions: Vec<clot.litematic.Region> = []
+            for r in 0..1 + die(mut roll, 3) {
+                let palette: Vec<str> = []
+                if r == 0 { for i in 0..unused { palette.push("made_up_$i") } }
+                let from = palette.len()
+                for n in names { palette.push(n.clone()) }
+                let size: [u64; 3] = [1 + die(mut roll, 12), 1 + die(mut roll, 90), 1 + die(mut roll, 12)]
+                let cells = clot.cells.filled(size[0] * size[1] * size[2], 0)
+                for i in 0..cells.len() { cells.set(i, (from + die(mut roll, names.len())).to_u32()) }
+                let tiles: Vec<clot.litematic.Tile> = []
+                for i in 0..cells.len() { if die(mut roll, 20) == 0 { tiles.push(clot.litematic.Tile { cell: i, detail: "marked", raw: [] }) } }
+                let at: [i64; 3] = [die(mut roll, 15).to_i64() - 7, die(mut roll, 40).to_i64() - 20, die(mut roll, 15).to_i64() - 7]
+                regions.push(clot.litematic.Region { name: "one", size, at, palette: move palette, cells: move cells, tiles: move tiles, entities: [] })
+            }
+            let s = empty(mut l)?
+            s.place(mut l, regions)?
+            // What each cell has to hold, and how many blocks of it the regions have together.
+            let (low, size) = clot.litematic.around(regions)
+            let grid: [u64; 3] = [size[0] + 2 * RIM, size[1] + 2 * RIM, size[2] + 2 * RIM]
+            assert s.grid == grid
+            let kinds: Vec<str> = ["air", "wall"]
+            let want: Vec<u64> = Vec.filled(grid[0] * grid[1] * grid[2], 0)
+            for y in 0..grid[1] { for z in 0..grid[2] { for x in 0..grid[0] {
+                if y == 0 || z == 0 || x == 0 || y == grid[1] - 1 || z == grid[2] - 1 || x == grid[0] - 1 { want[(y * grid[2] + z) * grid[0] + x] = 1 }
+            } } }
+            let many: Vec<u64> = [0, 0]
+            for r in regions {
+                let own: Vec<u64> = Vec.with_capacity(r.cells.len())
+                for i in 0..r.cells.len() {
+                    let name = r.palette[r.cells.get(i).to_u64()].clone()
+                    own.push(kind(mut kinds, mut many, move name))
+                }
+                for t in r.tiles {
+                    let name = r.palette[r.cells.get(t.cell).to_u64()].clone()
+                    if name == "air" { continue }
+                    own[t.cell] = kind(mut kinds, mut many, "$name marked")
+                }
+                for y in 0..r.size[1] { for z in 0..r.size[2] { for x in 0..r.size[0] {
+                    let n = own[(y * r.size[2] + z) * r.size[0] + x]
+                    many[n] += 1
+                    let at: [u64; 3] = [(r.at[0] - low[0]).to_u64() + RIM + x, (r.at[1] - low[1]).to_u64() + RIM + y, (r.at[2] - low[2]).to_u64() + RIM + z]
+                    if n != 0 { want[(at[1] * grid[2] + at[2]) * grid[0] + at[0]] = n }
+                } } }
+            }
+            // A kind has one number, and a number one kind.
+            let number: Vec<u32> = Vec.filled(kinds.len(), std.u32.MAX)
+            number[0] = 0
+            number[1] = WALL
+            for i in 0..want.len() {
+                let n = s.cells.get(i)
+                if number[want[i]] == std.u32.MAX {
+                    for other in number { assert other != n }
+                    number[want[i]] = n
+                }
+                assert number[want[i]] == n
+            }
+            for k in 0..kinds.len() { if k != 1 && number[k] != std.u32.MAX { assert s.counts[number[k].to_u64()] == many[k] } }
+        }
+    }
+}
+
+priv fn kind(mut kinds: Vec<str>, mut many: Vec<u64>, move name: str) -> u64 {
+    for i in 0..kinds.len() { if kinds[i] == name { return i } }
+    kinds.push(move name)
+    many.push(0)
+    kinds.len() - 1
+}
+

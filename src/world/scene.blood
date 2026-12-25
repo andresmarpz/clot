@@ -156,7 +156,7 @@ pub fn empty(mut l: clot.bake.Library) -> Scene fails { clot.assets.Error } {
 }
 
 /// Puts the regions at their places and reads how each of their blocks looks. They have to fit.
-pub fn build(mut l: clot.bake.Library, move regions: Vec<clot.litematic.Region>, cut: i64) -> Scene fails { clot.assets.Error } {
+pub fn build(mut l: clot.bake.Library, move regions: Vec<clot.litematic.Region>, cut: i64) -> Scene needs { std.tasks.Tasks } fails { clot.assets.Error } {
     let s = empty(mut l)?
     s.place(mut l, regions)?
     s.cut = cut
@@ -180,23 +180,17 @@ priv fn Scene.number(mut s: Scene, mut l: clot.bake.Library, name: str, detail: 
 
 /// Replaces all blocks and entities of the scene by those of the regions. Where regions overlap, the last that has something
 /// there counts.
-pub fn Scene.place(mut s: Scene, mut l: clot.bake.Library, regions: Vec<clot.litematic.Region>) fails { clot.assets.Error } {
+pub fn Scene.place(mut s: Scene, mut l: clot.bake.Library, regions: Vec<clot.litematic.Region>) needs { std.tasks.Tasks } fails { clot.assets.Error } {
     let (low, size) = clot.litematic.around(regions)
     s.origin = low
     s.size = size
     s.grid = [size[0] + 2 * RIM, size[1] + 2 * RIM, size[2] + 2 * RIM]
-    let layer = s.grid[0] * s.grid[2]
     // The old grid goes first, as two are large.
     s.cells = clot.cells.new()
-    let cells = clot.cells.filled(layer * s.grid[1], WALL)
-    for y in 1..s.grid[1] - 1 {
-        for z in 1..s.grid[2] - 1 {
-            let row = y * layer + z * s.grid[0]
-            cells.fill(row + 1, row + s.grid[0] - 1, NOTHING)
-        }
-    }
     for i in 0..s.counts.len() { s.counts[i] = 0 }
     s.beings.clear()
+    // All shapes first, one after the other, so that they get the same numbers on any computer.
+    let placings: Vec<Placing> = []
     for r in regions {
         for e in r.entities {
             let at = math.Vec3.new((e.at[0] - low[0].to_f64()).to_f32(), (e.at[1] - low[1].to_f64()).to_f32(), (e.at[2] - low[2].to_f64()).to_f32())
@@ -204,39 +198,139 @@ pub fn Scene.place(mut s: Scene, mut l: clot.bake.Library, regions: Vec<clot.lit
         }
         let numbers: Vec<u32> = []
         for name in r.palette { numbers.push(s.number(mut l, name, "")?) }
-        let from = (((r.at[1] - low[1]).to_u64() + RIM) * s.grid[2] + (r.at[2] - low[2]).to_u64() + RIM) * s.grid[0] + (r.at[0] - low[0]).to_u64() + RIM
-        for j in 0..r.size[1] {
-            for k in 0..r.size[2] {
-                let row = from + j * layer + k * s.grid[0]
-                let own = (j * r.size[2] + k) * r.size[0]
-                // Most blocks are like the one before them.
-                let i: u64 = 0
-                while i < r.size[0] {
-                    let state = r.cells.get(own + i)
-                    let from = i
-                    i += 1
-                    while i < r.size[0] && r.cells.get(own + i) == state { i += 1 }
-                    let n = numbers[state.to_u64()]
-                    s.counts[n.to_u64()] += i - from
-                    if n != NOTHING { cells.fill(row + from, row + i, n) }
-                }
-            }
-        }
+        let corner: [u64; 3] = [(r.at[0] - low[0]).to_u64() + RIM, (r.at[1] - low[1]).to_u64() + RIM, (r.at[2] - low[2]).to_u64() + RIM]
         // A block with data that shows has a shape of its own.
+        let own: Vec<(u64, u32)> = []
         for t in r.tiles {
             let state = r.cells.get(t.cell).to_u64()
             if t.detail.len() == 0 || numbers[state] == NOTHING { continue }
             let n = s.number(mut l, r.palette[state], t.detail)?
-            s.counts[numbers[state].to_u64()] -= 1
-            s.counts[n.to_u64()] += 1
-            let across = r.size[0] * r.size[2]
-            cells.set(from + t.cell / across * layer + t.cell % across / r.size[0] * s.grid[0] + t.cell % r.size[0], n)
+            own.push((t.cell, n))
+        }
+        placings.push(Placing { numbers: move numbers, corner, own: move own })
+    }
+    let layer = s.grid[0] * s.grid[2]
+    if s.shapes.len() <= 65_536 {
+        // Fresh memory is all air. Each core writes the walls and the blocks of some layers.
+        let cells = clot.cells.filled(layer * s.grid[1], NOTHING)
+        let wide = s.grid[0]
+        let height = s.grid[1]
+        let thick = std.num.max(height / (std.tasks.Tasks.width() * 8), 1)
+        let counts = std.sync.Mutex.new(Vec.filled(s.counts.len(), 0u64))
+        std.tasks.par_for_chunks_mut(mut cells.low, thick * layer) { k, mut part =>
+            let found: Vec<u64> = Vec.filled(s.counts.len(), 0)
+            for n in 0..part.len() / layer {
+                let y = k * thick + n
+                let at = n * layer
+                if y == 0 || y == height - 1 {
+                    for i in at..at + layer { part[i] = WALL.to_u16() }
+                    continue
+                }
+                lay(regions, placings, y, wide, mut part[at..at + layer], mut found)
+            }
+            add(counts, found)
+        }
+        let found = std.sync.Mutex.into_inner(move counts)
+        for i in 0..s.counts.len() { s.counts[i] += found[i] }
+        s.cells = move cells
+    } else {
+        s.cells = s.place_slowly(regions, placings)
+    }
+    // Those with a shape of their own were counted as the others of their state.
+    for m in 0..regions.len() {
+        for t in placings[m].own {
+            s.counts[placings[m].numbers[regions[m].cells.get(t.0).to_u64()].to_u64()] -= 1
+            s.counts[t.1.to_u64()] += 1
         }
     }
-    s.cells = move cells
     // Nobody knows what is another one now.
     s.before = s.mark() + 1
     s.noted.clear()
+}
+
+/// Where a region goes, and the numbers of its shapes.
+struct Placing {
+    /// By the entries of its palette.
+    numbers: Vec<u32>
+    /// Where its lowest corner is in the grid.
+    corner: [u64; 3]
+    /// Cells of it with a shape of their own, and that.
+    own: Vec<(u64, u32)>
+}
+
+priv fn add(counts: std.sync.Mutex<Vec<u64>>, found: Vec<u64>) {
+    counts.with { mut v => for i in 0..v.len() { v[i] += found[i] } }
+}
+
+/// Puts the walls and the blocks of one layer of the grid between floor and ceiling into it, and counts the blocks. All
+/// numbers fit in two bytes, and what is not written is air.
+priv fn lay(regions: Vec<clot.litematic.Region>, placings: Vec<Placing>, y: u64, wide: u64, mut layer: [u16], mut counts: Vec<u64>) {
+    let deep = layer.len() / wide
+    for i in 0..wide {
+        layer[i] = WALL.to_u16()
+        layer[(deep - 1) * wide + i] = WALL.to_u16()
+    }
+    for z in 1..deep - 1 {
+        layer[z * wide] = WALL.to_u16()
+        layer[z * wide + wide - 1] = WALL.to_u16()
+    }
+    for m in 0..regions.len() {
+        let size = regions[m].size
+        let numbers = placings[m].numbers.view_of()
+        let corner = placings[m].corner
+        if y < corner[1] || y >= corner[1] + size[1] { continue }
+        let j = y - corner[1]
+        for k in 0..size[2] {
+            let row = (corner[2] + k) * wide + corner[0]
+            let own = (j * size[2] + k) * size[0]
+            // Most blocks are like the one before them.
+            let i: u64 = 0
+            while i < size[0] {
+                let state = regions[m].cells.get(own + i)
+                let from = i
+                i += 1
+                while i < size[0] && regions[m].cells.get(own + i) == state { i += 1 }
+                let n = numbers[state.to_u64()]
+                counts[n.to_u64()] += i - from
+                if n != NOTHING { for c in row + from..row + i { layer[c] = n.to_u16() } }
+            }
+        }
+        let across = size[0] * size[2]
+        for t in placings[m].own {
+            if t.0 / across == j { layer[(corner[2] + t.0 % across / size[0]) * wide + corner[0] + t.0 % size[0]] = t.1.to_u16() }
+        }
+    }
+}
+
+/// The grid with numbers beyond 65,535 in it, one block after the other.
+priv fn Scene.place_slowly(mut s: Scene, regions: Vec<clot.litematic.Region>, placings: Vec<Placing>) -> clot.cells.Cells {
+    let layer = s.grid[0] * s.grid[2]
+    let cells = clot.cells.filled(layer * s.grid[1], WALL)
+    for y in 1..s.grid[1] - 1 {
+        for z in 1..s.grid[2] - 1 {
+            let row = y * layer + z * s.grid[0]
+            cells.fill(row + 1, row + s.grid[0] - 1, NOTHING)
+        }
+    }
+    for m in 0..regions.len() {
+        let size = regions[m].size
+        let corner = placings[m].corner
+        let from = (corner[1] * s.grid[2] + corner[2]) * s.grid[0] + corner[0]
+        for j in 0..size[1] {
+            for k in 0..size[2] {
+                let row = from + j * layer + k * s.grid[0]
+                let own = (j * size[2] + k) * size[0]
+                for i in 0..size[0] {
+                    let n = placings[m].numbers[regions[m].cells.get(own + i).to_u64()]
+                    s.counts[n.to_u64()] += 1
+                    if n != NOTHING { cells.set(row + i, n) }
+                }
+            }
+        }
+        let across = size[0] * size[2]
+        for t in placings[m].own { cells.set(from + t.0 / across * layer + t.0 % across / size[0] * s.grid[0] + t.0 % size[0], t.1) }
+    }
+    cells
 }
 
 /// Takes some cells of a build anew, by their numbers in it. The scene has to hold the whole build as it was before they
