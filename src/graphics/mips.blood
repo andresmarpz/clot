@@ -1,0 +1,81 @@
+/// Smaller versions of a texture, for what is far away.
+namespace clot.mips
+
+/// Levels below the texture itself, as in the game: of 16 x 16 they are 8, 4, 2 and 1.
+pub const MOST: u64 = 4
+
+/// The levels of a texture, one after the other. Each texel is the mean of four of the level above, as light. Clear
+/// texels have no colour to give. A cut-out, whose texels are either holes or not, stays one, with the share of holes
+/// that the texture itself has, or else leaves grow bald or solid far away.
+pub fn shrink(mut t: clot.picture.Texture) {
+    // The sizes of the game's blocks: flowing water and lava are 32. Others, such as those of signs and most entities,
+    // hold several things side by side, whose means would mix.
+    if t.w == t.h && (t.w == 16 || t.w == 32) { make(mut t) }
+}
+
+priv fn make(mut t: clot.picture.Texture) {
+    let light: Vec<f32> = []
+    for i in 0u64..256 { light.push(color.from_srgb_u8(i.to_u8())) }
+    let holes = false
+    let between = false
+    let open: u64 = 0
+    for p in t.texels {
+        let a = p >> 24
+        if a < 26 { holes = true } else {
+            open += 1
+            if a < 250 { between = true }
+        }
+    }
+    let cut = holes && !between
+    // Red, green, blue as light, each times alpha, and alpha.
+    let now: Vec<[f32; 4]> = []
+    for p in t.texels {
+        let a = if p >> 24 < 26 { 0.0 } else if cut { 255.0 } else { (p >> 24).to_f32() }
+        now.push([light[(p & 255).to_u64()] * a, light[((p >> 8) & 255).to_u64()] * a, light[((p >> 16) & 255).to_u64()] * a, a])
+    }
+    let out: Vec<u32> = []
+    let w = t.w
+    let h = t.h
+    let made: u32 = 0
+    for _ in 0u64..MOST {
+        if w < 2 || h < 2 || w % 2 != 0 || h % 2 != 0 { break }
+        made += 1
+        let half = w / 2
+        let low = h / 2
+        let next: Vec<[f32; 4]> = []
+        for y in 0..low {
+            for x in 0..half {
+                let sum: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+                for i in [y * 2 * w + x * 2, y * 2 * w + x * 2 + 1, (y * 2 + 1) * w + x * 2, (y * 2 + 1) * w + x * 2 + 1] {
+                    for k in 0u64..4 { sum[k] += now[i][k] * 0.25 }
+                }
+                next.push(sum)
+            }
+        }
+        now = move next
+        w = half
+        h = low
+        // How many texels of this level stay, the densest first; among equals by a fixed scatter.
+        let keep = (open * (w * h) * 2 + t.w * t.h) / (t.w * t.h * 2)
+        let rank: Vec<u64> = []
+        if cut {
+            for i in 0..now.len() { rank.push((now[i][3] * 256.0).to_u64() << 32 | (i * 2654435761 & 1023) << 16 | i) }
+            rank.sort()
+        }
+        let from = out.len()
+        for i in 0..now.len() {
+            let p = now[i]
+            let part = if p[3] > 0.0 { 1.0 / p[3] } else { 0.0 }
+            let a = if cut { 0 } else { (p[3] + 0.5).to_u32() }
+            out.push(color.to_srgb_u8(p[0] * part).to_u32() | color.to_srgb_u8(p[1] * part).to_u32() << 8 | color.to_srgb_u8(p[2] * part).to_u32() << 16 | a << 24)
+        }
+        if cut {
+            for n in 0..std.num.min(keep, now.len()) {
+                let i = rank[now.len() - 1 - n] & 0xffff
+                out[from + i] |= 0xff000000
+            }
+        }
+    }
+    t.small = move out
+    t.levels = made
+}

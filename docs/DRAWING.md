@@ -37,6 +37,13 @@ out.
   ice, leaves and the like. What stops a flow is in the game's tag `blocks_fluid_flow`, read from the jar. Which blocks
   show the overlay is in its code, so `src/models/bake.blood` names them.
 - Animated textures show their first picture.
+- What is far is drawn with smaller levels of its textures: textures of 16 x 16 and 32 x 32 have four, each half as wide
+  as the one above. A face takes one for all of it, from how many texels lie between two samples over the whole face,
+  on both renderers and in the live view. A level begins where that is 1.41 texels, as when the game picks the nearest
+  level. A texel of a level is the mean, as light, of those it stands for, holes left out; textures of holes and solid
+  texels keep their share of holes in every level, so leaves neither vanish nor fill up. Signs, most entities and
+  paintings have no levels, and the sun looks at the textures themselves. Measured against pictures with 64 samples a
+  pixel, the mean error of seven views of five large builds fell from 1.19 to 0.90 of 255.
 - Glass and water are drawn last, far ones first, each mixed with what is behind it. Water takes away more of it the
   longer the way through the water is, so a map shows where a lake is deep.
 
@@ -53,6 +60,8 @@ out.
 - Nothing moves: banners hang straight, chests are shut. Minecarts don't tilt with a rail on a slope.
 - Player heads have the usual face. Books on lecterns, what stands wear, who rides in a boat and the pictures of maps
   are missing; the output names them.
+- A level is picked for a whole face, not for each pixel, and two levels are never mixed. The game may mix them, and
+  blurs less of what is seen at a slant.
 - Which of its several looks a stone or a patch of grass has is not the same as in the game, and plants stand in the
   middle of their block.
 - Letters that the game's jar doesn't have, such as Chinese ones, are question marks.

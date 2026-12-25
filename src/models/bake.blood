@@ -132,6 +132,7 @@ priv fn keep(mut l: Library, move key: str, move t: clot.picture.Texture) -> u64
             if p >= 0x01000000 { clear = true }
         }
     }
+    clot.mips.shrink(mut t)
     let n = l.textures.len()
     l.textures.push(move t)
     l.solid.push(whole)

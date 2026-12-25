@@ -6,6 +6,18 @@ pub struct Texture {
     pub w: u64
     pub h: u64
     pub texels: Vec<u32>
+    /// Smaller versions for what is far away, each of half the width and height, one after the other: see `clot.mips`.
+    pub small: Vec<u32> = []
+    /// How many of those there are.
+    pub levels: u32 = 0
+}
+
+/// Where the level `n` of a texture begins in `small`; level 1 is the first of them.
+@inline(always)
+pub fn Texture.begins(t: Texture, n: u32) -> u64 {
+    let at: u64 = 0
+    for l in 1u32..n { at += (t.w >> l) * (t.h >> l) }
+    at
 }
 
 /// A finished picture.

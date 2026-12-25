@@ -9,7 +9,13 @@ priv fn json(mut jar: zip.Archive, path: str, text: str) fails { zip.Error } {
 priv fn jar() -> Vec<u8> fails { zip.Error, image.Error } {
     let out = zip.Archive.new()
     out.put("version.json", std.bytes.of_str("{\"world_version\":4242}"), .Stored)?
-    out.put("assets/minecraft/textures/block/white.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [160, 128, 80, 255] })?, .Stored)?
+    // Of 16 x 16 and grainy, as blocks are, so that it has smaller levels, which far off differ from it.
+    let grain: Vec<u8> = []
+    for i in 0u64..256 {
+        let k = (i * 37 % 16).to_u8() * 6
+        for v in [112 + k, 80 + k, 32 + k, 255] { grain.push(v) }
+    }
+    out.put("assets/minecraft/textures/block/white.png", image.png_encode(image.Image { w: 16, h: 16, pixels: move grain })?, .Stored)?
     out.put("assets/minecraft/textures/block/water_still.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [160, 128, 80, 255] })?, .Stored)?
     // Each quarter another colour, so that a picture tells how these lie.
     let quarters: Vec<u8> = [200, 40, 40, 255, 40, 200, 40, 255, 40, 40, 200, 255, 200, 200, 40, 255]
@@ -634,6 +640,38 @@ test "the graphics card draws what the processor draws" {
     }
 }
 
+/// Far off, each takes smaller levels of the grainy textures. One that took another level than the other would show all
+/// over.
+test "far off, the graphics card takes the same level as the processor" {
+    provide { std.Unsafe } {
+        provide { std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
+            let s = studio()?
+            s.edit("fill 0..79,0,0..79 stone\nfill 8..70,1..20,40 oak_planks")?
+            s.hurry()
+            if s.fast {
+                let views: Vec<str> = ["south-east", "top"]
+                for view in views {
+                    let steps = clot.steps.Steps.new()
+                    let args: Vec<str> = ["--view", view.clone(), "--size", "200x150", "--fine", "2", "--flat"]
+                    let card = s.look(args, mut steps)?.0
+                    s.fast = false
+                    let own = s.look(args, mut steps)?.0
+                    s.fast = true
+                    let off: u64 = 0
+                    for i in 0..own.colour.len() {
+                        for shift in [0u32, 8, 16] {
+                            if ((own.colour[i] >> shift & 255).to_i64() - (card.colour[i] >> shift & 255).to_i64()).abs() > 6 {
+                                off += 1
+                                break
+                            }
+                        }
+                    }
+                    assert off * 100 < own.colour.len()
+                }
+            }
+        }
+    }
+}
 test "a new block leaves doors, chests and lanterns beside it alone" {
     let s = studio()?
     s.edit("fill 0..9,0,0 stone\nfill 1,1,0 oak_door[hinge=right]\nfill 4..5,1,0 chest[type=single]\nfill 7,3,0 stone\nfill 7,2,0 lantern[hanging=true]\nfill 7,1,0 stone")?

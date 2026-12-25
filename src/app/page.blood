@@ -357,8 +357,9 @@ precision highp sampler2DArray;
 const VERTEX = `
 uniform usampler2D uQuads;
 uniform sampler2D uBlocks;      // for each 64 quads: where their part begins and the size of one step
-uniform usampler2D uLookup;     // for each texture: array, layer, whether it is a cut-out
+uniform usampler2D uLookup;     // for each texture: array, layer, whether it is a cut-out, its smaller levels
 uniform mat4 uClip, uView, uSun;
+uniform vec2 uHalf;             // half the picture in pixels
 uniform float uGrain;
 uniform bool uLit;
 out vec2 vUv;
@@ -369,6 +370,27 @@ flat out float vShine;
 flat out float vShade;
 flat out uvec3 vTexture;
 flat out uint vKind;
+flat out float vLevel;
+
+/// Which level of its texture a quad takes, from how many texels lie between the pixels over the whole of it, as
+/// level_of in src/graphics/raster.blood.
+float level(vec3 corner[4], uvec4 uvs, float size) {
+    vec2 s[4], t[4];
+    for (int k = 0; k < 4; k++) {
+        vec4 c = uClip * vec4(corner[k], 1.0);
+        if (c.z < -c.w) return 0.0;
+        s[k] = c.xy / c.w * uHalf;
+        t[k] = vec2(uvs[k] & 65535u, uvs[k] >> 16u) / 65535.0;
+    }
+    vec2 a = s[2] - s[0], b = s[3] - s[1], u = t[2] - t[0], v = t[3] - t[1];
+    float texels = abs(u.x * v.y - u.y * v.x) * size * size, from = abs(a.x * b.y - a.y * b.x) * 2.0;
+    int n = 0;
+    while (n < 4 && texels > from) {
+        n++;
+        from *= 4.0;
+    }
+    return float(n);
+}
 
 void main() {
     int q = gl_VertexID >> 2;
@@ -396,7 +418,13 @@ void main() {
     vKind = w[1].y >> 16u;
     vShine = float(w[2].y >> 16u) / 65535.0;
     vShade = float(w[3].y >> 16u) / 256.0;
-    vTexture = texelFetch(uLookup, ivec2(texture_ & 255, texture_ >> 8), 0).xyz;
+    uvec4 found = texelFetch(uLookup, ivec2(texture_ & 255, texture_ >> 8), 0);
+    vTexture = found.xyz;
+    vLevel = 0.0;
+#if PASS != 1
+    // The sun looks at the texture itself.
+    if (found.w > 0u) vLevel = level(corner, uvs, float(16u << found.x));    // arrays of 16 and 32
+#endif
 
 #if PASS == 1
     gl_Position = vec4((uSun * vec4(place, 1.0)).xyz * 2.0 - 1.0, 1.0);
@@ -423,17 +451,17 @@ void main() {
 const TEXEL = `
 in vec2 vUv;
 flat in uvec3 vTexture;
+flat in float vLevel;
 uniform sampler2DArray uT0, uT1, uT2, uT3, uT4, uT5;
 vec4 texel() {
     vec3 c = vec3(vUv, float(vTexture.y));
-    vec2 x = dFdx(vUv), y = dFdy(vUv);
     switch (vTexture.x) {
-        case 0u: return textureGrad(uT0, c, x, y);
-        case 1u: return textureGrad(uT1, c, x, y);
-        case 2u: return textureGrad(uT2, c, x, y);
-        case 3u: return textureGrad(uT3, c, x, y);
-        case 4u: return textureGrad(uT4, c, x, y);
-        default: return textureGrad(uT5, c, x, y);
+        case 0u: return textureLod(uT0, c, vLevel);
+        case 1u: return textureLod(uT1, c, vLevel);
+        case 2u: return textureLod(uT2, c, vLevel);
+        case 3u: return textureLod(uT3, c, vLevel);
+        case 4u: return textureLod(uT4, c, vLevel);
+        default: return textureLod(uT5, c, vLevel);
     }
 }
 const float HOLE = 25.5 / 255.0;    // below 26 of 255
@@ -546,8 +574,9 @@ void main() {
 
 // ---------------------------------------------------------------- textures
 
-/// Resamples to the size of its class and makes the smaller levels. Holes have no colour of their own that could bleed,
-/// and a cut-out keeps its share of holes in every level, so leaves neither vanish nor fill up far away.
+/// Resamples to the size of its class and makes the smaller levels, as src/graphics/mips.blood: the mean is of light,
+/// holes have no colour to give, and a cut-out keeps its share of holes in every level, so leaves neither vanish nor
+/// fill up far away.
 function mips(t, biggest) {
     let size = CLASSES.find(s => s >= Math.max(t.w, t.h)) ?? CLASSES[CLASSES.length - 1];
     size = Math.min(size, biggest);
@@ -555,17 +584,19 @@ function mips(t, biggest) {
     let rgb = new Float32Array(n * 3), alpha = new Float32Array(n);
     let holes = false, between = false, open = 0;
     const mean = [0, 0, 0];
+    const light = v => v <= 10.31 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4;
+    const shade = v => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
     for (let y = 0; y < size; y++) {
         for (let x = 0; x < size; x++) {
             const i = y * size + x, from = (Math.floor(y * t.h / size) * t.w + Math.floor(x * t.w / size)) * 4;
             const a = t.data[from + 3];
-            for (let k = 0; k < 3; k++) rgb[i * 3 + k] = t.data[from + k];
+            for (let k = 0; k < 3; k++) rgb[i * 3 + k] = light(t.data[from + k]);
             alpha[i] = a;
             if (a < 26) holes = true;
             else {
                 if (a < 250) between = true;
                 open++;
-                for (let k = 0; k < 3; k++) mean[k] += t.data[from + k];
+                for (let k = 0; k < 3; k++) mean[k] += rgb[i * 3 + k];
             }
         }
     }
@@ -579,16 +610,15 @@ function mips(t, biggest) {
     for (let s = size; ; s >>= 1) {
         const out = new Uint8Array(s * s * 4);
         for (let i = 0; i < s * s; i++) {
-            for (let k = 0; k < 3; k++) out[i * 4 + k] = Math.round(rgb[i * 3 + k]);
+            for (let k = 0; k < 3; k++) out[i * 4 + k] = Math.round(shade(rgb[i * 3 + k]));
             out[i * 4 + 3] = Math.round(alpha[i]);
         }
         if (cutout) {
-            // As many texels stay as the share of the large one asks for, the densest first. A kept one is 52,
-            // so that the limit of 26 lies half way between it and a hole when the card mixes them.
+            // As many texels stay as the share of the large one asks for, the densest first.
             const rank = i => alpha[i] + (i * 2654435761 % 1024) / 1e4;
             const order = Array.from({ length: s * s }, (_, i) => i).sort((a, b) => rank(b) - rank(a));
             const keep = Math.round(share * s * s);
-            order.forEach((i, place) => out[i * 4 + 3] = place < keep ? 52 : 0);
+            order.forEach((i, place) => out[i * 4 + 3] = place < keep ? 255 : 0);
         }
         levels.push(out);
         if (s === 1) break;
@@ -728,7 +758,7 @@ const view = (() => {
             const c = CLASSES.indexOf(t.made.size);
             const layer = Math.min(layers[c].length, maxLayers - 1);
             layers[c][layer] = t.made;
-            lookup.set([c, layer, t.made.cutout ? 1 : 0, 0], i * 4);
+            lookup.set([c, layer, t.made.cutout ? 1 : 0, t.w === t.h && (t.w === 16 || t.w === 32) ? 4 : 0], i * 4);
         });
         layers.forEach((list, c) => {
             const old = arrays[c];
@@ -736,7 +766,7 @@ const view = (() => {
             if (same) return;
             if (old) gl.deleteTexture(old.t);
             const size = list.length ? CLASSES[c] : 1;
-            const t = texture(3 + c, gl.TEXTURE_2D_ARRAY, list.length ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST);
+            const t = texture(3 + c, gl.TEXTURE_2D_ARRAY, list.length ? gl.NEAREST_MIPMAP_NEAREST : gl.NEAREST);
             gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(size) + 1, gl.RGBA8, size, size, Math.max(1, list.length));
             list.forEach((made, layer) => made.levels.forEach((data, level) =>
                 gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, 0, 0, layer, size >> level, size >> level, 1,
@@ -986,6 +1016,7 @@ const view = (() => {
         gl.uniform1f(at.uGrain ?? null, grain);
         gl.uniform1f(at.uSlack ?? null, slack);
         gl.uniform3fv(at.uBeam ?? null, state.hour.beam);
+        gl.uniform2f(at.uHalf ?? null, frameBuffers.w / 2, frameBuffers.h / 2);
         gl.uniform2f(at.uRange ?? null, lens.near, lens.far);
         const { murk, gloom, dim } = state.water;
         gl.uniform3f(at.uWater ?? null, murk, gloom, dim);

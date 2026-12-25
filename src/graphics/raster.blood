@@ -525,11 +525,14 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
     let s0 = (a.y - b.y) * SUB
     let s1 = (b.y - d.y) * SUB
     let s2 = (d.y - a.y) * SUB
-    let tw = t.w.to_f32()
-    let th = t.h.to_f32()
-    let last_x = t.w.to_i64() - 1
-    let last_y = t.h.to_i64() - 1
-    let texels = t.texels.view_of()
+    let across = t.w >> q.level
+    let down = t.h >> q.level
+    let tw = across.to_f32()
+    let th = down.to_f32()
+    let last_x = across.to_i64() - 1
+    let last_y = down.to_i64() - 1
+    let from_small = if q.level == 0 { 0u64 } else { t.begins(q.level) }
+    let texels = if q.level == 0 { t.texels.view_of() } else { t.small.view_of()[from_small..from_small + across * down] }
     let written: u64 = 0
     for y in top..end {
         let py = y * SUB + half
@@ -631,6 +634,8 @@ struct Skin {
     light: u32
     kind: clot.quad.Kind
     sun: f32
+    /// Which of the texture's sizes it is drawn with, 0 for the texture itself.
+    level: u32
 }
 
 /// A quad on the screen: its number in its list, the first and last column and row that it can touch, and the nearest that any
@@ -932,6 +937,40 @@ priv fn Shard.bands(s: Shard, n: u64) -> (u64, u64) {
     ((std.num.max(s.top.to_i64(), 0) / rows).to_u64(), std.num.min((std.num.max(s.end.to_i64(), 0) / rows).to_u64() + 1, n))
 }
 
+/// A level of a texture begins where its texels are this many times the area between samples, and four times that for
+/// each further one. At 2, as in the game, a sample takes the level whose texels come closest to its own spacing. Its
+/// root is how many texels wide that is.
+pub const COARSE: f32 = 2.0
+
+/// The level for a quad, from how many texels of its texture lie between the samples, over the whole of it: one for all
+/// its pixels, as it is at most a block. The corners are those after the camera, before any cut, in order around it.
+/// The shaders of `clot.gpu` and of the live view reckon the same.
+priv fn level_of(corners: [Clip], screen: Screen, t: clot.picture.Texture) -> u32 {
+    if t.levels == 0 { return 0 }
+    let x: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let y: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    for i in 0u64..4 {
+        let p = corners[i]
+        // Behind the eye: so near that nothing is small.
+        if p.z < 0.0 { return 0 }
+        let near = 1.0 / p.w
+        x[i] = p.x * near * screen.half_w
+        y[i] = p.y * near * screen.half_h
+    }
+    // Twice the areas, from the diagonals.
+    let area = std.f32.abs((x[2] - x[0]) * (y[3] - y[1]) - (y[2] - y[0]) * (x[3] - x[1]))
+    let u = (corners[2].more[0] - corners[0].more[0]) * (corners[3].more[1] - corners[1].more[1])
+    let v = (corners[2].more[1] - corners[0].more[1]) * (corners[3].more[0] - corners[1].more[0])
+    let texels = std.f32.abs(u - v) * (t.w * t.h).to_f32()
+    let from = area * COARSE
+    let level: u32 = 0
+    while level < t.levels && texels > from {
+        level += 1
+        from *= 4.0
+    }
+    level
+}
+
 /// Room for the corners of one quad at a time.
 struct Desk {
     poly: Vec<Clip>
@@ -941,8 +980,9 @@ struct Desk {
 
 priv fn Desk.new() -> Desk { Desk { poly: Vec.with_capacity(16), spare: Vec.with_capacity(16), spots: Vec.with_capacity(16) } }
 
-/// Puts the corners of a quad on the screen, cut where it leaves the view. There may be none.
-priv fn Desk.lay(mut b: Desk, q: clot.quad.Quad, screen: Screen, lit: bool, sun: Sun) {
+/// Puts the corners of a quad on the screen, cut where it leaves the view. There may be none. With its texture, it says
+/// at which level to draw it.
+priv fn Desk.lay(mut b: Desk, q: clot.quad.Quad, screen: Screen, lit: bool, sun: Sun, t: clot.picture.Texture) -> u32 {
     b.poly.clear()
     b.spots.clear()
     // Of its two diagonals the brighter one is the seam, so that a single dark corner stays small.
@@ -960,8 +1000,9 @@ priv fn Desk.lay(mut b: Desk, q: clot.quad.Quad, screen: Screen, lit: bool, sun:
         }
         b.poly.push(p)
     }
+    let level = level_of(b.poly.view_of(), screen, t)
     cut(mut b.poly, mut b.spare)
-    if b.poly.len() < 3 { return }
+    if b.poly.len() < 3 { return level }
     // Backwards: the screen's y runs down, which turns the corners round.
     for i in 0..b.poly.len() {
         let p = b.poly[b.poly.len() - 1 - i]
@@ -970,6 +1011,7 @@ priv fn Desk.lay(mut b: Desk, q: clot.quad.Quad, screen: Screen, lit: bool, sun:
         for j in 0..EXTRAS { more[j] *= near }
         b.spots.push(Spot { x, y, near, front, more })
     }
+    level
 }
 
 /// Draws the depths of the solid quads of some of the lists, in an area of a dark sheet: from x and y up to and without x and
@@ -1004,7 +1046,8 @@ pub fn shade<L: clot.mesh.Faces>(mut s: Sheet, lists: Vec<L>, some: Vec<u64>, te
                     let shard = b.shards[b.order[n].to_u64()]
                     if veil.hides(band, w, shard) { continue }
                     let q = lists[b.list].quad(shard.quad.to_u64())
-                    desk.lay(q, screen, false, none)
+                    // The sun looks at the texture itself, whose holes are sharp.
+                    let _ = desk.lay(q, screen, false, none, textures[q.texture])
                     let before = band.written
                     for i in 2..desk.spots.len() { cover(mut band, w, desk.spots[0], desk.spots[i - 1], desk.spots[i], textures[q.texture], whole[q.texture], area) }
                     veil.drew(band, shard, band.written - before)
@@ -1128,10 +1171,10 @@ priv fn paint<L: clot.mesh.Faces>(mut band: Band, number: u64, areas: Vec<[i64; 
                 shard.end = std.num.min(shard.end, clip[3].to_i32() - 1)
                 if veil.hides(band, w, shard) { continue }
                 let q = lists[b.list].quad(shard.quad.to_u64())
-                desk.lay(q, screen, lit, sun)
-                if desk.spots.len() < 3 { continue }
                 let t = textures[q.texture]
-                let skin = Skin { light: q.light, kind: q.kind, sun: q.sun }
+                let level = desk.lay(q, screen, lit, sun, t)
+                if desk.spots.len() < 3 { continue }
+                let skin = Skin { light: q.light, kind: q.kind, sun: q.sun, level }
                 let before = band.written
                 for i in 2..desk.spots.len() {
                     triangle(mut band, w, h, lens, desk.spots[0], desk.spots[i - 1], desk.spots[i], t, skin, false, lit, sun, solid, clip)

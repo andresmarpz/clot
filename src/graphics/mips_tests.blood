@@ -1,0 +1,60 @@
+/// The smaller levels of textures made up here.
+namespace clot.mips
+
+priv fn sixteen(texel: (u64, u64) -> u32) -> clot.picture.Texture {
+    let texels: Vec<u32> = []
+    for y in 0u64..16 { for x in 0u64..16 { texels.push(texel(x, y)) } }
+    let t = clot.picture.Texture { w: 16, h: 16, texels: move texels }
+    shrink(mut t)
+    t
+}
+
+/// The texels of one level, 1 to 4.
+priv fn level(t: clot.picture.Texture, n: u32) -> Vec<u32> {
+    let from = t.begins(n)
+    t.small.slice(from, from + (t.w >> n) * (t.h >> n))
+}
+
+test "a texture of 16 x 16 has four levels, down to one texel, and others have none" {
+    let t = sixteen({ _, _ => 0xff336699 })
+    assert t.levels == 4 && t.small.len() == 64 + 16 + 4 + 1
+    for p in t.small { assert p == 0xff336699 }
+    let flow = clot.picture.Texture { w: 32, h: 32, texels: Vec.filled(1024, 0xff000000) }
+    shrink(mut flow)
+    assert flow.levels == 4 && flow.small.len() == 256 + 64 + 16 + 4
+    let wide = clot.picture.Texture { w: 32, h: 16, texels: Vec.filled(512, 0xff000000) }
+    shrink(mut wide)
+    assert wide.levels == 0 && wide.small.len() == 0
+}
+
+test "a level is the mean of light, not of the numbers in the file" {
+    let t = sixteen({ x, y => if (x + y) % 2 == 0 { 0xff404040 } else { 0xffc0c0c0 } })
+    // Half of the light of both is 146, not 128 as half of the numbers.
+    for p in t.small { assert p == 0xff929292 }
+}
+
+test "clear texels give no colour" {
+    // Half of it holes that would be green, the rest red glass of alpha 100.
+    let t = sixteen({ x, _ => if x % 2 == 0 { 0x0000ff00 } else { 0x640000ff } })
+    for p in t.small { assert p == 0x320000ff }
+}
+
+test "a cut-out keeps its share of holes in every level" {
+    // 0.625 of it is solid, in a pattern that no level halves evenly.
+    let t = sixteen({ x, y => if (x * 5 + y * 3) % 8 < 5 { 0xff00ff00 } else { 0 } })
+    let open: u64 = 0
+    for p in t.texels { if p != 0 { open += 1 } }
+    assert open == 160
+    for n in 1u32..5 {
+        let here = level(t, n)
+        let kept: u64 = 0
+        for p in here {
+            assert p >> 24 == 0 || p >> 24 == 255
+            if p >> 24 == 255 {
+                assert p == 0xff00ff00
+                kept += 1
+            }
+        }
+        assert kept == (160 * here.len() + 128) / 256
+    }
+}

@@ -25,7 +25,9 @@ pub fn textures() -> Vec<clot.picture.Texture> {
             let b = (((c >> 16) & 255) * grain) >> 8
             texels.push(0xff000000 | r | g << 8 | b << 16)
         }
-        out.push(clot.picture.Texture { w: 16, h: 16, texels: move texels })
+        let t = clot.picture.Texture { w: 16, h: 16, texels: move texels }
+        clot.mips.shrink(mut t)
+        out.push(move t)
     }
     out
 }

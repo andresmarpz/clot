@@ -15,6 +15,8 @@ const SUN: u64 = 2048
 const SCRATCH: u64 = 65_536
 
 const SHADERS: str = """
+    // Bytes of a texture in `sheet`: where it begins, width, height and number of levels, then the same of each level.
+    #define SHEET 80
     cbuffer Frame : register(b0) {
         float4x4 camera; float4x4 sun;
         float4 beam;          // and in w: how deep the picture of the sun is
@@ -43,9 +45,28 @@ const SHADERS: str = """
         float3 place : PLACE;
         nointerpolation float shine : SHINE;
         nointerpolation uint3 what : WHAT; // texture, light, kind
+        nointerpolation uint3 pic : PIC;   // where its texels begin, at the level that is drawn, width and height
     };
 
     static const uint ORDER[6] = { 0, 1, 2, 0, 2, 3 };
+
+    // As `level_of` of the processor: how many times the texture is halved for a quad, from how many of its texels lie
+    // between the samples over the whole of it.
+    uint level_of(uint q, uint2 size_, uint levels) {
+        // Written out: the compiler takes long over a loop.
+        float4 c0 = mul(camera, float4(asfloat(quads.Load3(q)), 1)), c1 = mul(camera, float4(asfloat(quads.Load3(q + 20)), 1));
+        float4 c2 = mul(camera, float4(asfloat(quads.Load3(q + 40)), 1)), c3 = mul(camera, float4(asfloat(quads.Load3(q + 60)), 1));
+        if (any(float4(c0.z, c1.z, c2.z, c3.z) < 0)) return 0;
+        float2 half_ = size * 0.5;
+        float2 a = c2.xy * (1.0 / c2.w) * half_ - c0.xy * (1.0 / c0.w) * half_;
+        float2 b = c3.xy * (1.0 / c3.w) * half_ - c1.xy * (1.0 / c1.w) * half_;
+        float2 u = asfloat(quads.Load2(q + 52)) - asfloat(quads.Load2(q + 12));
+        float2 v = asfloat(quads.Load2(q + 72)) - asfloat(quads.Load2(q + 32));
+        float texels_ = abs(u.x * v.y - u.y * v.x) * (size_.x * size_.y);
+        float from = abs(a.x * b.y - a.y * b.x) * 2;
+        float4 past = texels_ > from * float4(1, 4, 16, 64);
+        return min(levels, uint(dot(past, 1)));
+    }
 
     Point corner(uint id : SV_VertexID) {
         uint q = spot(id);
@@ -59,6 +80,8 @@ const SHADERS: str = """
         p.tone = asfloat(quads.Load3(q + 80 + i * 12));
         p.shine = asfloat(quads.Load(q + 128));
         p.what = quads.Load3(q + 132);
+        uint4 t = sheet.Load4(p.what.x * SHEET);
+        p.pic = t.w > 0 ? sheet.Load3(p.what.x * SHEET + level_of(q, t.yz, t.w) * 16) : t.xyz;
         p.place = 0;
         if (lit > 0 && p.shine > 0) {
             float3 a = asfloat(quads.Load3(q)), b = asfloat(quads.Load3(q + 20)), c = asfloat(quads.Load3(q + 40));
@@ -76,15 +99,16 @@ const SHADERS: str = """
         Point p = (Point)0;
         p.uv = asfloat(quads.Load2(q + i * 20 + 12));
         p.what = quads.Load3(q + 132);
+        // The sun looks at the texture itself, whose holes are sharp.
+        p.pic = sheet.Load3(p.what.x * SHEET);
         p.at = mul(sun, float4(asfloat(quads.Load3(q + i * 20)), 1));
         p.at.z = (2 - p.at.z) * 0.5;
         return p;
     }
 
     uint texel(Point p) {
-        uint3 t = sheet.Load3(p.what.x * 12);
-        int2 i = clamp(int2(p.uv * float2(t.yz)), 0, int2(t.yz) - 1);
-        return texels.Load((t.x + i.y * t.y + i.x) * 4);
+        int2 i = clamp(int2(p.uv * float2(p.pic.yz)), 0, int2(p.pic.yz) - 1);
+        return texels.Load((p.pic.x + i.y * p.pic.y + i.x) * 4);
     }
 
     uint3 parts(uint c) { return uint3(c & 255, c >> 8 & 255, c >> 16 & 255); }
@@ -325,9 +349,12 @@ priv fn Card.look(c: Card, slot: u64, it: u64, words: [u32]) -> u64 needs { std.
 /// Compiles a shader. `slot` is 12 for corners and 15 for pixels.
 priv fn Card.shader(c: Card, entry: str, slot: u64) -> u64 needs { std.Unsafe, clot.win.Kernel, clot.win.Call } fails { clot.Bad } {
     let target = if slot == 12 { "vs_5_0\0" } else { "ps_5_0\0" }
+    // The compiler takes over twice as long to optimise what finds a quad's level, which every new process would pay.
+    // The driver optimises what it is given anyway. 4 skips the optimisation, 1 << 15 asks for all of it.
+    let effort: u64 = if entry == "corner" { 4 } else { 1 << 15 }
     clot.win.put_long(c.scratch + 8, 0)
     // Skips the validation, which takes time and was done by the tests.
-    let r = clot.win.Call.compile(c.compiler, std.bytes.of_str(SHADERS), SHADERS.len(), 0, 0, 0, std.bytes.of_str("$entry\0"), std.bytes.of_str(target), 1 << 15, 0, c.scratch, c.scratch + 8)
+    let r = clot.win.Call.compile(c.compiler, std.bytes.of_str(SHADERS), SHADERS.len(), 0, 0, 0, std.bytes.of_str("$entry\0"), std.bytes.of_str(target), effort, 0, c.scratch, c.scratch + 8)
     if clot.win.failed(r) {
         let why = ""
         let e = clot.win.long(c.scratch + 8)
@@ -524,8 +551,14 @@ pub fn Card.load(mut c: Card, key: str, d: clot.scene.Drawing, textures: Vec<clo
         let all: Vec<u32> = []
         let list: Vec<u32> = []
         for t in textures {
-            list.append_cloned([all.len().to_u32(), t.w.to_u32(), t.h.to_u32()])
+            let from = all.len()
+            for n in 0u32..5 {
+                let at = if n == 0 { from } else { from + t.w * t.h + t.begins(n) }
+                list.append_cloned([at.to_u32(), (t.w >> n).to_u32(), (t.h >> n).to_u32(), t.levels])
+            }
             all.append_cloned(t.texels)
+            // Its smaller levels follow it.
+            all.append_cloned(t.small)
         }
         c.textures = 0
         let texels = c.texels
@@ -631,7 +664,7 @@ pub fn Card.paint(mut c: Card, j: Job, sun: clot.raster.Sun, panes: clot.mesh.Me
     let _ = clot.win.Call.c2(clot.win.method(c.context, 43), c.context, c.one_side)
     c.set(36, c.nearer, 0)
     c.bind(8, [0, 0, 0, 0])
-    c.bind(25, [c.quads.view_, 0, 0, 0, c.order.view_])
+    c.bind(25, [c.quads.view_, 0, c.sheet.view_, 0, c.order.view_])
     // The sun sees the same until the drawing changes.
     if sunny && c.sunned != j.key {
         c.sunned = j.key.clone()
@@ -674,7 +707,7 @@ pub fn Card.paint(mut c: Card, j: Job, sun: clot.raster.Sun, panes: clot.mesh.Me
         let _ = clot.win.Call.c8(clot.win.method(c.context, 34), c.context, 0, 0, 0, 0, 2, c.scratch + 512, 0)
         c.set(36, c.no_test, 0)
         let _ = clot.win.Call.c2(clot.win.method(c.context, 43), c.context, c.both_sides)
-        c.bind(25, [c.panes.view_, 0, 0, 0, 0])
+        c.bind(25, [c.panes.view_, 0, c.sheet.view_, 0, 0])
         c.set(9, c.pane, 0)
         c.draw(panes.count() * 6)
         clot.win.put_long(c.scratch + 512, 0)

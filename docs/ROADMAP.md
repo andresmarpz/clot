@@ -38,5 +38,5 @@ server that keeps everything warm between steps, a live view in the browser, and
 
 1. An edit that makes the build larger still works out all light and faces again. Less memory for large builds, too.
 2. A renderer with Metal for macOS. There the processor draws until then.
-3. Smaller textures for what is far away, instead of drawing at a multiple of the size.
+3. Fewer samples than four a pixel, now that far textures are smaller: the edges of blocks are what still asks for them.
 4. The colours of biomes.

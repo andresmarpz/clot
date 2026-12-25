@@ -6,6 +6,8 @@
   leaves water has its overlay. Waterfalls are no longer smooth tubes.
 - One picture on the processor needs less memory, on our five large builds 26 to 31 % less at 768 x 512 and 37 to
   40 % less at 1600 x 900.
+- Pictures of large builds are less grainy: what is far is drawn with smaller levels of its textures, as in the game, so
+  leaves, grass, brick and rough stone keep their tone and flicker less between angles. Close pictures are as before.
 
 ## 0.4.0
 

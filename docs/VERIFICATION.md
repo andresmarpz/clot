@@ -61,6 +61,16 @@
   `pitcher_crop` are still boxes.
 - **Limits**: 256 MB unzipped, 67,108,864 blocks in a region, 134 million cells in the box around all regions to draw
   it, and 33 million to edit it.
+- **Smaller levels of textures**: seven views of each of five builds of 0.5 to 1.5 million blocks at 1280 x 720 (and
+  one at 640 x 360), beside pictures with 64 samples a pixel without levels: the mean error fell from 1.19 to 0.90 of
+  255, in every build and view. Waterfalls and lava of one of them, near and far, and crops of the others were looked
+  at. A sample of all shapes at 1600 x 900, where every block is near, is byte for byte as before. Tests check the means,
+  the holes of cut-outs, the choice and that the card takes the same level as the processor; planted faults in each
+  make them fail. The page was screenshot in Chrome beside `clot draw` from the same eye: of whole builds 0.3 to 2.2 %
+  of the pixels differ by more than 16 of 255 (before 0.5 to 2.8 %), of close ones 3 to 10 % (4 to 11 %). It reads
+  each texture once a pixel and not four times, so close by it is a little further from the reference than it was with
+  its levels mixed (mean 1.84 of 255 against 1.73, over whole and close views; mixing the two levels nearest to the
+  same measure would give 1.71, which was tried and not taken).
 
 Not verified:
 
@@ -68,7 +78,7 @@ Not verified:
   colours that Clot had, and was looked at in pictures of both renderers and of the page in Edge. `--biome` with
   `clot view` and `clot live` was only tried as far as the refusals.
 - The live view in Firefox and Safari, on macOS and Linux, and on a real touch screen. The build itself differs
-  from `clot draw`: of a far village 1 to 9 % of the pixels by more than 16 of 255. Why was not looked into.
+  from `clot draw`: see the levels of textures above. Why the rest differs was not looked into.
 - Cards of AMD and Intel. A card without "rasterizer ordered views" is refused, and the server then takes the processor.
 - What a joined block looks like beside one that the game itself joined: the rules were written from memory of the
   game's.
