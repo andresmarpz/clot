@@ -23,6 +23,10 @@ const LIT_MURK: f32 = 0.05
 /// How far before what the sun sees a point may lie and still be in its light, in blocks.
 pub const SLACK: f32 = 0.03
 
+// A release build is compiled in parts, and a part only gets the bodies of so many functions of others. What doesn't
+// fit is called for every pixel, and what fits changes with code that has nothing to do with this file. So what the loops
+// here call is `@inline(always)`, and none of it is a function of std that needs others.
+
 /// Rows of a band. It can be divided by every number that a picture is shrunk by.
 const ROWS: u64 = 48
 /// Quads that one core prepares at a time.
@@ -66,7 +70,7 @@ pub const OFF: f32 = 2.5
 
 /// How much of the sun reaches a point, 0 to 1, given as pixels of its picture and what the depth buffer holds there: the mean
 /// over two pixels each way, which makes the edges of shadows smooth. Beyond the picture there is no shadow.
-@inline
+@inline(always)
 priv fn Sun.reaches(s: Sun, x: f32, y: f32, front: f32) -> f32 {
     if x < 1.0 || y < 1.0 { return 1.0 }
     let i = x.to_u64()
@@ -359,13 +363,13 @@ priv fn cut(mut poly: Vec<Clip>, mut spare: Vec<Clip>) {
 }
 
 /// Twice the area of a-b-p in 1/SUB pixels, above 0 when p is on the inner side of a-b.
-@inline
+@inline(always)
 priv fn edge(a: Spot, b: Spot, x: i64, y: i64) -> i64 {
     (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x)
 }
 
 /// A pixel right on an edge belongs to the one face that has it as its left or top edge.
-@inline
+@inline(always)
 priv fn bias(a: Spot, b: Spot) -> i64 {
     let dx = b.x - a.x
     let dy = b.y - a.y
@@ -385,13 +389,14 @@ priv fn plane_of(a: Spot, b: Spot, c: Spot, fa: f32, fb: f32, fc: f32, area: f32
     Plane { base, dx, dy }
 }
 
+@inline(always)
 priv fn floor_div(a: i64, b: i64) -> i64 {
     let q = a / b
     if a % b != 0 && (a < 0) != (b < 0) { q - 1 } else { q }
 }
 
 /// Narrows the pixels [from, to) of a row to those where `e + step * x >= 0`.
-@inline
+@inline(always)
 priv fn narrow(e: i64, step: i64, mut from: i64, mut to: i64) {
     if step > 0 {
         let first = 0 - floor_div(e, step)
@@ -404,6 +409,7 @@ priv fn narrow(e: i64, step: i64, mut from: i64, mut to: i64) {
     }
 }
 
+@inline(always)
 priv fn light_of(texel: u32, light: u32) -> u32 {
     let rb = ((texel & 0xff00ff) * light >> 8) & 0xff00ff
     let g = ((texel & 0xff00) * light >> 8) & 0xff00
@@ -411,11 +417,11 @@ priv fn light_of(texel: u32, light: u32) -> u32 {
 }
 
 /// The same for each channel by itself, with 256 for all of it. More than white is white.
-@inline
+@inline(always)
 priv fn toned(texel: u32, r: f32, g: f32, b: f32) -> u32 {
-    let x = std.num.min(((texel & 255).to_f32() * std.f32.max(r, 0.0)).to_u32(), 255)
-    let y = std.num.min((((texel >> 8) & 255).to_f32() * std.f32.max(g, 0.0)).to_u32(), 255)
-    let z = std.num.min((((texel >> 16) & 255).to_f32() * std.f32.max(b, 0.0)).to_u32(), 255)
+    let x = std.num.min(((texel & 255).to_f32() * (if r > 0.0 { r } else { 0.0 })).to_u32(), 255)
+    let y = std.num.min((((texel >> 8) & 255).to_f32() * (if g > 0.0 { g } else { 0.0 })).to_u32(), 255)
+    let z = std.num.min((((texel >> 16) & 255).to_f32() * (if b > 0.0 { b } else { 0.0 })).to_u32(), 255)
     0xff000000 | x | y << 8 | z << 16
 }
 
@@ -445,13 +451,13 @@ priv fn is_flat(camera: math.Mat4) -> bool {
 }
 
 /// How many blocks ahead something is that the depth buffer has at `front`.
-@inline
+@inline(always)
 priv fn Lens.ahead(l: Lens, front: f32) -> f32 {
     if l.flat { (2.0 - front) * l.span } else if front > 0.000_1 { 1.0 / front } else { 10_000.0 }
 }
 
 /// How much longer the way to a pixel is than its distance straight ahead.
-@inline
+@inline(always)
 priv fn Lens.aslant(l: Lens, w: u64, h: u64, x: i64, y: i64) -> f32 {
     if l.flat { return 1.0 }
     let a = ((x.to_f32() + 0.5) * 2.0 / w.to_f32() - 1.0) * l.wide
@@ -459,9 +465,11 @@ priv fn Lens.aslant(l: Lens, w: u64, h: u64, x: i64, y: i64) -> f32 {
     (1.0 + a * a + b * b).sqrt()
 }
 
-@inline
+@inline(always)
 priv fn step_of(way: f32) -> u64 {
-    std.f32.clamp(way * FINE_WATER, 0.0, DEEPEST.to_f32() * FINE_WATER - 1.0).to_u64()
+    let step = way * FINE_WATER
+    let last = DEEPEST.to_f32() * FINE_WATER - 1.0
+    (if step < 0.0 { 0.0 } else if step > last { last } else { step }).to_u64()
 }
 
 /// The eye is in water: all that is seen is seen through it, up to the first face or the water's end.
@@ -481,6 +489,12 @@ pub fn dive(mut s: Sheet, l: Lens, water: u32, within: clot.dirty.Region) needs 
             }
         }
     }
+}
+
+/// The number of a column or row of a texture, from 0 to `last`. Not `std.num.clamp`, see the top of the file.
+@inline(always)
+priv fn texel_at(at: i64, last: i64) -> i64 {
+    if at < 0 { 0 } else if at > last { last } else { at }
 }
 
 /// Draws the part of a triangle that lies in a band of a picture of `w` by `h`.
@@ -549,8 +563,8 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
             // later one is drawn first if all go backwards.
             if f > depth[i] || !first && f == depth[i] {
                 let far = 1.0 / (n0 + near.dx * k)
-                let tx = std.num.clamp(((u0 + us.dx * k) * far * tw).to_i64(), 0, last_x)
-                let ty = std.num.clamp(((v0 + vs.dx * k) * far * th).to_i64(), 0, last_y)
+                let tx = texel_at(((u0 + us.dx * k) * far * tw).to_i64(), last_x)
+                let ty = texel_at(((v0 + vs.dx * k) * far * th).to_i64(), last_y)
                 let texel = texels[(ty * (last_x + 1) + tx).to_u64()]
                 // Leaves, glass panes and flowers have holes.
                 let alpha = texel >> 24
@@ -1049,8 +1063,8 @@ priv fn cover(mut c: Band, w: u64, a: Spot, b: Spot, d: Spot, t: clot.picture.Te
             let k = (i + skip).to_f32()
             let f = f0 + front.dx * k
             if f < depth[i] { continue }
-            let tx = std.num.clamp(((u0 + us.dx * k) * tw).to_i64(), 0, last_x)
-            let ty = std.num.clamp(((v0 + vs.dx * k) * th).to_i64(), 0, last_y)
+            let tx = texel_at(((u0 + us.dx * k) * tw).to_i64(), last_x)
+            let ty = texel_at(((v0 + vs.dx * k) * th).to_i64(), last_y)
             if texels[(ty * (last_x + 1) + tx).to_u64()] >> 24 >= HOLE {
                 depth[i] = f
                 drawn += 1
