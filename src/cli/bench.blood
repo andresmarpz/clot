@@ -90,13 +90,16 @@ pub fn ms(ns: u64) -> str {
     "${ns / 1_000_000}.${ns / 100_000 % 10} ms"
 }
 
-/// Draws `rounds` times over and says how long it took.
+/// Draws `rounds` times over and says how long it took. The faces are packed as those of a build are.
 priv fn time(mut c: clot.raster.Sheet, quads: [clot.quad.Quad], pictures: [clot.picture.Texture], eye: math.Mat4, rounds: u64) -> str needs { std.tasks.Tasks } {
+    let mesh = clot.mesh.Mesh.new()
+    for q in quads { mesh.append(q) }
+    let lists: Vec<clot.mesh.Mesh> = [move mesh]
     let times: Vec<u64> = []
     for _ in 0..rounds {
         c.clear(0xfff0c99c)
         let t = std.perf.now_ns()
-        clot.raster.draw(mut c, quads, pictures, eye)
+        clot.raster.draw_lists(mut c, lists, pictures, eye, false, clot.raster.no_sun(), true)
         times.push(std.perf.now_ns() - t)
     }
     times.sort()
@@ -110,6 +113,8 @@ pub fn run(w: u64, h: u64, scale: u64, limit: u64, rounds: u64) -> (clot.picture
     let eye = camera(w, h)
     let c = clot.raster.Sheet.new(w * scale, h * scale, 0xfff0c99c)
     let out = "${quads.len()} quads at ${c.w} x ${c.h}\n"
+    // Solid faces are drawn from the last to the first.
+    quads.reverse()
     out.push("near ones first: ${time(mut c, quads, pictures, eye, rounds)}\n")
     // The other way round nearly everything hidden is drawn first, and then covered: the worst order there is.
     quads.reverse()
