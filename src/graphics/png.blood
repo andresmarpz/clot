@@ -294,14 +294,26 @@ struct Piece {
     long: u64
 }
 
-/// The picture as the bytes of a PNG file, without the alpha channel, as nothing in it is clear.
-pub fn encode(c: clot.picture.Canvas) -> Vec<u8> needs { std.tasks.Tasks } {
-    let starts: Vec<u64> = []
-    for i in 0..(c.h + STRIP - 1) / STRIP { starts.push(i * STRIP) }
-    let pieces = std.tasks.par_map_dynamic(starts, 1) { y =>
-        let raw = filtered(c, y, std.num.min(y + STRIP, c.h))
-        Piece { bytes: pack(raw, y + STRIP >= c.h), sum: std.compress.deflate.adler32(raw), long: raw.len() }
-    }
+/// Pixels of a picture up to which it is kept, about 8 MB with its strips.
+const KEPT: u64 = 2_100_000
+
+/// The last picture that was written and its strips, so that those which are as they were needn't be packed again: an
+/// edit changes few.
+pub struct Kept {
+    canvas: clot.picture.Canvas
+    pieces: Vec<Piece>
+}
+
+pub fn nothing_kept() -> Kept { Kept { canvas: clot.picture.Canvas.new(0, 0, 0), pieces: [] } }
+
+/// The rows from `y` of a picture, packed.
+priv fn strip(c: clot.picture.Canvas, y: u64) -> Piece {
+    let raw = filtered(c, y, std.num.min(y + STRIP, c.h))
+    Piece { bytes: pack(raw, y + STRIP >= c.h), sum: std.compress.deflate.adler32(raw), long: raw.len() }
+}
+
+/// The bytes of the file of a picture of `w` by `h` with these strips.
+priv fn file(w: u64, h: u64, pieces: Vec<Piece>) -> Vec<u8> {
     let data: Vec<u8> = [0x78, 0x01]
     let sum: u32 = 1
     for p in pieces {
@@ -312,11 +324,51 @@ pub fn encode(c: clot.picture.Canvas) -> Vec<u8> needs { std.tasks.Tasks } {
     let out: Vec<u8> = Vec.with_capacity(data.len() + 100)
     out.push_bytes(b"\x89PNG\r\n\x1a\n")
     let head: Vec<u8> = []
-    head.push_u32_be(c.w.to_u32())
-    head.push_u32_be(c.h.to_u32())
+    head.push_u32_be(w.to_u32())
+    head.push_u32_be(h.to_u32())
     head.push_bytes([8, 2, 0, 0, 0])
     chunk(mut out, "IHDR", head)
     chunk(mut out, "IDAT", data)
     chunk(mut out, "IEND", [])
+    out
+}
+
+priv fn starts(h: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..(h + STRIP - 1) / STRIP { out.push(i * STRIP) }
+    out
+}
+
+/// The picture as the bytes of a PNG file, without the alpha channel, as nothing in it is clear.
+pub fn encode(c: clot.picture.Canvas) -> Vec<u8> needs { std.tasks.Tasks } {
+    let pieces = std.tasks.par_map_dynamic(starts(c.h), 1) { y => strip(c, y) }
+    file(c.w, c.h, pieces)
+}
+
+/// The same bytes, with what is kept of the picture before. It keeps this one in its place.
+pub fn encode_over(move c: clot.picture.Canvas, mut kept: Kept) -> Vec<u8> needs { std.tasks.Tasks } {
+    let same = kept.canvas.w == c.w && kept.canvas.h == c.h
+    let stale: Vec<u64> = []
+    for y in starts(c.h) {
+        let from = y * c.w
+        let to = std.num.min(y + STRIP, c.h) * c.w
+        if !same || c.colour.view_of()[from..to] != kept.canvas.colour.view_of()[from..to] { stale.push(y) }
+    }
+    let made = std.tasks.par_map_dynamic(stale, 1) { y => strip(c, y) }
+    if !same { kept.pieces.clear() }
+    let n: u64 = 0
+    for p in made {
+        let at = stale[n] / STRIP
+        n += 1
+        let piece = Piece { bytes: p.bytes.clone(), sum: p.sum, long: p.long }
+        if at < kept.pieces.len() { kept.pieces[at] = move piece } else { kept.pieces.push(move piece) }
+    }
+    let out = file(c.w, c.h, kept.pieces)
+    if c.w * c.h <= KEPT {
+        kept.canvas = move c
+    } else {
+        kept.canvas = clot.picture.Canvas.new(0, 0, 0)
+        kept.pieces.clear()
+    }
     out
 }

@@ -73,7 +73,7 @@ priv fn picture(mut s: clot.studio.Studio, args: Vec<str>) -> Answer needs { std
     if !sized { all.append_cloned(["--size", SIZE]) }
     let (c, said) = s.look(all, mut steps)?
     s.last = args.clone()
-    Answer { text: said, picture: clot.png.encode(c) }
+    Answer { text: said, picture: clot.png.encode_over(move c, mut s.sent) }
 }
 
 /// Writes a file by way of another beside it, so that nobody ever reads a half one.

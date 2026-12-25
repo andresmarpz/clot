@@ -39,3 +39,25 @@ test "codes stay within their longest length, however uneven the counts are" {
         assert room == 1u64 << most
     }
 }
+
+test "after many changes of a picture the file written over the last one is that written from nothing" {
+    provide { std.tasks.PoolTasks } {
+        let kept = nothing_kept()
+        let seed: u64 = 7
+        // Changes of one pixel or a stretch of rows, at the borders of strips too, and other sizes in between.
+        for size in [(90u64, 200u64), (90, 200), (90, 130), (70, 130), (2000, 1100), (90, 200)] {
+            let c = clot.picture.Canvas.new(size.0, size.1, 0xff336699)
+            for turn in 0u64..12 {
+                seed = (seed * 48_271) % 2_147_483_647
+                let y = match turn % 4 {
+                    0 => seed % size.1
+                    1 => STRIP - 1
+                    2 => STRIP
+                    _ => size.1 - 1
+                }
+                if turn != 5 { c.colour[y * size.0 + seed % size.0] = 0xff000000 | (seed & 0xffffff).to_u32() }
+                assert encode_over(c.clone(), mut kept) == encode(c)
+            }
+        }
+    }
+}

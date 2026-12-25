@@ -41,6 +41,8 @@ pub struct Studio {
     /// The options of the last picture, for the next one.
     pub last: Vec<str>
     page: Page
+    /// The last picture that went out as a PNG.
+    pub sent: clot.png.Kept
     /// Where the live view is, and whether a page is open there.
     pub link: str
     pub seen: bool
@@ -85,7 +87,7 @@ pub fn new(move jar: clot.jar.Jar) -> Studio fails { clot.assets.Error } {
     let l = clot.bake.Library.new(move jar)
     let c = clot.catalog.new(l)
     let s = clot.scene.empty(mut l)?
-    Studio { lib: move l, catalog: move c, ground: clot.join.ground(), font: move font, scene: move s, held: clot.draw.nothing_held(), build: clot.build.new([1, 1, 1]), file: "", past: [], future: [], stale: .None, change: 1, at: 1, shown: "", saved: 1, live: "", waiting: false, version, card: clot.gpu.none(), fast: false, last: [], page: Page { held: clot.draw.nothing_held(), shown: "", sent: [], log: [], point: .None, told: true }, link: "", seen: false }
+    Studio { lib: move l, catalog: move c, ground: clot.join.ground(), font: move font, scene: move s, held: clot.draw.nothing_held(), build: clot.build.new([1, 1, 1]), file: "", past: [], future: [], stale: .None, change: 1, at: 1, shown: "", saved: 1, live: "", waiting: false, version, card: clot.gpu.none(), fast: false, last: [], page: Page { held: clot.draw.nothing_held(), shown: "", sent: [], log: [], point: .None, told: true }, sent: clot.png.nothing_kept(), link: "", seen: false }
 }
 
 /// Takes another build in place of the one that is open.
