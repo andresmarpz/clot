@@ -19,6 +19,66 @@ pub struct Field {
     priv sky: Vec<u8>
     /// The mark of the scene whose blocks `cells` are.
     priv seen: u64
+    /// For one picture both lights take `packed` instead of `lamp` and `sky`: a byte a cell, the lamps' in its lower
+    /// half, in blocks of `BLOCK` cells, of which all that are one value throughout are one and the same. `places` says
+    /// where each block begins. Open air and the inside of walls are most of a build, so this is a fifth of the room.
+    priv places: Vec<u32>
+    priv packed: Vec<u8>
+}
+
+/// Cells of a block of packed light, a power of 2.
+const BLOCK: u64 = 32
+/// Blocks that a core packs at a time.
+const SHARE: u64 = 2048
+
+/// Packs both lights. Nothing can change them afterwards.
+priv fn Field.pack(mut f: Field) needs { std.tasks.Tasks } {
+    let n = f.lamp.len()
+    let blocks = (n + BLOCK - 1) / BLOCK
+    let shares: Vec<u64> = []
+    for s in 0..(blocks + SHARE - 1) / SHARE { shares.push(s) }
+    // For each block a value that fills it, or with `OWN` where its bytes are among those of its share.
+    let OWN: u32 = 0x8000_0000
+    let found = std.tasks.par_map(shares) { s =>
+        let places: Vec<u32> = Vec.with_capacity(SHARE)
+        let own: Vec<u8> = []
+        for k in s * SHARE..std.num.min((s + 1) * SHARE, blocks) {
+            let a = k * BLOCK
+            let b = std.num.min(a + BLOCK, n)
+            let lamp = f.lamp.view_of()[a..b]
+            let sky = f.sky.view_of()[a..b]
+            let first = lamp[0] | sky[0] << 4
+            let other: u8 = 0
+            for i in 0..lamp.len() { other |= (lamp[i] | sky[i] << 4) ^ first }
+            if other == 0 {
+                places.push(first.to_u32() * BLOCK.to_u32())
+                continue
+            }
+            places.push(OWN | own.len().to_u32())
+            for i in 0..BLOCK { own.push(if i < lamp.len() { lamp[i] | sky[i] << 4 } else { 0 }) }
+        }
+        (places, own)
+    }
+    let room = 256 * BLOCK
+    for part in found { room += part.1.len() }
+    f.packed = Vec.with_capacity(room)
+    for v in 0u64..256 { for _ in 0..BLOCK { f.packed.push(v.to_u8()) } }
+    f.places = Vec.with_capacity(blocks)
+    for part in found {
+        let base = f.packed.len().to_u32()
+        for p in part.0 { f.places.push(if p & OWN != 0 { base + (p & (OWN - 1)) } else { p }) }
+        f.packed.append_cloned(part.1)
+    }
+    f.lamp = []
+    f.sky = []
+}
+
+/// The levels of a cell: of lamps, and of the sky.
+@inline(always)
+priv fn Field.lit_at(f: Field, i: u64) -> (u8, u8) {
+    if f.places.len() == 0 { return (f.lamp[i], f.sky[i]) }
+    let v = f.packed[f.places[i / BLOCK].to_u64() + i % BLOCK]
+    (v & 15, v >> 4)
 }
 
 /// Light at a point: `shade` from 0 to 1 is what its corner leaves of it, the others are levels from 0 to 15.
@@ -39,7 +99,7 @@ pub fn Field.over(f: Field, s: clot.scene.Scene) -> view clot.cells.Cells from {
 }
 
 /// No light at all, for flat pictures.
-pub fn none() -> Field { Field { bodies: [], size: [0, 0, 0], origin: [0, 0, 0], cells: clot.cells.new(), lamp: [], sky: [], seen: 0 } }
+pub fn none() -> Field { Field { bodies: [], size: [0, 0, 0], origin: [0, 0, 0], cells: clot.cells.new(), lamp: [], sky: [], seen: 0, places: [], packed: [] } }
 
 /// Takes the grid of a scene, also what is above its cut, and lets its lamps shine. The sky comes with `open`.
 pub fn lamps(s: clot.scene.Scene) -> Field {
@@ -92,13 +152,14 @@ pub fn both(s: clot.scene.Scene) -> Field needs { std.tasks.Tasks } {
 }
 
 /// Both lights for one picture, after which nobody follows changes. They are worked out in the scene's own grid, which
-/// it has back afterwards, so that so many millions of cells are there once. Without a cut the light keeps none, as
-/// `spare` leaves it.
+/// it has back afterwards, so that so many millions of cells are there once, and are packed for the faces. Without a cut
+/// the light keeps no grid, as `spare` leaves it.
 pub fn one_picture(mut s: clot.scene.Scene) -> Field needs { std.tasks.Tasks } {
     let all = grid_of(s, std.mem.replace(mut s.cells, clot.cells.new()))
     if !cuts(s) {
         let f = worked(move all, .None, s.cut)
         s.cells = std.mem.replace(mut f.cells, clot.cells.new())
+        f.pack()
         return f
     }
     let open = grid(s)
@@ -108,6 +169,7 @@ pub fn one_picture(mut s: clot.scene.Scene) -> Field needs { std.tasks.Tasks } {
     open.sky = levels.pop() ?? []
     open.lamp = levels.pop() ?? []
     s.cells = std.mem.replace(mut all.cells, clot.cells.new())
+    open.pack()
     open
 }
 
@@ -771,15 +833,16 @@ priv fn Field.place(f: Field, x: i64, y: i64, z: i64) -> u64 {
 
 /// The levels in a cell of the build or up to two beside it: of lamps, and of the sky.
 pub fn Field.levels(f: Field, x: i64, y: i64, z: i64) -> (u64, u64) {
-    let i = f.place(x, y, z)
-    (f.lamp[i].to_u64(), f.sky[i].to_u64())
+    let (lamp, sky) = f.lit_at(f.place(x, y, z))
+    (lamp.to_u64(), sky.to_u64())
 }
 
-@inline
+@inline(always)
 priv fn Field.sample(f: Field, cells: clot.cells.Cells, i: u64) -> Sample {
     let b = f.bodies[cells.get(i).to_u64()]
     if b.burns { return Sample { shade: if b.dims { CORNER } else { 1.0 }, lamp: 15.0, sky: 15.0 } }
-    Sample { shade: if b.dims { CORNER } else { 1.0 }, lamp: f.lamp[i].to_f32(), sky: f.sky[i].to_f32() }
+    let (lamp, sky) = f.lit_at(i)
+    Sample { shade: if b.dims { CORNER } else { 1.0 }, lamp: lamp.to_f32(), sky: sky.to_f32() }
 }
 
 /// The mean of four cells around a corner. Those without light, as full blocks are, count as the middle one does, unless
@@ -821,8 +884,8 @@ pub fn Field.around(f: Field, p: math.Vec3) -> Sample {
     let at: [f32; 3] = [p.x, p.y, p.z]
     let cell: [i64; 3] = [0, 0, 0]
     for i in 0u64..3 { cell[i] = std.f32.clamp(at[i].floor(), -1.0, (f.size[i] - 2 * RIM).to_f32()).to_i64() }
-    let i = f.place(cell[0], cell[1], cell[2])
-    Sample { shade: 1.0, lamp: f.lamp[i].to_f32(), sky: f.sky[i].to_f32() }
+    let (lamp, sky) = f.lit_at(f.place(cell[0], cell[1], cell[2]))
+    Sample { shade: 1.0, lamp: lamp.to_f32(), sky: sky.to_f32() }
 }
 
 /// The light at the four corners of a face of the block at a place, as the game has it with smooth lighting. A face at the

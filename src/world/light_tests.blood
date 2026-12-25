@@ -288,7 +288,7 @@ test "light that follows changes is the light that is worked out anew" {
                 for y in 0..far { for z in 0..far { for x in 0..far { r.cells.set(((at[1] + y) * size[2] + at[2] + z) * size[0] + at[0] + x, n) } } }
             }
             s.place(mut l, [r.clone()])?
-            let old = Field { bodies: [], size: f.size, origin: f.origin, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone(), seen: 0 }
+            let old = Field { bodies: [], size: f.size, origin: f.origin, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone(), seen: 0, places: [], packed: [] }
             let fresh = both(s)
             if f.follow(s) is .Some(change) {
                 followed += 1
@@ -362,7 +362,7 @@ test "light in a box that grows and shrinks is the light that is worked out anew
             }
             s.place(mut l, [around(world, size, palette)])?
             let fresh = both(s)
-            let old = Field { bodies: f.bodies.clone(), size: f.size, origin: f.origin, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone(), seen: 0 }
+            let old = Field { bodies: f.bodies.clone(), size: f.size, origin: f.origin, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone(), seen: 0, places: [], packed: [] }
             if f.follow(s) is .Some(change) {
                 followed += 1
                 assert f.lamp == fresh.lamp
@@ -391,7 +391,7 @@ test "light in a box that grows and shrinks is the light that is worked out anew
 /// had changed.
 priv fn checked(mut f: Field, s: clot.scene.Scene) -> bool needs { std.tasks.Tasks } {
     let fresh = both(s)
-    let old = Field { bodies: f.bodies.clone(), size: f.size, origin: f.origin, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone(), seen: 0 }
+    let old = Field { bodies: f.bodies.clone(), size: f.size, origin: f.origin, cells: f.cells.clone(), lamp: f.lamp.clone(), sky: f.sky.clone(), seen: 0, places: [], packed: [] }
     let told = s.since(f.seen) is .Some(_)
     let .Some(change) = f.follow(s) else {
         f = move fresh
@@ -475,6 +475,15 @@ test "light that is mended after patches is the light that is worked out anew" {
     }
 }
 
+priv fn same_levels(a: Field, b: Field, size: [u64; 3]) -> bool {
+    for y in -2..size[1].to_i64() + 2 {
+        for z in -2..size[2].to_i64() + 2 {
+            for x in -2..size[0].to_i64() + 2 { if a.levels(x, y, z) != b.levels(x, y, z) { return false } }
+        }
+    }
+    true
+}
+
 test "both lights of a scene are those worked out one after the other, with a cut and without" {
     provide { std.tasks.PoolTasks } {
         let room = "...../.###./.#G#./.###./....."
@@ -488,8 +497,9 @@ test "both lights of a scene are those worked out one after the other, with a cu
             // In the scene's own grid, which it has back.
             let blocks = s.cells.list()
             let three = one_picture(mut s)
-            assert three.lamp == one.lamp && three.sky == one.sky && s.cells.list() == blocks
-            assert three.over(s).list() == one.cells.list()
+            assert s.cells.list() == blocks && three.over(s).list() == one.cells.list()
+            // Packed, and the same in every cell that can be asked.
+            assert three.lamp.len() == 0 && same_levels(three, one, s.size)
         }
     }
 }
@@ -590,6 +600,18 @@ test "blocks that follow a patched scene are those that are taken anew, and say 
             // After the scene takes all anew, nobody knows what changed.
             s.place(mut l, [b.region()])?
             assert held.follow_blocks(s) is .None
+        }
+    }
+}
+
+test "packed light is the light in every cell, where many lamps and open air lie beside each other" {
+    provide { std.tasks.PoolTasks } {
+        for cut in [std.i64.MAX, 5] {
+            let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+            let s = clot.scene.build(mut l, [crowd(0, [70, 14, 40], 1)], cut)?
+            let flat = both(s)
+            let packed = one_picture(mut s)
+            assert packed.lamp.len() == 0 && same_levels(packed, flat, s.size)
         }
     }
 }
