@@ -417,7 +417,7 @@ priv fn matrix(t: clot.assets.Turn) -> math.Mat3 {
 
 /// The side that a face looks to most. The first of equals counts, as in the game.
 pub fn facing(p: [math.Vec3; 4]) -> u64 {
-    let n = p[1].sub(p[0]).cross(p[2].sub(p[0])).normalize_or_zero()
+    let n = clot.vec.normal(clot.vec.cross(clot.vec.sub(p[1], p[0]), clot.vec.sub(p[2], p[0])))
     let along: [f32; 6] = [-n.y, n.y, -n.z, n.z, -n.x, n.x]
     let best: u64 = 1
     let most: f32 = 0.0
@@ -473,7 +473,7 @@ priv fn face(e: clot.assets.Element, f: clot.assets.Face, c: clot.state.Choice, 
     }
     if e.turn is .Some(t) {
         let m = matrix(t)
-        for i in 0u64..4 { p[i] = m.mul_vec3(p[i].sub(t.origin)).add(t.origin) }
+        for i in 0u64..4 { p[i] = clot.vec.add(m.mul_vec3(clot.vec.sub(p[i], t.origin)), t.origin) }
     }
     for i in 0u64..4 { p[i] = quarter(p[i], c) }
     let to = facing(p)
@@ -489,7 +489,7 @@ priv fn face(e: clot.assets.Element, f: clot.assets.Face, c: clot.state.Choice, 
     for i in 0u64..4 {
         let at = around[(i + f.turn) % 4]
         if c.uvlock { at = uv_at(locked, quarter(at_uv(f.side, at.0, at.1), c)) }
-        out[i] = clot.quad.Corner { at: p[i].scale(0.0625), u: at.0 / 16.0, v: at.1 / 16.0 }
+        out[i] = clot.quad.Corner { at: clot.vec.scale(p[i], 0.0625), u: at.0 / 16.0, v: at.1 / 16.0 }
     }
     Face { corners: out, texture, light: SHADE[e.shade ?? to], edge: if on_side(p, to) { to } else { INSIDE }, side: to, soft, glow: e.glow }
 }
@@ -503,7 +503,7 @@ priv fn turned_side(side: u64, c: clot.state.Choice) -> u64 {
 /// A box in a block, from corner to corner in blocks, with the texture as it lies over the whole block.
 @inline
 pub fn cuboid(a: math.Vec3, b: math.Vec3, side: u64, texture: u64) -> Face {
-    let p = corners(side, a.scale(16.0), b.scale(16.0))
+    let p = corners(side, clot.vec.scale(a, 16.0), clot.vec.scale(b, 16.0))
     let out: [clot.quad.Corner; 4] = [corner(side, p[0]), corner(side, p[1]), corner(side, p[2]), corner(side, p[3])]
     Face { corners: out, texture, light: SHADE[side], edge: INSIDE, side, soft: true, glow: 0 }
 }
@@ -511,7 +511,7 @@ pub fn cuboid(a: math.Vec3, b: math.Vec3, side: u64, texture: u64) -> Face {
 @inline
 priv fn corner(side: u64, p: math.Vec3) -> clot.quad.Corner {
     let at = uv_at(side, p)
-    clot.quad.Corner { at: p.scale(0.0625), u: at.0 / 16.0, v: at.1 / 16.0 }
+    clot.quad.Corner { at: clot.vec.scale(p, 0.0625), u: at.0 / 16.0, v: at.1 / 16.0 }
 }
 
 /// A box for a block that has no model, a little smaller than a block so that it never hides a neighbour.
