@@ -80,3 +80,9 @@ Not verified:
 - Pictures beside screenshots of the game, and whether monsters do appear on the places that `--dark` marks.
 - Other versions of the game, resource packs, and blocks of other mods, which become magenta boxes.
 - Signs as before 1.21.5 and before 1.20: only with texts made for the tests.
+
+## Memory of one picture
+
+On Windows, processor and card: one-shot pictures of five large builds with 24 sets of options, and pictures after edits
+in the open process, are the same byte for byte as before the memory was lowered. The lower peak was measured on Windows
+only. Not verified: how much it lowers the peak on macOS or Linux.

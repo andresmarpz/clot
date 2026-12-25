@@ -4,8 +4,8 @@
 
 - Water and lava that flow look as in the game: streaks run along the flow on top and down the sides, and beside glass and
   leaves water has its overlay. Waterfalls are no longer smooth tubes.
-- One picture on the processor needs less memory, on our five large builds 26 to 31 % less at 768 x 512 and about a
-  third less at 1600 x 900.
+- One picture on the processor needs less memory, on our five large builds 26 to 31 % less at 768 x 512 and 37 to
+  40 % less at 1600 x 900.
 
 ## 0.4.0
 
