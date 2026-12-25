@@ -339,8 +339,13 @@ priv fn between(a: Clip, b: Clip, t: f32) -> Clip {
     }
 }
 
-/// Cuts a polygon at every plane it crosses. A quad ends with 9 corners at most, one more for each plane.
-priv fn cut(mut poly: Vec<Clip>, mut spare: Vec<Clip>) {
+/// Cuts a polygon at every plane it crosses, and says whether there was one. A quad ends with 9 corners at most, one more
+/// for each plane.
+priv fn cut(mut poly: Vec<Clip>, mut spare: Vec<Clip>) -> bool {
+    let any = false
+    // Most lie inside of all.
+    for p in poly { for plane in 0u64..5 { if inside(p, plane) < 0.0 { any = true } } }
+    if !any { return false }
     for plane in 0u64..5 {
         let out = false
         for p in poly {
@@ -360,6 +365,7 @@ priv fn cut(mut poly: Vec<Clip>, mut spare: Vec<Clip>) {
             std.mem.swap(mut poly, mut spare)
         }
     }
+    true
 }
 
 /// Twice the area of a-b-p in 1/SUB pixels, above 0 when p is on the inner side of a-b.
@@ -763,11 +769,10 @@ priv fn Screen.clip(s: Screen, at: math.Vec3) -> Clip {
     Clip { x: p.x, y: p.y, z: p.z, w: p.w, more: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
 }
 
-/// Where that is on the screen, one over the distance, and what the depth buffer would hold.
+/// Where that is on the screen, one over the distance as given, and what the depth buffer would hold.
 @inline
-priv fn Screen.spot(s: Screen, p: Clip) -> (i64, i64, f32, f32) {
+priv fn Screen.spot(s: Screen, p: Clip, near: f32) -> (i64, i64, f32, f32) {
     let sub = SUB.to_f32()
-    let near = 1.0 / p.w
     (((p.x * near + 1.0) * s.half_w * sub).round().to_i64(), ((1.0 - p.y * near) * s.half_h * sub).round().to_i64(), near, if s.flat { 2.0 - p.z } else { near })
 }
 
@@ -811,7 +816,7 @@ priv fn prepare<L: clot.mesh.Faces>(lists: Vec<L>, list: u64, first: u64, h: u64
             }
             across = across || cut
             if cut { continue }
-            let (x, y, _, front) = screen.spot(p)
+            let (x, y, _, front) = screen.spot(p, 1.0 / p.w)
             left = std.num.min(left, x)
             right = std.num.max(right, x)
             top = std.num.min(top, y)
@@ -945,17 +950,15 @@ pub const COARSE: f32 = 2.0
 /// The level for a quad, from how many texels of its texture lie between the samples, over the whole of it: one for all
 /// its pixels, as it is at most a block. The corners are those after the camera, before any cut, in order around it.
 /// The shaders of `clot.gpu` and of the live view reckon the same.
-priv fn level_of(corners: [Clip], screen: Screen, t: clot.picture.Texture) -> u32 {
+priv fn level_of(corners: [Clip], nears: [f32; 4], screen: Screen, t: clot.picture.Texture) -> u32 {
     if t.levels == 0 { return 0 }
     let x: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
     let y: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
     for i in 0u64..4 {
-        let p = corners[i]
         // Behind the eye: so near that nothing is small.
-        if p.z < 0.0 { return 0 }
-        let near = 1.0 / p.w
-        x[i] = p.x * near * screen.half_w
-        y[i] = p.y * near * screen.half_h
+        if corners[i].z < 0.0 { return 0 }
+        x[i] = corners[i].x * nears[i] * screen.half_w
+        y[i] = corners[i].y * nears[i] * screen.half_h
     }
     // Twice the areas, from the diagonals.
     let area = std.f32.abs((x[2] - x[0]) * (y[3] - y[1]) - (y[2] - y[0]) * (x[3] - x[1]))
@@ -989,10 +992,13 @@ priv fn Desk.lay(mut b: Desk, q: clot.quad.Quad, screen: Screen, lit: bool, sun:
     let from: u64 = if lit && q.tones[0].y + q.tones[2].y > q.tones[1].y + q.tones[3].y { 1 } else { 0 }
     let shone = lit && q.sun > 0.0
     let out_of = if shone { q.corners[1].at.sub(q.corners[0].at).cross(q.corners[2].at.sub(q.corners[0].at)).normalize_or_zero() } else { math.Vec3.ZERO }
+    // One over the distance of each corner, for the level and for the screen: a division is slow.
+    let nears: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
     for n in 0u64..4 {
         let i = (n + from) % 4
         let k = q.corners[i]
         let p = screen.clip(k.at)
+        nears[n] = 1.0 / p.w
         p.more = [k.u, k.v, q.tones[i].x, q.tones[i].y, q.tones[i].z, 0.0, 0.0, 0.0]
         if shone {
             let s = sun.place(k.at, out_of)
@@ -1000,13 +1006,14 @@ priv fn Desk.lay(mut b: Desk, q: clot.quad.Quad, screen: Screen, lit: bool, sun:
         }
         b.poly.push(p)
     }
-    let level = level_of(b.poly.view_of(), screen, t)
-    cut(mut b.poly, mut b.spare)
+    let level = level_of(b.poly.view_of(), nears, screen, t)
+    let whole = !cut(mut b.poly, mut b.spare)
     if b.poly.len() < 3 { return level }
     // Backwards: the screen's y runs down, which turns the corners round.
     for i in 0..b.poly.len() {
-        let p = b.poly[b.poly.len() - 1 - i]
-        let (x, y, near, front) = screen.spot(p)
+        let n = b.poly.len() - 1 - i
+        let p = b.poly[n]
+        let (x, y, near, front) = screen.spot(p, if whole { nears[n] } else { 1.0 / p.w })
         let more = p.more
         for j in 0..EXTRAS { more[j] *= near }
         b.spots.push(Spot { x, y, near, front, more })
