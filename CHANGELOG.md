@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Large edits of tall builds are fast again: 0.3.0 looked through all changed layers at each step down a column, which made
   a build that goes up in large edits slower than in 0.2.1.
