@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- After an edit of a large, tall build the camera is aimed from what it knew, not by looking through all of the build
+  again, which took most of the time of such a picture. A first picture looks through it on all cores.
+
 ## 0.2.1
 
 - An edit that makes the box of the build larger, and its undo, keep light and faces. Up, east and south cost about as much

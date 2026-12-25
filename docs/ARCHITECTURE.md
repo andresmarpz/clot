@@ -58,6 +58,8 @@ without a change in those that use it.
 4. `Scene.draw_over` makes new faces only for parts of the build, 16 rows of one layer each, that changed or have a
    change nearby. The others keep theirs, also in a larger or smaller box. Not after it grew to the west, north or down:
    faces count from the lowest corner, and so do the block variants that are picked by place, so all are made anew.
+   The camera is aimed at the lowest and highest block of each column, which are kept and looked for again only in
+   changed rows.
 5. The picture from the sun is drawn, then that from the eye. The card gets only the parts that are new. On the
    processor, `clot.repaint` keeps the last large pictures: the faces that came or went, and the space along the sun
    whose shadows changed, mark tiles of 24 pixels, and only these are drawn and shrunk again. Another camera or size,

@@ -58,6 +58,9 @@ pub struct Drawing {
     pub high: [i64; 3]
     /// Corners of blocks and entities: no part of the drawing lies outside of what they span, but for a rim of some models.
     pub outline: Vec<math.Vec3>
+    /// For each column of the build, along x and then z, the lowest layer with something to see and the one after the
+    /// highest: what `outline` is made of, so that after an edit only few columns are looked through again.
+    priv columns: Vec<[u32; 2]>
     /// The parts that the last drawing over this one took out, so that it can be seen what changed, and whether it
     /// began with no parts at all instead. Whoever has looked empties `gone`.
     pub gone: Vec<Part>
@@ -76,7 +79,7 @@ const DEEP: u64 = 16
 /// The box around nothing.
 const NO_BOX: ([i64; 3], [i64; 3]) = ([std.i64.MAX, std.i64.MAX, std.i64.MAX], [0, 0, 0])
 
-pub fn nothing_drawn() -> Drawing { Drawing { quads: [], panes: [], stamps: [], boxes: [], water: .None, origin: [0, 0, 0], size: [0, 0, 0], low: [0, 0, 0], high: [0, 0, 0], outline: [], gone: [], anew: false } }
+pub fn nothing_drawn() -> Drawing { Drawing { quads: [], panes: [], stamps: [], boxes: [], water: .None, origin: [0, 0, 0], size: [0, 0, 0], low: [0, 0, 0], high: [0, 0, 0], outline: [], columns: [], gone: [], anew: false } }
 
 /// How many faces there are.
 pub fn Drawing.count(d: Drawing) -> u64 {
@@ -324,22 +327,92 @@ pub fn Drawing.far_first(d: Drawing, c: clot.camera.Camera) -> Vec<clot.quad.Qua
     out
 }
 
-/// The corners of the lowest and the highest block of each column, and those of the entities. For the camera: a box around a
-/// house with a roof is mostly air.
-priv fn outline(s: Scene, low: [i64; 3], high: [i64; 3]) -> Vec<math.Vec3> {
-    let out: Vec<math.Vec3> = []
+/// A column with nothing to see.
+const BARE: [u32; 2] = [0xffffffff, 0]
+
+/// The highest layer of a column that has something to see, if `a` is one that has, and nothing above `top` counts.
+priv fn Scene.highest(s: Scene, seen: Vec<bool>, x: i64, z: i64, a: i64, top: i64) -> [u32; 2] {
+    if a >= top { return BARE }
+    let b = top - 1
+    while !seen[s.at(x, b, z).to_u64()] { b -= 1 }
+    [a.to_u32(), (b + 1).to_u32()]
+}
+
+/// The lowest and the highest layer with something to see in each column below `top`. `had` are those of the drawing
+/// before, of a build of the size `was`, and `changed` the rows of the grid that are others since then. Without `had` all
+/// columns are looked through, a line by a core.
+priv fn Scene.columns(s: Scene, top: i64, move had: Vec<[u32; 2]>, was: [u64; 3], changed: Vec<bool>) -> Vec<[u32; 2]> needs { std.tasks.Tasks } {
     let seen: Vec<bool> = []
     for shape in s.shapes { seen.push(!(shape.known is .Air | .Invisible) || !(shape.fluid is .None)) }
-    let top = std.num.min(s.size[1].to_i64() - 1, s.cut)
-    for z in 0..s.size[2].to_i64() {
-        for x in 0..s.size[0].to_i64() {
-            let a: i64 = 0
-            while a <= top && !seen[s.at(x, a, z).to_u64()] { a += 1 }
-            if a > top { continue }
-            let b = top
-            while !seen[s.at(x, b, z).to_u64()] { b -= 1 }
-            for y in [a, b + 1] { for i in [0i64, 1] { for k in [0i64, 1] { out.push(math.Vec3.new((x + i).to_f32(), y.to_f32(), (z + k).to_f32())) } } }
+    if had.len() == 0 {
+        let lines: Vec<i64> = []
+        for z in 0..s.size[2].to_i64() { lines.push(z) }
+        let found = std.tasks.par_map_dynamic(lines, 4) { z =>
+            let out: Vec<[u32; 2]> = Vec.with_capacity(s.size[0])
+            for x in 0..s.size[0].to_i64() {
+                let a: i64 = 0
+                while a < top && !seen[s.at(x, a, z).to_u64()] { a += 1 }
+                out.push(s.highest(seen, x, z, a, top))
+            }
+            out
         }
+        let all: Vec<[u32; 2]> = Vec.with_capacity(s.size[0] * s.size[2])
+        for f in found { all.append_cloned(f) }
+        return all
+    }
+    let same = was == s.size
+    let out = if same { std.mem.replace(mut had, []) } else { Vec.filled(s.size[0] * s.size[2], BARE) }
+    // The changed layers of a line of columns.
+    let layers: Vec<i64> = []
+    for z in 0..s.size[2].to_i64() {
+        layers.clear()
+        for y in 0..top { if changed[(y.to_u64() + RIM) * s.grid[2] + z.to_u64() + RIM] { layers.push(y) } }
+        for x in 0..s.size[0].to_i64() {
+            let n = z.to_u64() * s.size[0] + x.to_u64()
+            let old = BARE
+            if same { old = out[n] } else if x.to_u64() < was[0] && z.to_u64() < was[2] { old = had[z.to_u64() * was[0] + x.to_u64()] }
+            // Most lines have no change, and a lower top cuts only what reaches above it.
+            if layers.len() == 0 && old[1].to_i64() <= top {
+                out[n] = old
+                continue
+            }
+            // Below the old lowest one, only a changed layer can have something now.
+            let a = std.num.min(old[0].to_i64(), top)
+            for y in layers {
+                if y >= a { break }
+                if seen[s.at(x, y, z).to_u64()] { a = y }
+            }
+            while a < top && !seen[s.at(x, a, z).to_u64()] { a += 1 }
+            if a >= top {
+                out[n] = BARE
+                continue
+            }
+            let b = top - 1
+            while !seen[s.at(x, b, z).to_u64()] {
+                b -= 1
+                // Between the changed layers it is as it was, and nothing was above the old highest one.
+                if b >= old[1].to_i64() {
+                    let next: i64 = old[1].to_i64() - 1
+                    for y in layers { if y <= b { next = std.num.max(next, y) } }
+                    b = next
+                }
+            }
+            out[n] = [a.to_u32(), (b + 1).to_u32()]
+        }
+    }
+    move out
+}
+
+/// The corners of the lowest and the highest block of each column, and those of the entities. For the camera: a box around a
+/// house with a roof is mostly air.
+priv fn outline(s: Scene, columns: Vec<[u32; 2]>, low: [i64; 3], high: [i64; 3]) -> Vec<math.Vec3> {
+    let out: Vec<math.Vec3> = []
+    for n in 0..columns.len() {
+        let c = columns[n]
+        if c[0] >= c[1] { continue }
+        let x = (n % s.size[0]).to_i64()
+        let z = (n / s.size[0]).to_i64()
+        for y in [c[0], c[1]] { for i in [0i64, 1] { for k in [0i64, 1] { out.push(math.Vec3.new((x + i).to_f32(), y.to_f32(), (z + k).to_f32())) } } }
     }
     for b in s.beings {
         if s.shows(b) { for f in b.faces { for i in 0u64..4 { out.push(f.corners[i].at) } } }
@@ -664,6 +737,8 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
     let across = across_of(s.size)
     let n = std.num.max(top, 0).to_u64() * across
     let old: Vec<bool> = []
+    let was = d.size
+    let columns = std.mem.replace(mut d.columns, [])
     if d.quads.len() > 0 && d.origin == s.origin && across_of(d.size) > 0 {
         if changed is .Some(rows) {
             old = rows.clone()
@@ -729,5 +804,6 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
     d.low = all.0
     d.high = all.1
     d.water = water
-    d.outline = outline(s, d.low, d.high)
+    d.columns = s.columns(std.num.max(top, 0), if d.anew { [] } else { move columns }, was, old)
+    d.outline = outline(s, d.columns, d.low, d.high)
 }

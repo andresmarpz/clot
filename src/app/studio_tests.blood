@@ -744,6 +744,7 @@ priv fn keep(mut parts: Vec<(str, Vec<u8>)>, news: Vec<Vec<u8>>) {
 priv fn unlike(a: clot.scene.Drawing, b: clot.scene.Drawing) -> str {
     if a.quads.len() != b.quads.len() { return "${a.quads.len()} parts, not ${b.quads.len()}" }
     if a.low != b.low || a.high != b.high { return "the box around it" }
+    if a.outline != b.outline { return "the outline" }
     for i in 0..a.quads.len() {
         if a.quads[i].len() != b.quads[i].len() || a.panes[i].len() != b.panes[i].len() { return "the faces of part $i" }
         for q in 0..a.quads[i].len() {
@@ -756,6 +757,63 @@ priv fn unlike(a: clot.scene.Drawing, b: clot.scene.Drawing) -> str {
         }
     }
     ""
+}
+
+/// The camera is aimed at the ends of each column of the build, which are looked for again only where something changed.
+/// A picture shows a wrong one only if it was the outermost, so here all of them are compared.
+test "after edits the ends of all columns are those of a build drawn from nothing" {
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+        let steps = clot.steps.Steps.new()
+        let ways: [str; 3] = ["--size 32x32 --flat", "--size 32x32", "--size 32x32 --cut 9"]
+        let list: Vec<Studio> = []
+        let options: Vec<Vec<str>> = []
+        for way in ways {
+            let s = studio()?
+            s.edit("fill 0..19,0,0..19 stone\nfill 0..19,8,0..19 oak_planks\nfill 3,1..14,3 oak_fence\nfill 12,4,12 glowstone")?
+            let args: Vec<str> = []
+            for w in way.split(" ") { args.push(w.clone()) }
+            let _ = s.look(args, mut steps)?
+            list.push(move s)
+            options.push(move args)
+        }
+        let wrong: Vec<str> = []
+        let roll: u64 = 5
+        // First the ends of columns, one at a time: below, above, between, in an empty one, away again, and higher than
+        // the box or farther than it was.
+        let lines: Vec<str> = []
+        for line in ["fill 5,0,5 air", "fill 5,8,5 air", "undo", "undo", "fill 7,20,7 stone", "undo", "redo", "fill 7,20,7 air", "fill 3,14,3 air", "fill 3,8..13,3 air", "fill 30,3,4 stone", "fill 4,5,30 water", "fill 30,3,4 air", "fill 9,12,9 stone\nfill 9,3,9 stone", "fill 9,12,9 air", "fill 10,13,10 stone", "fill 10,0,10 air\nfill 10,8,10 air", "undo"] { lines.push(line.clone()) }
+        for _ in 0u64..60 {
+            let dice: Vec<u64> = []
+            for _ in 0u64..5 {
+                roll = (roll * 1103515245 + 12345) % 2147483648
+                dice.push(roll >> 8)
+            }
+            let x = dice[0] % 22
+            let y = dice[1] % 17
+            let z = dice[2] % 22
+            let to = y + dice[4] % 6
+            lines.push(match dice[3] % 6 {
+                0 => "undo"
+                1 => "fill $x,$y,$z stone"
+                2 => "fill $x..${x + 1},$y..$to,$z..${z + 1} air"
+                3 => "fill $x,$y..$to,$z oak_planks"
+                4 => "fill $x,0..16,$z air"
+                _ => "fill $x..${x + 6},$y..$to,$z..${z + 6} air"
+            })
+        }
+        for line in lines {
+            for i in 0..list.len() {
+                let _ = list[i].edit(line) catch { clot.Bad => "" }
+                let t = studio()?
+                t.build = list[i].build.clone()
+                t.change = 2
+                let _ = list[i].look(options[i], mut steps)?
+                let _ = t.look(options[i], mut steps)?
+                if list[i].held.drawing.outline != t.held.drawing.outline { wrong.push("${ways[i]}: $line") }
+            }
+        }
+        assert std.text.join(wrong, "\n") == ""
+    }
 }
 
 /// An edit may make the box larger to any side, and undo makes it smaller. What is kept is carried over, and whatever is
