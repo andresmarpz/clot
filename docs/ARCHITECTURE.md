@@ -54,7 +54,9 @@ without a change in those that use it.
 3. `Field.follow` in `clot.light` brings the light up to date and says which rows of the grid are others than before.
    `Scene.patch` notes the cells that it changes (up to 4096), and then only the light that hung on those is taken away
    and carried in anew. Where that isn't known, all cells are compared and the light is worked out again where the change
-   can reach: 15 blocks each way, and all the way down for the sky. With a cut, or after a change of most of the build,
+   can reach: 15 blocks each way, and all the way down for the sky.
+   Light that is worked out from nothing floods the whole grid on all cores, each a slab of layers, and what crosses
+   a border is sent on until nothing is. With a cut, or after a change of most of the build,
    all light is worked out anew and compared by `Field.changes`. In a box that grew or shrank, the old light is carried
    over first: what is new around it is empty air, whose light is known. A flat picture has no light, and
    `Field.follow_blocks` takes only the noted cells.

@@ -97,6 +97,12 @@ Not verified:
 - Other versions of the game, resource packs, and blocks of other mods, which become magenta boxes.
 - Signs as before 1.21.5 and before 1.20: only with texts made for the tests.
 
+## Light, unpacking and placing on all cores
+
+On Windows with six cores: one-shot pictures of five large builds with 15 sets of options, and pictures after random
+edits, are the same byte for byte as before, on processor and card. Not verified: what it gains or loses on macOS and
+Linux, where fresh memory costs more, and on computers with one or two cores.
+
 ## Memory of one picture
 
 On Windows, processor and card: one-shot pictures of five large builds with 24 sets of options, and pictures after edits

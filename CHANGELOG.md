@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- The first picture of a build is made faster: the light of the sky falls through open air a row of blocks at a time.
+- The first picture of a build is made faster: the light of the sky falls through open air a row of blocks at a time. Both lights are
+  carried through the grid on all cores, the block states of a file are unpacked and put into the grid on all cores:
+  on six cores, our five large builds are drawn 10 to 30 % sooner at 768 x 512, and open sooner.
 - The live view refines its picture once the camera rests: in a third to half a second it takes 20 samples a pixel and
   mixes them as light, so window panes are whole and leaves, brick and rough stone are calm. While something moves or
   changes it draws as before, and at rest it draws nothing.
