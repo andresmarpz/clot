@@ -42,7 +42,7 @@ pub fn sums(b: clot.build.Build, a: clot.area.Area) -> Vec<(u64, str)> {
     for y in a.low[1]..a.high[1] + 1 {
         for z in a.low[2]..a.high[2] + 1 {
             let row = b.cell([a.low[0], y, z])
-            for i in 0..(a.high[0] - a.low[0] + 1).to_u64() { n[b.cells[row + i].to_u64()] += 1 }
+            for i in 0..(a.high[0] - a.low[0] + 1).to_u64() { n[b.cells.get(row + i).to_u64()] += 1 }
         }
     }
     let by: Map<str, u64> = Map.new()

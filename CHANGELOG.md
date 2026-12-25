@@ -5,6 +5,9 @@
 - An edit of one block of a large build and its picture on the processor take about half as long: the shadows, the faces
   and the camera are worked out again only where they can have changed, and the PNG only where the picture did.
 - A flat picture after an edit takes a few milliseconds instead of 25 to 30, as it now takes only the cells that changed.
+- Large builds need less memory: the grids of their blocks take half the room, and one picture alone lets go of what
+  only a second one would need. At 768 x 512 our five large builds take 96 to 124 MB instead of 159 to 212, and an open
+  one peaks some 20 to 35 % lower.
 - After an edit of a few blocks of a large build, only the light that hung on them is worked out, in a fraction of a
   millisecond instead of 6 to 9, and aiming the camera takes about half as long.
 - After an edit of a large, tall build the camera is aimed from what it knew, not by looking through all of the build

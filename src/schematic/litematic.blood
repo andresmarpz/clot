@@ -49,7 +49,7 @@ pub struct Region {
     /// Its lowest corner, where the first cell lies.
     pub at: [i64; 3]
     pub palette: Vec<str>
-    pub cells: Vec<u32>
+    pub cells: clot.cells.Cells
     pub tiles: Vec<Tile>
     pub entities: Vec<Entity>
 }
@@ -81,11 +81,23 @@ pub fn bits_for(n: u64) -> u64 {
 
 /// Unpacks `count` states of `bits` bits each. They are packed without gaps, so one may begin in a long and end in
 /// the next.
-pub fn unpack(longs: [u64], bits: u64, count: u64) -> Vec<u32> fails { Error } {
+pub fn unpack(longs: [u64], bits: u64, count: u64) -> clot.cells.Cells fails { Error } {
     let need = (count * bits + 63) / 64
     if longs.len() < need { fail Error.Missing { what: "block states" } }
     let mask = (1u64 << bits) - 1
-    let out: Vec<u32> = Vec.with_capacity(count)
+    let out = clot.cells.with_capacity(count)
+    // Nearly always all states fit in the lower halves, which are then written as they are.
+    if bits <= 16 {
+        for i in 0..count {
+            let bit = i * bits
+            let word = bit / 64
+            let shift = bit % 64
+            let v = longs[word] >> shift
+            if shift + bits > 64 { v |= longs[word + 1] << (64 - shift) }
+            out.low.push((v & mask).to_u16())
+        }
+        return out
+    }
     for i in 0..count {
         let bit = i * bits
         let word = bit / 64
@@ -194,15 +206,13 @@ priv fn read_region(name: str, t: clot.nbt.Tag, data: [u8]) -> Region fails { Er
     } else {
         fail Error.Missing { what: "BlockStatePalette" }
     }
-    let cells: Vec<u32> = []
+    let cells = clot.cells.new()
     if need(t, "BlockStates")? is .Longs(longs) {
         cells = unpack(longs, bits_for(palette.len()), x * y * z)?
     } else {
         fail Error.Missing { what: "BlockStates" }
     }
-    for c in cells {
-        if c.to_u64() >= palette.len() { fail .BadState }
-    }
+    if !cells.below(palette.len()) { fail .BadState }
     let tiles: Vec<Vec<u8>> = []
     let entities: Vec<Vec<u8>> = []
     let from = clot.nbt.within(data, ["Regions", name.clone()]) catch { _ => fail Error.Nbt }
@@ -270,7 +280,7 @@ pub fn open(file: [u8]) -> Schematic fails { Error } {
 pub fn Region.counts(r: Region) -> Vec<u64> {
     let out: Vec<u64> = []
     for _ in 0..r.palette.len() { out.push(0) }
-    for c in r.cells { out[c.to_u64()] += 1 }
+    for i in 0..r.cells.len() { out[r.cells.get(i).to_u64()] += 1 }
     out
 }
 

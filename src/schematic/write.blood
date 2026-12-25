@@ -180,7 +180,7 @@ pub fn file(b: clot.build.Build, version: i64, now: i64) -> Vec<u8> {
     let bits = clot.litematic.bits_for(used.len())
     let longs: Vec<u64> = Vec.filled((b.cells.len() * bits + 63) / 64, 0)
     for i in 0..b.cells.len() {
-        let n = numbers[b.cells[i].to_u64()]
+        let n = numbers[b.cells.get(i).to_u64()]
         if n == 0 { continue }
         let bit = i * bits
         longs[bit / 64] |= n << (bit % 64)

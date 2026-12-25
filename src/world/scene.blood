@@ -23,7 +23,7 @@ pub struct Scene {
     /// Shapes by their block states, and by the data of the block, if it shows.
     priv known: Map<str, u32>
     /// The number of a shape in each cell, with the rim.
-    pub cells: Vec<u32>
+    pub cells: clot.cells.Cells
     /// The size of that grid.
     pub grid: [u64; 3]
     /// How far the regions reach together.
@@ -143,7 +143,7 @@ pub fn empty(mut l: clot.bake.Library) -> Scene fails { clot.assets.Error } {
     let shapes: Vec<clot.bake.Shape> = []
     shapes.push(move air)
     shapes.push(move wall)
-    Scene { shapes: move shapes, counts: [0, 0], known: Map.new(), cells: [], grid: [0, 0, 0], size: [0, 0, 0], origin: [0, 0, 0], cut: std.i64.MAX, beings: [], noted: [], before: 1 }
+    Scene { shapes: move shapes, counts: [0, 0], known: Map.new(), cells: clot.cells.new(), grid: [0, 0, 0], size: [0, 0, 0], origin: [0, 0, 0], cut: std.i64.MAX, beings: [], noted: [], before: 1 }
 }
 
 /// Puts the regions at their places and reads how each of their blocks looks. They have to fit.
@@ -177,11 +177,13 @@ pub fn Scene.place(mut s: Scene, mut l: clot.bake.Library, regions: Vec<clot.lit
     s.size = size
     s.grid = [size[0] + 2 * RIM, size[1] + 2 * RIM, size[2] + 2 * RIM]
     let layer = s.grid[0] * s.grid[2]
-    let cells: Vec<u32> = Vec.filled(layer * s.grid[1], WALL)
+    // The old grid goes first, as two are large.
+    s.cells = clot.cells.new()
+    let cells = clot.cells.filled(layer * s.grid[1], WALL)
     for y in 1..s.grid[1] - 1 {
         for z in 1..s.grid[2] - 1 {
             let row = y * layer + z * s.grid[0]
-            for i in row + 1..row + s.grid[0] - 1 { cells[i] = NOTHING }
+            cells.fill(row + 1, row + s.grid[0] - 1, NOTHING)
         }
     }
     for i in 0..s.counts.len() { s.counts[i] = 0 }
@@ -201,25 +203,25 @@ pub fn Scene.place(mut s: Scene, mut l: clot.bake.Library, regions: Vec<clot.lit
                 // Most blocks are like the one before them.
                 let i: u64 = 0
                 while i < r.size[0] {
-                    let state = r.cells[own + i]
+                    let state = r.cells.get(own + i)
                     let from = i
                     i += 1
-                    while i < r.size[0] && r.cells[own + i] == state { i += 1 }
+                    while i < r.size[0] && r.cells.get(own + i) == state { i += 1 }
                     let n = numbers[state.to_u64()]
                     s.counts[n.to_u64()] += i - from
-                    if n != NOTHING { for k in from..i { cells[row + k] = n } }
+                    if n != NOTHING { cells.fill(row + from, row + i, n) }
                 }
             }
         }
         // A block with data that shows has a shape of its own.
         for t in r.tiles {
-            let state = r.cells[t.cell].to_u64()
+            let state = r.cells.get(t.cell).to_u64()
             if t.detail.len() == 0 || numbers[state] == NOTHING { continue }
             let n = s.number(mut l, r.palette[state], t.detail)?
             s.counts[numbers[state].to_u64()] -= 1
             s.counts[n.to_u64()] += 1
             let across = r.size[0] * r.size[2]
-            cells[from + t.cell / across * layer + t.cell % across / r.size[0] * s.grid[0] + t.cell % r.size[0]] = n
+            cells.set(from + t.cell / across * layer + t.cell % across / r.size[0] * s.grid[0] + t.cell % r.size[0], n)
         }
     }
     s.cells = move cells
@@ -235,9 +237,9 @@ pub fn Scene.patch(mut s: Scene, mut l: clot.bake.Library, b: clot.build.Build, 
     let numbers: Vec<u32> = []
     for name in b.palette { numbers.push(s.number(mut l, name, "")?) }
     cells.sort_u64()
-    for c in cells { s.set(b, c, numbers[b.cells[c].to_u64()]) }
+    for c in cells { s.set(b, c, numbers[b.cells.get(c).to_u64()]) }
     for t in b.tiles.values_view() {
-        let state = b.cells[t.cell].to_u64()
+        let state = b.cells.get(t.cell).to_u64()
         if t.detail.len() == 0 || numbers[state] == NOTHING || !has(cells, t.cell) { continue }
         let n = s.number(mut l, b.palette[state], t.detail)?
         s.set(b, t.cell, n)
@@ -247,10 +249,10 @@ pub fn Scene.patch(mut s: Scene, mut l: clot.bake.Library, b: clot.build.Build, 
 priv fn Scene.set(mut s: Scene, b: clot.build.Build, cell: u64, n: u32) {
     let across = b.size[0] * b.size[2]
     let spot = ((cell / across + RIM) * s.grid[2] + cell % across / b.size[0] + RIM) * s.grid[0] + cell % b.size[0] + RIM
-    s.counts[s.cells[spot].to_u64()] -= 1
+    s.counts[s.cells.get(spot).to_u64()] -= 1
     s.counts[n.to_u64()] += 1
-    if s.cells[spot] == n { return }
-    s.cells[spot] = n
+    if s.cells.get(spot) == n { return }
+    s.cells.set(spot, n)
     if s.noted.len() == NOTED {
         s.before += NOTED
         s.noted.clear()
@@ -280,6 +282,19 @@ priv fn has(sorted: Vec<u64>, v: u64) -> bool {
     low < sorted.len() && sorted[low] == v
 }
 
+/// Gives up the grid if the one picture from this eye reads no block from it: none at the eye, which is outside of the
+/// build. No names of corners may be asked for, and the scene can't be drawn or changed any more.
+pub fn Scene.spare(mut s: Scene, eye: math.Vec3) {
+    let at: [f32; 3] = [eye.x, eye.y, eye.z]
+    for i in 0u64..3 {
+        // A block above the eye's is asked too.
+        if at[i] < -2.0 || at[i] > s.size[i].to_f32() + 1.0 {
+            s.cells = clot.cells.new()
+            return
+        }
+    }
+}
+
 /// The number of a cell in the grid, for a place in the build or up to `RIM` beside it.
 @inline
 pub fn Scene.spot(s: Scene, x: i64, y: i64, z: i64) -> u64 {
@@ -291,7 +306,7 @@ pub fn Scene.spot(s: Scene, x: i64, y: i64, z: i64) -> u64 {
 @inline
 pub fn Scene.at(s: Scene, x: i64, y: i64, z: i64) -> u32 {
     if y > s.cut || x < 0 || y < 0 || z < 0 || x >= s.size[0].to_i64() || y >= s.size[1].to_i64() || z >= s.size[2].to_i64() { return NOTHING }
-    s.cells[s.spot(x, y, z)]
+    s.cells.get(s.spot(x, y, z))
 }
 
 /// Whether a point is under water.
@@ -648,7 +663,7 @@ priv fn slopes(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64) -> [f32; 4
 @inline(always)
 priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, texture: u64, mut quads: clot.mesh.Packer, mut panes: Glazer, light: clot.light.Field, hour: clot.hour.Hour) {
     let glow = clot.light.Sample { shade: 1.0, lamp: 15.0, sky: 15.0 }
-    if !hour.flat { glow = light.on_fluid(x, y, z) }
+    if !hour.flat { glow = light.on_fluid(light.over(s), x, y, z) }
     let at = math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32())
     let deep = same_fluid(me.fluid, s.shapes[s.at(x, y + 1, z).to_u64()].fluid)
     // Most of a sea has the same all around, and needs no corners.
@@ -716,7 +731,7 @@ priv fn Tints.tone(mut t: Tints, hour: clot.hour.Hour, s: clot.light.Sample, lig
 /// Gives a face of the block at a place its light.
 @inline(always)
 priv fn lighten(s: Scene, mut q: clot.quad.Quad, f: clot.bake.Face, x: i64, y: i64, z: i64, light: clot.light.Field, hour: clot.hour.Hour, mut tints: Tints) {
-    let on = light.on(x, y, z, f)
+    let on = light.on(light.over(s), x, y, z, f)
     let d = step(f.side)
     let wet = s.shapes[s.at(x, y, z).to_u64()].fluid is .Water
     if f.edge != clot.bake.INSIDE { wet = s.shapes[s.at(x + d.0, y + d.1, z + d.2).to_u64()].fluid is .Water }
@@ -787,7 +802,7 @@ priv fn Scene.slab(s: Scene, clear: Vec<bool>, numbers: Vec<u64>, water: u64, la
             let row = s.spot(0, y, z)
             for i in 0..s.size[0] {
                 let here = row + i
-                let n = s.cells[here]
+                let n = s.cells.get(here)
                 if n == NOTHING { continue }
                 let me = s.shapes[n.to_u64()]
                 if me.known == .Invisible { continue }
@@ -802,7 +817,7 @@ priv fn Scene.slab(s: Scene, clear: Vec<bool>, numbers: Vec<u64>, water: u64, la
                 let all = true
                 let beside: [u64; 6] = [here - layer, here + layer, here - s.grid[0], here + s.grid[0], here - 1, here + 1]
                 for side in 0u64..6 {
-                    let other = if side == 1 && y + 1 > s.cut { NOTHING } else { s.cells[beside[side]] }
+                    let other = if side == 1 && y + 1 > s.cut { NOTHING } else { s.cells.get(beside[side]) }
                     if other != NOTHING {
                         let next = s.shapes[other.to_u64()]
                         hidden[side] = next.covers[side ^ 1] || next.fills[side ^ 1] && next.id == me.id && !me.id.ends_with("leaves")

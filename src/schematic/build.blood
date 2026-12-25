@@ -22,7 +22,7 @@ pub struct Build {
     /// Whether there is a block in a state, and not air of any kind.
     priv solids: Vec<bool>
     /// Along x, then z, then y; each a number of the palette.
-    priv cells: Vec<u32>
+    priv cells: clot.cells.Cells
     /// Data of blocks by the number of their cell.
     priv tiles: Map<u64, clot.litematic.Tile>
     priv tally: Tally
@@ -55,15 +55,15 @@ pub struct Was {
 }
 
 /// The cells from before a change: each one that differs, or all of them if the box grew or most of them differ.
-enum Cells {
+enum Before {
     Few(Vec<Was>)
-    All { cells: Vec<u32>, tally: Tally }
+    All { cells: clot.cells.Cells, tally: Tally }
 }
 
 struct Notes {
     /// Writes in their order, as long as they are few. A copy of all cells takes their place when there are many.
     log: Vec<Was>
-    whole: Option<([i64; 3], [u64; 3], Vec<u32>)>
+    whole: Option<([i64; 3], [u64; 3], clot.cells.Cells)>
     tally: Tally
     states: u64
     /// The data of blocks from before, kept from its first change on.
@@ -75,7 +75,7 @@ struct Notes {
 pub struct Change {
     low: [i64; 3]
     size: [u64; 3]
-    cells: Cells
+    cells: Before
     /// The palette is its first `keep` states, and then `more`.
     keep: u64
     more: Vec<str>
@@ -88,14 +88,14 @@ pub struct Change {
 const PART: u64 = 16
 const SHORT: u64 = 1024
 
-priv fn recount(cells: Vec<u32>, solids: Vec<bool>, size: [u64; 3]) -> Tally {
+priv fn recount(cells: clot.cells.Cells, solids: Vec<bool>, size: [u64; 3]) -> Tally {
     let t = Tally { states: Vec.filled(solids.len(), 0), x: Vec.filled(size[0], 0), y: Vec.filled(size[1], 0), z: Vec.filled(size[2], 0) }
     let at: u64 = 0
     for y in 0..size[1] {
         for z in 0..size[2] {
             let n: u64 = 0
             for x in 0..size[0] {
-                let state = cells[at + x].to_u64()
+                let state = cells.get(at + x).to_u64()
                 t.states[state] += 1
                 if solids[state] {
                     t.x[x] += 1
@@ -118,7 +118,7 @@ pub fn new(size: [u64; 3]) -> Build {
         palette: ["air", "structure_void"]
         numbers: Map.new()
         solids: [false, false]
-        cells: Vec.filled(size[0] * size[1] * size[2], AIR)
+        cells: clot.cells.filled(size[0] * size[1] * size[2], AIR)
         tiles: Map.new()
         tally: Tally { states: [size[0] * size[1] * size[2], 0], x: Vec.filled(size[0], 0), y: Vec.filled(size[1], 0), z: Vec.filled(size[2], 0) }
         behind: false
@@ -156,7 +156,7 @@ pub fn from(move s: clot.litematic.Schematic, origin: Option<[i64; 3]>) -> Optio
         b.low = [p[0] + corner[0], p[1] + corner[1], p[2] + corner[2]]
         b.world = s.dimension.len() > 0
     }
-    if s.regions.len() > 1 { b.cells = Vec.filled(size[0] * size[1] * size[2], NOTHING_SAID) }
+    if s.regions.len() > 1 { b.cells = clot.cells.filled(size[0] * size[1] * size[2], NOTHING_SAID) }
     for r in s.regions {
         let numbers: Vec<u32> = []
         for name in r.palette { numbers.push(b.number(clot.state.parse(name).text())) }
@@ -166,9 +166,9 @@ pub fn from(move s: clot.litematic.Schematic, origin: Option<[i64; 3]>) -> Optio
                 let row = ((from[1] + j) * size[2] + from[2] + k) * size[0] + from[0]
                 let own = (j * r.size[2] + k) * r.size[0]
                 for i in 0..r.size[0] {
-                    let n = numbers[r.cells[own + i].to_u64()]
+                    let n = numbers[r.cells.get(own + i).to_u64()]
                     // Air of one region doesn't take away what another has there.
-                    if n > NOTHING_SAID || b.cells[row + i] <= NOTHING_SAID && n == AIR { b.cells[row + i] = n }
+                    if n > NOTHING_SAID || b.cells.get(row + i) <= NOTHING_SAID && n == AIR { b.cells.set(row + i, n) }
                 }
             }
         }
@@ -207,9 +207,9 @@ priv fn Build.add(mut b: Build, state: str) {
 pub fn Build.put(mut b: Build, p: [i64; 3], n: u32) {
     let at: [u64; 3] = [(p[0] - b.low[0]).to_u64(), (p[1] - b.low[1]).to_u64(), (p[2] - b.low[2]).to_u64()]
     let cell = (at[1] * b.size[2] + at[2]) * b.size[0] + at[0]
-    let old = b.cells[cell]
+    let old = b.cells.get(cell)
     if old == n { return }
-    b.cells[cell] = n
+    b.cells.set(cell, n)
     // Once there is a copy of the cells, all are counted anew at the end, which costs less than counting each.
     if b.behind { return }
     b.count(cell, old, n)
@@ -223,9 +223,9 @@ pub fn Build.put(mut b: Build, p: [i64; 3], n: u32) {
 
 /// The same by the number of the cell.
 priv fn Build.put_at(mut b: Build, cell: u64, n: u32) {
-    let old = b.cells[cell]
+    let old = b.cells.get(cell)
     if old == n { return }
-    b.cells[cell] = n
+    b.cells.set(cell, n)
     b.count(cell, old, n)
 }
 
@@ -256,12 +256,12 @@ priv fn Build.snapshot(mut b: Build) {
     b.behind = true
 }
 
-priv fn Notes.rewind(mut n: Notes, move cells: Vec<u32>, low: [i64; 3], size: [u64; 3]) {
+priv fn Notes.rewind(mut n: Notes, move cells: clot.cells.Cells, low: [i64; 3], size: [u64; 3]) {
     if n.whole is .Some { return }
     let i = n.log.len()
     while i > 0 {
         i -= 1
-        cells[n.log[i].cell.to_u64()] = n.log[i].state
+        cells.set(n.log[i].cell.to_u64(), n.log[i].state)
     }
     n.log = []
     n.whole = .Some((low, size, move cells))
@@ -303,7 +303,7 @@ pub fn Build.changed(b: Build) -> Vec<Was> {
     let notes = b.notes[0]
     if notes.whole is .Some(w) {
         if w.0 == b.low && w.1 == b.size {
-            for i in 0..b.cells.len() { if b.cells[i] != w.2[i] { out.push(Was { cell: i.to_u32(), state: w.2[i] }) } }
+            for i in 0..b.cells.len() { if b.cells.get(i) != w.2.get(i) { out.push(Was { cell: i.to_u32(), state: w.2.get(i) }) } }
             return out
         }
         // Row by row: what of a row was in the old box lies there in one piece, from `from` up to `to`.
@@ -318,8 +318,8 @@ pub fn Build.changed(b: Build) -> Vec<Was> {
                 let had = oy >= 0 && oy < w.1[1].to_i64() && oz >= 0 && oz < w.1[2].to_i64() && from < to
                 let old: u64 = if had { (oy.to_u64() * w.1[2] + oz.to_u64()) * w.1[0] + (from.to_i64() - start).to_u64() } else { 0 }
                 for x in 0..b.size[0] {
-                    let was = if had && x >= from && x < to { w.2[old + x - from] } else { AIR }
-                    if b.cells[at + x] != was { out.push(Was { cell: (at + x).to_u32(), state: was }) }
+                    let was = if had && x >= from && x < to { w.2.get(old + x - from) } else { AIR }
+                    if b.cells.get(at + x) != was { out.push(Was { cell: (at + x).to_u32(), state: was }) }
                 }
                 at += b.size[0]
             }
@@ -335,7 +335,7 @@ pub fn Build.changed(b: Build) -> Vec<Was> {
         if key >> 32 == last { continue }
         last = key >> 32
         let w = notes.log[key & 0xffffffff]
-        if b.cells[last] != w.state { out.push(w) }
+        if b.cells.get(last) != w.state { out.push(w) }
     }
     out
 }
@@ -354,7 +354,7 @@ pub fn Build.end(mut b: Build, move changed: Vec<Was>) -> Change {
         // differs is counted anew, which of a build that grew is little.
         if b.around(w.0, w.1) && changed.len() < b.cells.len() / PART {
             b.recall(n.tally, w.0, w.1)
-            for c in changed { b.count(c.cell.to_u64(), c.state, b.cells[c.cell.to_u64()]) }
+            for c in changed { b.count(c.cell.to_u64(), c.state, b.cells.get(c.cell.to_u64())) }
         } else {
             b.tally = recount(b.cells, b.solids, b.size)
         }
@@ -362,7 +362,7 @@ pub fn Build.end(mut b: Build, move changed: Vec<Was>) -> Change {
         if w.0 != b.low || w.1 != b.size || changed.len() >= b.cells.len() / 2 {
             c.low = w.0
             c.size = w.1
-            c.cells = .All { cells: std.mem.replace(mut w.2, []), tally: std.mem.replace(mut n.tally, no_tally()) }
+            c.cells = .All { cells: std.mem.replace(mut w.2, clot.cells.new()), tally: std.mem.replace(mut n.tally, no_tally()) }
             return c
         }
     }
@@ -404,7 +404,7 @@ pub fn Build.swap(mut b: Build, move c: Change) -> Change {
             let now: Vec<Was> = Vec.with_capacity(list.len())
             for w in list {
                 let cell = w.cell.to_u64()
-                now.push(Was { cell: w.cell, state: b.cells[cell] })
+                now.push(Was { cell: w.cell, state: b.cells.get(cell) })
                 b.put_at(cell, w.state)
             }
             back.cells = .Few(move now)
@@ -474,7 +474,7 @@ pub fn Build.place(b: Build, cell: u64) -> [i64; 3] {
 }
 
 /// The state at a place; outside of the box there is air.
-pub fn Build.at(b: Build, p: [i64; 3]) -> u32 { if b.holds(p) { b.cells[b.cell(p)] } else { AIR } }
+pub fn Build.at(b: Build, p: [i64; 3]) -> u32 { if b.holds(p) { b.cells.get(b.cell(p)) } else { AIR } }
 
 /// Whether there is a block, and not air of any kind.
 pub fn Build.solid(b: Build, n: u32) -> bool { b.solids[n.to_u64()] }
@@ -488,7 +488,7 @@ pub fn Build.high(b: Build) -> [i64; 3] {
 pub fn Build.fit(mut b: Build, low: [i64; 3], high: [i64; 3]) {
     let size: [u64; 3] = [(high[0] - low[0] + 1).to_u64(), (high[1] - low[1] + 1).to_u64(), (high[2] - low[2] + 1).to_u64()]
     if low == b.low && size == b.size { return }
-    let cells: Vec<u32> = Vec.filled(size[0] * size[1] * size[2], AIR)
+    let cells = clot.cells.filled(size[0] * size[1] * size[2], AIR)
     let last = b.high()
     let from = std.num.max(low[0], b.low[0])
     let to = std.num.min(high[0], last[0])
@@ -497,7 +497,7 @@ pub fn Build.fit(mut b: Build, low: [i64; 3], high: [i64; 3]) {
             if from > to { break }
             let old = b.cell([from, y, z])
             let new = ((y - low[1]).to_u64() * size[2] + (z - low[2]).to_u64()) * size[0] + (from - low[0]).to_u64()
-            for i in 0..(to - from + 1).to_u64() { cells[new + i] = b.cells[old + i] }
+            cells.take(new, b.cells, old, (to - from + 1).to_u64())
         }
     }
     b.hold_tiles()
@@ -562,8 +562,8 @@ pub fn Build.counts(b: Build) -> Vec<u64> {
 }
 
 /// Lends the cells, as a copy of a large build takes long. They go back the same way.
-pub fn Build.lend(mut b: Build, mut cells: Vec<u32>) {
-    let mine = std.mem.replace(mut b.cells, [])
+pub fn Build.lend(mut b: Build, mut cells: clot.cells.Cells) {
+    let mine = std.mem.replace(mut b.cells, clot.cells.new())
     b.cells = std.mem.replace(mut cells, move mine)
 }
 

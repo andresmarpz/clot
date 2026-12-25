@@ -229,7 +229,7 @@ priv fn Studio.show(mut s: Studio, only: Option<clot.area.Area>, bare: bool, mut
         s.scene.place(mut s.lib, [move r])?
     } else {
         // The cells are lent to the region, as a copy of a large build takes long.
-        let cells: Vec<u32> = []
+        let cells = clot.cells.new()
         s.build.lend(mut cells)
         let list: Vec<clot.litematic.Region> = [s.build.region()]
         list[0].cells = move cells

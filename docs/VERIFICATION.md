@@ -67,6 +67,7 @@ Not verified:
 - **A computer without the Visual Studio Build Tools.** Only the list of DLLs was checked. Processors without AVX2 can't
   run it: Blood builds for x86-64-v3.
 - **Linux on arm64** beyond CI: the tests, `bench` and `sample`.
+- More than 65,536 block states in one build, but for invented ones in the tests.
 - Files with entities that Litematica itself wrote, or with regions of a negative size.
 - Pictures beside screenshots of the game, and whether monsters do appear on the places that `--dark` marks.
 - Other versions of the game, resource packs, and blocks of other mods, which become magenta boxes.

@@ -43,8 +43,8 @@ priv fn counted(b: clot.build.Build) -> str {
     let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
     let high: [i64; 3] = [std.i64.MIN, std.i64.MIN, std.i64.MIN]
     for i in 0..b.cells.len() {
-        n[b.cells[i].to_u64()] += 1
-        if !b.solid(b.cells[i]) { continue }
+        n[b.cells.get(i).to_u64()] += 1
+        if !b.solid(b.cells.get(i)) { continue }
         let p = b.place(i)
         for k in 0u64..3 {
             low[k] = std.num.min(low[k], p[k])
@@ -78,7 +78,7 @@ priv fn apart(s: Studio, t: Studio) -> str fails { clot.Bad } {
     let b = t.build.area()
     if a != b { return "box ${a.text()}, not ${b.text()}" }
     if s.build.palette != t.build.palette { return "palette ${std.text.join(s.build.palette, " ")}, not ${std.text.join(t.build.palette, " ")}" }
-    if s.build.cells != t.build.cells { return "cells" }
+    if s.build.cells.list() != t.build.cells.list() { return "cells" }
     if s.build.tiles.len() != t.build.tiles.len() { return "${s.build.tiles.len()} tiles, not ${t.build.tiles.len()}" }
     let other = t.build.tiles.values_view()
     let i: u64 = 0
@@ -101,7 +101,7 @@ priv fn grid(mut s: Studio) -> str fails { clot.Bad, clot.assets.Error } {
     for _ in 0..s.scene.shapes.len() { names.push("") }
     for key in s.scene.known.keys() { names[(s.scene.known.lookup(key) ?? 0).to_u64()] = key.clone() }
     let out = "${s.scene.size[0]} ${s.scene.size[1]} ${s.scene.size[2]}"
-    for c in s.scene.cells { if c > 1 { out.push("\n${names[c.to_u64()]}") } else { out.push(" $c") } }
+    for c in s.scene.cells.list() { if c > 1 { out.push("\n${names[c.to_u64()]}") } else { out.push(" $c") } }
     for i in 2..s.scene.counts.len() { if s.scene.counts[i] > 0 { out.push("\n${s.scene.counts[i]} ${names[i]}") } }
     out
 }

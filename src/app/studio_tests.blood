@@ -219,7 +219,7 @@ test "a file has all blocks, words on signs and the place to count from when it 
     // Written again it is the same but for the time.
     let again = clot.litematic.open(t.bytes(1000)?)?
     let first = clot.litematic.open(bytes)?
-    assert again.regions[0].cells == first.regions[0].cells && again.regions[0].tiles[0].raw == first.regions[0].tiles[0].raw
+    assert again.regions[0].cells.list() == first.regions[0].cells.list() && again.regions[0].tiles[0].raw == first.regions[0].tiles[0].raw
 }
 
 test "a file names every property of its blocks, and they are matched by name as before" {
@@ -230,7 +230,7 @@ test "a file names every property of its blocks, and they are matched by name as
     let r = file.regions[0]
     // The bare log and the one with its default are one state of the file.
     assert r.palette == ["minecraft:air", "minecraft:oak_log[axis=y]", "minecraft:oak_log[axis=x]", "minecraft:oak_slab[type=bottom,waterlogged=false]", "minecraft:stone", "mod:thing"]
-    assert r.cells == [1u32, 1, 2, 3, 4, 5]
+    assert r.cells.list() == [1u32, 1, 2, 3, 4, 5]
     let t = studio()?
     t.open("again.litematic", s.bytes(1)?, .None)?
     assert t.answer("find oak_log")? == "3 blocks: 0..2,0,0\n" && t.answer("find oak_slab[type=bottom]")? == "1 blocks: 3,0,0\n"

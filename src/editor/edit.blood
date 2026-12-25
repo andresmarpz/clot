@@ -71,7 +71,7 @@ priv fn Work.reach(mut w: Work, a: clot.area.Area) fails { clot.Bad } {
         n = n * s
     }
     // An empty new build is nowhere yet: its first block may be far away.
-    let blank = w.b.about.version == 0 && w.b.cells.len() == 1 && w.b.cells[0] == clot.build.AIR
+    let blank = w.b.about.version == 0 && w.b.cells.len() == 1 && w.b.cells.get(0) == clot.build.AIR
     let all = if blank { a } else { w.b.area().with(a) }
     if all == w.b.area() { return }
     let size = all.size()
@@ -152,7 +152,7 @@ priv fn Mix.at(m: Mix, p: [i64; 3]) -> u32 {
 priv fn Work.put(mut w: Work, p: [i64; 3], n: u32) {
     if w.b.tiles.len() > 0 {
         let cell = w.b.cell(p)
-        let old = w.b.cells[cell]
+        let old = w.b.cells.get(cell)
         if old != n && clot.state.parse(w.b.palette[old.to_u64()]).id != clot.state.parse(w.b.palette[n.to_u64()]).id { w.b.drop_tile(cell) }
     }
     w.b.put(p, n)
@@ -672,7 +672,7 @@ priv fn settle(mut w: Work, mut g: clot.join.Ground, mut l: clot.bake.Library, c
                 if marks[i.to_u64()] { continue }
                 marks[i.to_u64()] = true
             }
-            if g.looks[w.b.cells[i.to_u64()].to_u64()].kind != .Plain { list.push(i.to_u64()) }
+            if g.looks[w.b.cells.get(i.to_u64()).to_u64()].kind != .Plain { list.push(i.to_u64()) }
         }
     }
     let still: Vec<u64> = []
@@ -685,7 +685,7 @@ priv fn settle(mut w: Work, mut g: clot.join.Ground, mut l: clot.bake.Library, c
             if has(still, cell) { continue }
             let p = w.b.place(cell)
             // The game never changes these for something that comes beside them; only a new chest joins an old one.
-            let k = g.looks[w.b.cells[cell].to_u64()]
+            let k = g.looks[w.b.cells.get(cell).to_u64()]
             if k.kind is .Door | .Lantern && !among(changed, cell) { continue }
             if k.kind == .Chest && !among(changed, cell) && k.state.has("type", "single") {
                 let near = false
@@ -697,7 +697,7 @@ priv fn settle(mut w: Work, mut g: clot.join.Ground, mut l: clot.bake.Library, c
             }
             if g.settled(w.b, p) is .Some(state) {
                 let n = w.b.number(state)
-                if n != w.b.cells[cell] {
+                if n != w.b.cells.get(cell) {
                     w.b.put(p, n)
                     joined = true
                     g.learn(mut l, w.b)
@@ -752,7 +752,7 @@ priv fn tally(mut done: Done, b: clot.build.Build, changed: Vec<clot.build.Was>)
         let x = b.low[0] + (cell - from).to_i64()
         low[0] = std.num.min(low[0], x)
         high[0] = std.num.max(high[0], x)
-        if b.solid(b.cells[cell]) { done.placed += 1 } else { done.removed += 1 }
+        if b.solid(b.cells.get(cell)) { done.placed += 1 } else { done.removed += 1 }
     }
     done.changed = changed.len()
     done.area = .Some(clot.area.Area { low, high })

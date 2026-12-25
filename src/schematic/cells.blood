@@ -1,0 +1,101 @@
+/// A grid of numbers in half the room. A large build has many millions of cells, and seldom more than a few thousand
+/// numbers, so each takes 2 bytes. From the first number beyond 65,535 on, each has 2 more.
+namespace clot.cells
+
+pub struct Cells {
+    /// The lower halves of the numbers.
+    pub low: Vec<u16>
+    /// The upper ones: none, as long as all numbers fit in the lower half, or one for each.
+    pub high: Vec<u16>
+}
+
+pub fn new() -> Cells { Cells { low: [], high: [] } }
+
+/// So many cells, all with a number below 65,536.
+pub fn filled(n: u64, v: u32) -> Cells { Cells { low: Vec.filled(n, v.to_u16()), high: [] } }
+
+pub fn with_capacity(n: u64) -> Cells { Cells { low: Vec.with_capacity(n), high: [] } }
+
+pub fn of(list: [u32]) -> Cells {
+    let out = with_capacity(list.len())
+    for v in list { out.push(v) }
+    out
+}
+
+pub fn Cells.len(c: Cells) -> u64 { c.low.len() }
+
+@inline(always)
+pub fn Cells.get(c: Cells, i: u64) -> u32 {
+    let v = c.low[i].to_u32()
+    if c.high.len() == 0 { v } else { v | c.high[i].to_u32() << 16 }
+}
+
+@inline(always)
+@overflow(wrap)
+pub fn Cells.set(mut c: Cells, i: u64, v: u32) {
+    c.low[i] = (v & 0xffff).to_u16()
+    if c.high.len() != 0 { c.high[i] = (v >> 16).to_u16() } else if v > 0xffff { c.widen(i, v) }
+}
+
+/// The first number that needs the upper halves.
+@cold
+priv fn Cells.widen(mut c: Cells, i: u64, v: u32) {
+    c.high = Vec.filled(c.low.len(), 0)
+    c.high[i] = (v >> 16).to_u16()
+}
+
+@inline
+pub fn Cells.push(mut c: Cells, v: u32) {
+    if v <= 0xffff && c.high.len() == 0 { c.low.push(v.to_u16()) } else { c.append(v) }
+}
+
+priv fn Cells.append(mut c: Cells, v: u32) {
+    let n = c.low.len()
+    c.low.push(0)
+    if c.high.len() != 0 { c.high.push(0) }
+    c.set(n, v)
+}
+
+/// Whether all numbers are below a limit.
+pub fn Cells.below(c: Cells, limit: u64) -> bool {
+    if c.high.len() == 0 {
+        // The largest of all first, as that takes no branch for each cell.
+        let most: u16 = 0
+        for v in c.low { most = std.num.max(most, v) }
+        return c.len() == 0 || most.to_u64() < limit
+    }
+    for i in 0..c.len() { if c.get(i).to_u64() >= limit { return false } }
+    true
+}
+
+/// Gives all cells from `from` up to `to` the same number.
+pub fn Cells.fill(mut c: Cells, from: u64, to: u64, v: u32) {
+    if v <= 0xffff && c.high.len() == 0 {
+        std.slice.fill(mut c.low.slice_mut(from, to), v.to_u16())
+        return
+    }
+    for i in from..to { c.set(i, v) }
+}
+
+/// Puts `n` cells of another grid into this one.
+pub fn Cells.take(mut c: Cells, at: u64, other: Cells, from: u64, n: u64) {
+    if c.high.len() == 0 && other.high.len() == 0 {
+        let _ = std.slice.copy_from(mut c.low.slice_mut(at, at + n), other.low.view_of()[from..from + n])
+        return
+    }
+    for i in 0..n { c.set(at + i, other.get(from + i)) }
+}
+
+/// Whether the cells from `from` up to `to` are the same in both.
+pub fn Cells.same(a: Cells, b: Cells, from: u64, to: u64) -> bool {
+    if a.high.len() == 0 && b.high.len() == 0 { return a.low.view_of()[from..to] == b.low.view_of()[from..to] }
+    for i in from..to { if a.get(i) != b.get(i) { return false } }
+    true
+}
+
+/// All numbers in a list.
+pub fn Cells.list(c: Cells) -> Vec<u32> {
+    let out: Vec<u32> = Vec.with_capacity(c.len())
+    for i in 0..c.len() { out.push(c.get(i)) }
+    out
+}

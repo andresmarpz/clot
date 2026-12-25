@@ -14,7 +14,7 @@ pub struct Field {
     /// Where the lowest corner of the build was, as the scene says it.
     priv origin: [i64; 3]
     /// The number of a shape in each cell, as in the scene.
-    priv cells: Vec<u32>
+    priv cells: clot.cells.Cells
     priv lamp: Vec<u8>
     priv sky: Vec<u8>
     /// The mark of the scene whose blocks `cells` are.
@@ -29,8 +29,17 @@ pub struct Sample {
     pub sky: f32
 }
 
+/// Gives up the grid of the blocks, which is that of its scene as long as no cut took any and none changed. For the
+/// faces of one picture it is read from the scene then. Such a light can't follow changes.
+pub fn Field.spare(mut f: Field) { f.cells = clot.cells.new() }
+
+/// The grid to read blocks from, for `on` and `on_fluid`.
+pub fn Field.over(f: Field, s: clot.scene.Scene) -> view clot.cells.Cells from { f, s } {
+    if f.cells.len() > 0 { f.cells } else { s.cells }
+}
+
 /// No light at all, for flat pictures.
-pub fn none() -> Field { Field { bodies: [], size: [0, 0, 0], origin: [0, 0, 0], cells: [], lamp: [], sky: [], seen: 0 } }
+pub fn none() -> Field { Field { bodies: [], size: [0, 0, 0], origin: [0, 0, 0], cells: clot.cells.new(), lamp: [], sky: [], seen: 0 } }
 
 /// Takes the grid of a scene, also what is above its cut, and lets its lamps shine. The sky comes with `open`.
 pub fn lamps(s: clot.scene.Scene) -> Field {
@@ -56,7 +65,7 @@ priv fn Field.shine(f: Field) -> Vec<u8> {
     let gives: Vec<u8> = []
     for b in f.bodies { gives.push(b.gives.to_u8()) }
     for i in 0..f.cells.len() {
-        let g = gives[f.cells[i].to_u64()]
+        let g = gives[f.cells.get(i).to_u64()]
         if g > 0 {
             level[i] = g
             queue.push(i.to_u32())
@@ -75,10 +84,11 @@ pub fn blocks(s: clot.scene.Scene) -> Field {
 
 /// Both lights of a scene, each worked out by a core of its own. The lamps above the cut shine as well.
 pub fn both(s: clot.scene.Scene) -> Field needs { std.tasks.Tasks } {
-    let whole = grid(s)
     let open = grid(s)
+    // Only a cut takes blocks from the sky's grid. Without one the lamps use it too, as a second is large.
+    let whole: Option<Field> = if s.cut < s.size[1].to_i64() - 1 { .Some(grid(s)) } else { .None }
     open.lift(s.cut)
-    let levels = std.tasks.par_map([true, false]) { lamp => if lamp { whole.shine() } else { open.fall() } }
+    let levels = std.tasks.par_map([true, false]) { lamp => if !lamp { open.fall() } else if whole is .Some(w) { w.shine() } else { open.shine() } }
     open.sky = levels.pop() ?? []
     open.lamp = levels.pop() ?? []
     open
@@ -98,7 +108,7 @@ pub fn Field.changes(now: Field, old: Field) -> Option<Vec<bool>> needs { std.ta
         for z in 0..deep {
             let a = (y * deep + z) * wide
             let b = a + wide
-            out[z] = now.cells.view_of()[a..b] != old.cells.view_of()[a..b] || lit && (now.lamp.view_of()[a..b] != old.lamp.view_of()[a..b] || now.sky.view_of()[a..b] != old.sky.view_of()[a..b])
+            out[z] = !now.cells.same(old.cells, a, b) || lit && (now.lamp.view_of()[a..b] != old.lamp.view_of()[a..b] || now.sky.view_of()[a..b] != old.sky.view_of()[a..b])
         }
         out
     }
@@ -228,7 +238,8 @@ priv fn Field.fit(mut f: Field, to: Around) needs { std.tasks.Tasks } {
     let had = Around { origin: f.origin, size: f.size }
     if had == to { return }
     let lit = f.lamp.len() > 0
-    f.cells = carry(f.cells, had, to, WALL) { _, _ => 0 }
+    f.cells.low = carry(f.cells.low, had, to, WALL.to_u16()) { _, _ => 0 }
+    if f.cells.high.len() > 0 { f.cells.high = carry(f.cells.high, had, to, 0u16) { _, _ => 0 } }
     if lit {
         f.lamp = carry(f.lamp, had, to, 0u8) { there, far =>
             let lost = std.num.min(far, 15).to_u8()
@@ -248,21 +259,21 @@ priv fn Field.fit(mut f: Field, to: Around) needs { std.tasks.Tasks } {
 }
 
 /// The cells of a scene in a larger box.
-priv fn within(s: clot.scene.Scene, to: Around) -> Vec<u32> {
+priv fn within(s: clot.scene.Scene, to: Around) -> clot.cells.Cells {
     let at = Around { origin: s.origin, size: s.grid }.from(to)
-    let cells: Vec<u32> = Vec.filled(to.cells(), WALL)
+    let cells = clot.cells.filled(to.cells(), WALL)
     let layer = to.size[0] * to.size[2]
     for y in 1..to.size[1] - 1 {
         for z in 1..to.size[2] - 1 {
             let row = y * layer + z * to.size[0]
-            for i in row + 1..row + to.size[0] - 1 { cells[i] = 0 }
+            cells.fill(row + 1, row + to.size[0] - 1, 0)
         }
     }
     for y in 1..s.grid[1] - 1 {
         for z in 1..s.grid[2] - 1 {
             let from = (y * s.grid[2] + z) * s.grid[0]
             let into = (((y.to_i64() + at[1]).to_u64() * to.size[2]) + (z.to_i64() + at[2]).to_u64()) * to.size[0] + (1 + at[0]).to_u64()
-            for i in 0..s.grid[0] - 2 { cells[into + i] = s.cells[from + 1 + i] }
+            cells.take(into, s.cells, from + 1, s.grid[0] - 2)
         }
     }
     cells
@@ -311,9 +322,9 @@ pub fn Field.follow_blocks(mut f: Field, s: clot.scene.Scene) -> Option<Vec<bool
     let rows: Vec<bool> = Vec.filled(f.size[1] * f.size[2], false)
     for i in spots {
         // As `lift` leaves them.
-        let now = if (i / layer).to_i64() - RIM.to_i64() > s.cut && s.cells[i] != WALL { 0 } else { s.cells[i] }
-        if f.cells[i] == now { continue }
-        f.cells[i] = now
+        let now = if (i / layer).to_i64() - RIM.to_i64() > s.cut && s.cells.get(i) != WALL { 0 } else { s.cells.get(i) }
+        if f.cells.get(i) == now { continue }
+        f.cells.set(i, now)
         rows[i / wide] = true
     }
     f.seen = s.mark()
@@ -328,7 +339,7 @@ pub fn Field.take_box(mut f: Field, s: clot.scene.Scene) needs { std.tasks.Tasks
 }
 
 /// The same for cells of the box that the light is in.
-priv fn Field.update(mut f: Field, cells: Vec<u32>, shapes: Vec<clot.bake.Shape>) -> Option<Change> needs { std.tasks.Tasks } {
+priv fn Field.update(mut f: Field, cells: clot.cells.Cells, shapes: Vec<clot.bake.Shape>) -> Option<Change> needs { std.tasks.Tasks } {
     if f.cells.len() != cells.len() { return .None }
     let wide = f.size[0]
     let deep = f.size[2]
@@ -339,11 +350,11 @@ priv fn Field.update(mut f: Field, cells: Vec<u32>, shapes: Vec<clot.bake.Shape>
         let out: Vec<(u64, u64, u64)> = []
         for z in 0..deep {
             let a = (y * deep + z) * wide
-            if f.cells.view_of()[a..a + wide] == cells.view_of()[a..a + wide] { continue }
+            if f.cells.same(cells, a, a + wide) { continue }
             let from = a
-            while f.cells[from] == cells[from] { from += 1 }
+            while f.cells.get(from) == cells.get(from) { from += 1 }
             let to = a + wide - 1
-            while f.cells[to] == cells[to] { to -= 1 }
+            while f.cells.get(to) == cells.get(to) { to -= 1 }
             out.push((z, from - a, to - a))
         }
         out
@@ -378,7 +389,7 @@ priv fn Field.update(mut f: Field, cells: Vec<u32>, shapes: Vec<clot.bake.Shape>
     for y in 0..found.len() {
         for c in found[y] {
             let a = (y * deep + c.0) * wide
-            for i in a + c.1..a + c.2 + 1 { f.cells[i] = cells[i] }
+            f.cells.take(a + c.1, cells, a + c.1, c.2 + 1 - c.1)
         }
     }
     let jobs: Vec<Job> = [
@@ -407,8 +418,8 @@ priv fn Field.mend(mut f: Field, s: clot.scene.Scene, move spots: Vec<u64>) -> C
     let changed: Vec<u64> = []
     spots.sort_u64()
     for i in spots {
-        if f.cells[i] == s.cells[i] { continue }
-        f.cells[i] = s.cells[i]
+        if f.cells.get(i) == s.cells.get(i) { continue }
+        f.cells.set(i, s.cells.get(i))
         rows[i / wide] = true
         let at: [u64; 3] = [i % wide, i / layer, i % layer / wide]
         for k in 0u64..3 {
@@ -486,7 +497,7 @@ priv fn Field.mend(mut f: Field, s: clot.scene.Scene, move spots: Vec<u64>) -> C
         if lamp {
             for k in 0..was.len() {
                 let i = was[k].0
-                let g = f.bodies[f.cells[i].to_u64()].gives.to_u8()
+                let g = f.bodies[f.cells.get(i).to_u64()].gives.to_u8()
                 if g > level[i] {
                     level[i] = g
                     queue.push(i.to_u32())
@@ -525,11 +536,11 @@ priv fn Field.spread_noting(f: Field, mut level: Vec<u8>, mut queue: Vec<u32>, m
         at += 1
         let have = level[i]
         if have < 2 { continue }
-        let mine = f.cells[i].to_u64()
+        let mine = f.cells.get(i).to_u64()
         for side in 0u64..6 {
             let j = f.beside(i, side)
             if level[j] + 1 >= have { continue }
-            let next = f.cells[j].to_u64()
+            let next = f.cells.get(j).to_u64()
             let loss = std.num.max(f.bodies[next].stops, 1).to_u8()
             if level[j] + loss >= have { continue }
             if (f.bodies[mine].shaped || f.bodies[next].shaped) && clot.glow.between(f.bodies[mine], f.bodies[next], side) { continue }
@@ -570,7 +581,7 @@ priv fn Field.again(f: Field, mut j: Job) {
             for z in a[2]..b[2] + 1 {
                 let row = y * layer + z * wide
                 for i in row + a[0]..row + b[0] + 1 {
-                    let g = f.bodies[f.cells[i].to_u64()].gives.to_u8()
+                    let g = f.bodies[f.cells.get(i).to_u64()].gives.to_u8()
                     if g > 0 {
                         j.level[i] = g
                         queue.push(i.to_u32())
@@ -614,8 +625,8 @@ priv fn Field.again(f: Field, mut j: Job) {
 /// Whether the full light of the sky doesn't come into a cell from the one above it.
 @inline
 priv fn Field.stops_sky(f: Field, i: u64, y: u64) -> bool {
-    let me = f.cells[i]
-    let over = f.cells[i + f.size[0] * f.size[2]]
+    let me = f.cells.get(i)
+    let over = f.cells.get(i + f.size[0] * f.size[2])
     me != 0 && (me == WALL || f.bodies[me.to_u64()].stops > 0) || y + 2 < f.size[1] && (me != 0 || over != 0) && clot.glow.between(f.bodies[over.to_u64()], f.bodies[me.to_u64()], 0)
 }
 
@@ -623,7 +634,7 @@ priv fn Field.stops_sky(f: Field, i: u64, y: u64) -> bool {
 priv fn Field.lift(mut f: Field, cut: i64) {
     if cut >= f.size[1].to_i64() - 2 * RIM.to_i64() - 1 { return }
     for i in ((cut + 1).to_u64() + RIM) * f.size[0] * f.size[2]..f.cells.len() {
-        if f.cells[i] != WALL { f.cells[i] = 0 }
+        if f.cells.get(i) != WALL { f.cells.set(i, 0) }
     }
 }
 
@@ -707,12 +718,12 @@ priv fn Field.spread(f: Field, mut level: Vec<u8>, mut queue: Vec<u32>) {
         at += 1
         let have = level[i]
         if have < 2 { continue }
-        let mine = f.cells[i].to_u64()
+        let mine = f.cells.get(i).to_u64()
         let beside: [u64; 6] = [i - layer, i + layer, i - wide, i + wide, i - 1, i + 1]
         for side in 0u64..6 {
             let j = beside[side]
             if level[j] + 1 >= have { continue }
-            let next = f.cells[j].to_u64()
+            let next = f.cells.get(j).to_u64()
             let loss = losses[next]
             if level[j] + loss >= have { continue }
             if (shaped[mine] || shaped[next]) && clot.glow.between(f.bodies[mine], f.bodies[next], side) { continue }
@@ -736,8 +747,8 @@ pub fn Field.levels(f: Field, x: i64, y: i64, z: i64) -> (u64, u64) {
 }
 
 @inline
-priv fn Field.sample(f: Field, i: u64) -> Sample {
-    let b = f.bodies[f.cells[i].to_u64()]
+priv fn Field.sample(f: Field, cells: clot.cells.Cells, i: u64) -> Sample {
+    let b = f.bodies[cells.get(i).to_u64()]
     if b.burns { return Sample { shade: if b.dims { CORNER } else { 1.0 }, lamp: 15.0, sky: 15.0 } }
     Sample { shade: if b.dims { CORNER } else { 1.0 }, lamp: f.lamp[i].to_f32(), sky: f.sky[i].to_f32() }
 }
@@ -774,7 +785,7 @@ priv fn along(p: math.Vec3, side: u64) -> (f32, f32) {
 
 /// Whether light passes the cell, as the game asks it for corners.
 @inline
-priv fn Field.passes(f: Field, i: u64) -> bool { !f.bodies[f.cells[i].to_u64()].closed }
+priv fn Field.passes(f: Field, cells: clot.cells.Cells, i: u64) -> bool { !f.bodies[cells.get(i).to_u64()].closed }
 
 /// The light in the cell of a point, for what is no block. Far outside of the build it is that at its rim.
 pub fn Field.around(f: Field, p: math.Vec3) -> Sample {
@@ -788,9 +799,9 @@ pub fn Field.around(f: Field, p: math.Vec3) -> Sample {
 /// The light at the four corners of a face of the block at a place, as the game has it with smooth lighting. A face at the
 /// side of its block has the light of the cell before it, one inside that of its own.
 @inline(always)
-pub fn Field.on(f: Field, x: i64, y: i64, z: i64, face: clot.bake.Face) -> [Sample; 4] {
+pub fn Field.on(f: Field, cells: clot.cells.Cells, x: i64, y: i64, z: i64, face: clot.bake.Face) -> [Sample; 4] {
     let me = f.place(x, y, z)
-    let body = f.bodies[f.cells[me].to_u64()]
+    let body = f.bodies[cells.get(me).to_u64()]
     let k = face.corners
     let outer = face.edge != clot.bake.INSIDE
     if !outer && body.cube {
@@ -802,7 +813,7 @@ pub fn Field.on(f: Field, x: i64, y: i64, z: i64, face: clot.bake.Face) -> [Samp
     let base = if outer { front } else { me }
     let glow = face.glow.to_f32()
     if !face.soft || body.gives > 0 {
-        let s = f.sample(base)
+        let s = f.sample(cells, base)
         let one = Sample { shade: 1.0, lamp: std.f32.max(s.lamp, glow), sky: s.sky }
         return [one, one, one, one]
     }
@@ -810,16 +821,16 @@ pub fn Field.on(f: Field, x: i64, y: i64, z: i64, face: clot.bake.Face) -> [Samp
     let first: u64 = if face.side < 4 { 4 } else { 2 }
     let second: u64 = if face.side < 2 { 2 } else { 0 }
     let near: [u64; 4] = [f.beside(base, first), f.beside(base, first + 1), f.beside(base, second), f.beside(base, second + 1)]
-    let middle = f.sample(if outer || f.passes(front) { front } else { me })
-    middle.shade = f.sample(base).shade
+    let middle = f.sample(cells, if outer || f.passes(cells, front) { front } else { me })
+    middle.shade = f.sample(cells, base).shade
     let grid: [Sample; 4] = [middle, middle, middle, middle]
     for i in 0u64..4 {
         let a = near[i & 1]
         let b = near[2 + (i >> 1)]
         // Behind two blocks that meet nobody sees the one at the corner.
-        let open = f.passes(f.beside(a, face.side)) || f.passes(f.beside(b, face.side))
+        let open = f.passes(cells, f.beside(a, face.side)) || f.passes(cells, f.beside(b, face.side))
         let far = if open { f.beside(a, second + (i >> 1)) } else { a }
-        grid[i] = blend(f.sample(a), f.sample(b), f.sample(far), middle)
+        grid[i] = blend(f.sample(cells, a), f.sample(cells, b), f.sample(cells, far), middle)
     }
     let out = grid
     for i in 0u64..4 {
@@ -833,10 +844,10 @@ pub fn Field.on(f: Field, x: i64, y: i64, z: i64, face: clot.bake.Face) -> [Samp
 }
 
 /// The light on water or lava at a place: that of its cell or of the one above, whichever is brighter.
-pub fn Field.on_fluid(f: Field, x: i64, y: i64, z: i64) -> Sample {
+pub fn Field.on_fluid(f: Field, cells: clot.cells.Cells, x: i64, y: i64, z: i64) -> Sample {
     let me = f.place(x, y, z)
-    let a = f.sample(me)
-    let b = f.sample(f.beside(me, 1))
+    let a = f.sample(cells, me)
+    let b = f.sample(cells, f.beside(me, 1))
     Sample { shade: 1.0, lamp: std.f32.max(a.lamp, b.lamp), sky: std.f32.max(a.sky, b.sky) }
 }
 
@@ -849,10 +860,10 @@ pub fn Field.dark(f: Field) -> Vec<[i64; 3]> {
         for z in 0..f.size[2].to_i64() - 2 * r {
             for x in 0..f.size[0].to_i64() - 2 * r {
                 let ground = f.place(x, y, z)
-                if !f.bodies[f.cells[ground].to_u64()].floor { continue }
+                if !f.bodies[f.cells.get(ground).to_u64()].floor { continue }
                 let legs = f.beside(ground, 1)
-                if f.lamp[legs] > 0 || !f.bodies[f.cells[legs].to_u64()].legs { continue }
-                if f.bodies[f.cells[f.beside(legs, 1)].to_u64()].head { out.push([x, y, z]) }
+                if f.lamp[legs] > 0 || !f.bodies[f.cells.get(legs).to_u64()].legs { continue }
+                if f.bodies[f.cells.get(f.beside(legs, 1)).to_u64()].head { out.push([x, y, z]) }
             }
         }
     }

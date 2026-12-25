@@ -311,6 +311,7 @@ pub fn show(given: clot.options.Options, move files: clot.jar.Jar, file: [u8], m
     let held = nothing_held()
     held.pictures.off = true
     held.ready(o, mut l, mut s, false, mut steps)?
+    spare(o, held.drawing, mut s)?
     compose(o, s, l, mut held, font, mut steps)?
 }
 
@@ -318,8 +319,17 @@ pub fn show(given: clot.options.Options, move files: clot.jar.Jar, file: [u8], m
 pub fn show_on(mut card: clot.gpu.Card, given: clot.options.Options, move files: clot.jar.Jar, file: [u8], mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks, clot.gpu.Screen } fails { clot.Bad, clot.assets.Error } {
     let (o, l, s, font) = staged(given, move files, file, mut steps)?
     let held = nothing_held()
+    held.pictures.off = true
     held.ready(o, mut l, mut s, true, mut steps)?
+    spare(o, held.drawing, mut s)?
     compose_on(mut card, o, s, l, held, font, mut steps)?
+}
+
+/// Lets go of what only a second picture would need, or names at corners.
+priv fn spare(o: clot.options.Options, d: clot.scene.Drawing, mut s: clot.scene.Scene) fails { clot.Bad } {
+    // Without a face there is nothing to aim at, which the picture says.
+    if o.grid || d.count() == 0 { return }
+    s.spare(camera(o, d, (0.0, 0.0))?.0.eye)
 }
 
 /// Reads all that a picture needs. The options come back with the origin that the file names.
@@ -441,6 +451,8 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
             }
         }
     }
+    // With one picture to draw, nobody asks what changes: without a cut, the scene's grid serves for the faces.
+    if off && whole { light.spare() }
     steps.done("light")
     h.number += 1
     h.touched = near
