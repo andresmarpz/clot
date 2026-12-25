@@ -89,16 +89,17 @@ beds and tall plants get their other half. A wrong name is refused with the near
 
 ## How fast it is
 
-Milliseconds at 768 x 512 with light and shadows, on the processor of a MacBook Pro (Apple M5). An edit counts from the
-change until the new picture is there, in a process that stays open; from nothing means a new process.
+Milliseconds at 768 x 512 with light and shadows, on the processor of a MacBook Pro (Apple M5). From zero: the program
+starts, reads the build, draws it and saves the picture. An edit: the build is open, one block changes, and the new
+picture is there.
 
-| Build | Blocks | An edit | From nothing |
+| Build | Blocks | From zero | An edit |
 |---|---|---|---|
-| Guardian, a marble angel | 1,062,440 | 2.0 | 52 |
-| Dragon around a broken tower | 553,985 | 2.3 | 45 |
-| Citadel on a mountain | 1,322,272 | 3.0 | 72 |
-| Skyfalls, floating islands | 541,684 | 3.5 | 62 |
-| Harbour with ships and pagodas | 1,508,503 | 2.8 | 76 |
+| Guardian, a marble angel | 1,062,440 | 52 | 2.0 |
+| Dragon around a broken tower | 553,985 | 45 | 2.3 |
+| Citadel on a mountain | 1,322,272 | 72 | 3.0 |
+| Skyfalls, floating islands | 541,684 | 62 | 3.5 |
+| Harbour with ships and pagodas | 1,508,503 | 76 | 2.8 |
 
 Measured with commit `a991ef5`, edits in quick succession; after a pause of 2 s one takes 8 to 10 ms. In release 0.4.0 an
 edit takes as long, and a picture from nothing 94 to 128 ms.

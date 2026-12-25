@@ -30,29 +30,17 @@ The builds are the large scenes of [bench/showcase](../bench/showcase/README.md)
 | skyfalls, floating islands | 207 x 230 x 185 | 541,684 |
 | harbour, with ships and pagodas | 204 x 280 x 212 | 1,508,503 |
 
-## An edit in an open process
+## How to read the numbers
 
-Milliseconds from the change of one block to the new picture: what counts while you build. At 1600 x 900:
+- **From zero to a picture**: the program starts, reads the build, draws it and saves the picture. That is what one picture
+  costs.
+- **An edit**: the build is open already, one block changes, and the clock stops when the new picture is there. That is what
+  you wait for while you build. Clot and Nucleation keep the build open; Blockscope and deepslate-mcp can't edit, and
+  read the whole file again.
+- **1.7x faster** means the time of the other divided by that of Clot: 169 ms / 98 ms = 1.7. Twice as fast is half the time.
+  A multiplier holds for one build and one kind of work: the 21x of the film is for an edit, not for a first picture.
 
-| Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
-|---|---|---|---|---|---|
-| guardian | 3.3 | **2.8** | 78 | 309 | 4578 |
-| dragon | 3.5 | **3.0** | 67 | 284 | 2508 |
-| citadel | 4.3 | **3.3** | 87 | 355 | 6461 |
-| skyfalls | 5.3 | **4.3** | 75 | 324 | 3922 |
-| harbour | 4.2 | **3.4** | 94 | 372 | 6951 |
-
-At 768 x 512:
-
-| Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
-|---|---|---|---|---|---|
-| guardian | 2.0 | **1.5** | 68 | 303 | 4565 |
-| dragon | 2.3 | **1.7** | 57 | 277 | 2513 |
-| citadel | 3.0 | **2.2** | 75 | 356 | 6420 |
-| skyfalls | 3.5 | **2.6** | 60 | 312 | 3873 |
-| harbour | 2.8 | **2.1** | 80 | 372 | 6857 |
-
-## A new process
+## From zero to a picture
 
 Milliseconds from the start of the program until it has written the picture and ended. At 1600 x 900:
 
@@ -76,6 +64,28 @@ At 768 x 512:
 
 Nucleation gets a pack with only the assets of blocks. With the game's whole jar it takes about a second more for each
 picture.
+
+## An edit
+
+Milliseconds from the change of one block to the new picture: what counts while you build. At 1600 x 900:
+
+| Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
+|---|---|---|---|---|---|
+| guardian | 3.3 | **2.8** | 78 | 309 | 4578 |
+| dragon | 3.5 | **3.0** | 67 | 284 | 2508 |
+| citadel | 4.3 | **3.3** | 87 | 355 | 6461 |
+| skyfalls | 5.3 | **4.3** | 75 | 324 | 3922 |
+| harbour | 4.2 | **3.4** | 94 | 372 | 6951 |
+
+At 768 x 512:
+
+| Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
+|---|---|---|---|---|---|
+| guardian | 2.0 | **1.5** | 68 | 303 | 4565 |
+| dragon | 2.3 | **1.7** | 57 | 277 | 2513 |
+| citadel | 3.0 | **2.2** | 75 | 356 | 6420 |
+| skyfalls | 3.5 | **2.6** | 60 | 312 | 3873 |
+| harbour | 2.8 | **2.1** | 80 | 372 | 6857 |
 
 ## A new angle in an open process
 
@@ -165,17 +175,7 @@ shadows. The blocks are the same.
 
 ## The numbers of the launch film
 
-Release 0.4.0 at 1600 x 900, all five tools in one run, measured as above. An edit of one block in an open process:
-
-| Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
-|---|---|---|---|---|---|
-| dragon | 3.4 | **2.9** | 70 | 283 | 2462 |
-| guardian | 3.4 | **2.8** | 80 | 306 | 4603 |
-| skyfalls | 5.3 | **4.2** | 74 | 324 | 3911 |
-| citadel | 4.2 | **3.3** | 88 | 356 | 6472 |
-| harbour | 4.0 | **3.5** | 95 | 378 | 6943 |
-
-A new process, from its start to the picture on the disk:
+Release 0.4.0 at 1600 x 900, all five tools in one run, measured as above. From zero to a picture:
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
@@ -185,7 +185,17 @@ A new process, from its start to the picture on the disk:
 | citadel | 118 | **68** | 193 | 407 | 6924 |
 | harbour | 133 | **81** | 230 | 428 | 7084 |
 
-For that one picture Blockscope needed 10 % less memory than Clot on the citadel and 1 % less on the harbour.
+An edit of one block in an open process:
+
+| Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
+|---|---|---|---|---|---|
+| dragon | 3.4 | **2.9** | 70 | 283 | 2462 |
+| guardian | 3.4 | **2.8** | 80 | 306 | 4603 |
+| skyfalls | 5.3 | **4.2** | 74 | 324 | 3911 |
+| citadel | 4.2 | **3.3** | 88 | 356 | 6472 |
+| harbour | 4.0 | **3.5** | 95 | 378 | 6943 |
+
+For the one picture from zero Blockscope needed 10 % less memory than Clot on the citadel and 1 % less on the harbour.
 
 The guardian goes up in the film at the times of the Mac, but its pictures were drawn on another computer, and the camera
 flights weren't drawn in real time.
