@@ -1024,6 +1024,8 @@ const view = (() => {
         gl.bindVertexArray(null);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.enable(gl.DEPTH_TEST);
+        // Of two equally near the later wins, as in the program: the sides of grass have their colour on a second face.
+        gl.depthFunc(gl.LEQUAL);
         use(programs.solid, lens);
         solids(lens.planes);
         const moved = panesStale ? Infinity : Math.hypot(...sub(lens.eye, sortedFrom));

@@ -1,10 +1,14 @@
 # Changelog
 
-## 0.3.0
+## Unreleased
 
 - `--biome NAME` for `draw`, `look`, `edit --png`, `live` and `view`, and `biome` in the tools `look` and `edit`: grass,
   leaves, vines, sugar cane and water in the colours of that biome, by the numbers of the game's jar. Plains as before if
   none is named.
+- In the live view the sides of grass blocks have the colour of the grass, not the fixed green below it.
+
+## 0.3.0
+
 - An edit of one block of a large build and its picture on the processor take about half as long: the shadows, the faces
   and the camera are worked out again only where they can have changed, and the PNG only where the picture did.
 - A flat picture after an edit takes a few milliseconds instead of 25 to 30, as it now takes only the cells that changed.
