@@ -8,7 +8,7 @@ pub const INSIDE: u64 = 6
 pub const SHADE: [u32; 6] = [128, 256, 204, 204, 153, 153]
 
 /// How high still water and lava stand in their block.
-const FULL_FLUID: f32 = 0.888_888_9
+pub const FULL_FLUID: f32 = 0.888_888_9
 
 const WHITE: u32 = 0xffffff
 
@@ -64,6 +64,10 @@ pub struct Shape {
     pub fills: [bool; 6]
     pub fluid: Fluid
     pub height: f32
+    /// Water shows its overlay beside it, as beside glass and leaves.
+    pub veil: bool
+    /// A fluid beside it does not look for a fall below it.
+    pub halts: bool
     pub assumed: Vec<str>
     /// What the picture doesn't show of it, though it has a shape. Mostly empty.
     pub lacks: str
@@ -86,10 +90,12 @@ pub struct Library {
     priv font: Option<clot.font.Font>
     /// What grass, leaves and water are coloured with, by the biome.
     pub colours: clot.biome.Colours
+    /// The blocks of the game's tag `blocks_fluid_flow`, read for the first shape. Empty if the jar has no tags.
+    priv halting: Option<Map<str, bool>>
 }
 
 pub fn Library.new(move jar: clot.jar.Jar) -> Library {
-    Library { jar: move jar, textures: [], solid: [], clear: [], by_name: Map.new(), models: Map.new(), missing: [], font: .None, colours: clot.biome.plains() }
+    Library { jar: move jar, textures: [], solid: [], clear: [], by_name: Map.new(), models: Map.new(), missing: [], font: .None, colours: clot.biome.plains(), halting: .None }
 }
 
 /// Reads the part of the jar that names the biomes, if that of this name needs it. No other picture does.
@@ -538,7 +544,7 @@ priv fn always_wet(id: str) -> bool {
 
 priv fn empty(move id: str, move known: Known) -> Shape {
     let none: [bool; 6] = [false, false, false, false, false, false]
-    Shape { id: move id, known, parts: [], covers: none, fills: none, fluid: .None, height: 0.0, assumed: [], lacks: "", body: clot.glow.nothing() }
+    Shape { id: move id, known, parts: [], covers: none, fills: none, fluid: .None, height: 0.0, veil: false, halts: false, assumed: [], lacks: "", body: clot.glow.nothing() }
 }
 
 /// How a block state looks, whatever stands around it, and what it does to light.
@@ -561,7 +567,48 @@ pub fn shape_with(mut l: Library, text: str, detail: str) -> Shape fails { clot.
         for p in clot.state.parse("x[$a]").props { s.props.push(p.clone()) }
     }
     out.body = clot.glow.body(s, out)
+    out.veil = veils(out.id)
+    out.halts = halts(mut l, out)?
     out
+}
+
+/// The blocks of the game's classes `HalfTransparentBlock` and `LeavesBlock`, which it names in its code only.
+priv fn veils(id: str) -> bool {
+    id.ends_with("_leaves") || id.ends_with("stained_glass") || id.ends_with("copper_grate")
+        || id is "glass" | "tinted_glass" | "ice" | "frosted_ice" | "brittle_ice" | "slime_block" | "honey_block"
+}
+
+/// Adds the blocks of a tag, and those of the tags that it names. A tag that the jar lacks adds nothing.
+priv fn tagged(jar: clot.jar.Jar, name: str, mut out: Map<str, bool>, deep: u64) fails { clot.assets.Error } {
+    let path = "data/minecraft/tags/block/$name.json"
+    if deep > 8 || !jar.has(path) { return }
+    let json = clot.assets.bytes(jar, path)?
+    let listed = names(json) catch { _ => fail clot.assets.Error.Damaged { path: path.clone() } }
+    for n in listed {
+        let id = n.replace("#", "").replace("minecraft:", "")
+        if n.starts_with("#") { tagged(jar, id, mut out, deep + 1)? } else { out.insert(move id, true) }
+    }
+}
+
+priv fn names(json: [u8]) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = []
+    let at = std.json.Cursor.new(json).field("values")?
+    while at.next_elem()? is .Some(e) { out.push(e.as_str()?) }
+    out
+}
+
+priv fn halts(mut l: Library, s: Shape) -> bool fails { clot.assets.Error } {
+    if l.halting is .None {
+        let out: Map<str, bool> = Map.new()
+        tagged(l.jar, "blocks_fluid_flow", mut out, 0)?
+        l.halting = .Some(move out)
+    }
+    if l.halting is .Some(set) {
+        if set.len() > 0 { return set.lookup(s.id) is .Some(_) }
+    }
+    // Without tags, as for the slope: what fills a side of its block.
+    for side in s.fills { if side { return true } }
+    false
 }
 
 priv fn looks(mut l: Library, text: str, detail: str) -> Shape fails { clot.assets.Error } {
@@ -668,7 +715,10 @@ priv fn looks(mut l: Library, text: str, detail: str) -> Shape fails { clot.asse
     out
 }
 
-/// The texture of water or lava.
-pub fn fluid_texture(mut l: Library, lava: bool) -> u64 fails { clot.assets.Error } {
-    if lava { texture(mut l, "block/lava_still", WHITE)? } else { texture(mut l, "block/water_still", l.colours.water)? }
+/// The textures of water or lava: still, flowing, and what shows beside glass and leaves. Lava has no overlay of its own.
+pub fn fluid_textures(mut l: Library, lava: bool) -> [u64; 3] fails { clot.assets.Error } {
+    let (name, tint) = if lava { ("block/lava", WHITE) } else { ("block/water", l.colours.water) }
+    let still = texture(mut l, "${name}_still", tint)?
+    let flow = texture(mut l, "${name}_flow", tint)?
+    [still, flow, if lava { flow } else { texture(mut l, "${name}_overlay", tint)? }]
 }

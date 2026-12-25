@@ -31,7 +31,12 @@ out.
   (1 - temperature) x 255 and row (1 - downfall x temperature) x 255, both from 0 to 1. Dark forests darken their
   grass, swamps have a colour of their own. Items in frames keep theirs, as in the game.
 - Water and lava slope where they flow, by the rule of the game. At the edge of the file they stay flat, as nobody knows
-  what comes next. All of it has the texture of still water; in the game streaks run along the flow.
+  what comes next.
+- Their textures lie as in 26.4.1. The top has the still one where the fluid stands, and else half of the flowing one,
+  turned the way of the flow; the sides always have the flowing one, running down, and water the overlay beside glass,
+  ice, leaves and the like. What stops a flow is in the game's tag `blocks_fluid_flow`, read from the jar. Which blocks
+  show the overlay is in its code, so `src/models/bake.blood` names them.
+- Animated textures show their first picture.
 - Glass and water are drawn last, far ones first, each mixed with what is behind it. Water takes away more of it the
   longer the way through the water is, so a map shows where a lake is deep.
 

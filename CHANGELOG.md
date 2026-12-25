@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Water and lava that flow look as in the game: streaks run along the flow on top and down the sides, and beside glass and
+  leaves water has its overlay. Waterfalls are no longer smooth tubes.
+
 ## 0.4.0
 
 - Large edits of tall builds are fast again: 0.3.0 looked through all changed layers at each step down a column, which made

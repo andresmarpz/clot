@@ -661,9 +661,36 @@ priv fn slopes(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64) -> [f32; 4
     out
 }
 
-/// Water and lava, with a slope where they flow.
+/// The way along x and z in which a fluid flows at a cell, of length 1, by the rule of the game (`FlowingFluid.getFlow`):
+/// towards what stands lower beside it, or lies lower below what is empty beside it. Both are 0 where it stands. Beyond
+/// the edge of the build nobody knows what there is. What pulls a fall down doesn't turn its texture.
+priv fn flow(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64) -> (f32, f32) {
+    let way: (f64, f64) = (0.0, 0.0)
+    for side in 2u64..6 {
+        let d = step(side)
+        let i = x + d.0
+        let k = z + d.2
+        if i < 0 || k < 0 || i >= s.size[0].to_i64() || k >= s.size[2].to_i64() { continue }
+        let next = s.shapes[s.at(i, y, k).to_u64()]
+        let drop: f32 = 0.0
+        if same_fluid(me.fluid, next.fluid) {
+            drop = me.height - next.height
+        } else if next.fluid is .None && !next.halts {
+            let under = s.shapes[s.at(i, y - 1, k).to_u64()]
+            if same_fluid(me.fluid, under.fluid) { drop = me.height - (under.height - clot.bake.FULL_FLUID) }
+        }
+        way.0 += d.0.to_f64() * drop.to_f64()
+        way.1 += d.2.to_f64() * drop.to_f64()
+    }
+    let long = (way.0 * way.0 + way.1 * way.1).sqrt()
+    if long < 0.000_1 { return (0.0, 0.0) }
+    ((way.0 / long).to_f32(), (way.1 / long).to_f32())
+}
+
+/// Water and lava, with a slope where they flow. `skins` are the still texture, the flowing one and the overlay. The top
+/// has the flowing one turned along the flow, if there is one; the sides always have it, or the overlay, running down.
 @inline(always)
-priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, texture: u64, mut quads: clot.mesh.Packer, mut panes: Glazer, light: clot.light.Field, hour: clot.hour.Hour) {
+priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, skins: [u64; 3], mut quads: clot.mesh.Packer, mut panes: Glazer, light: clot.light.Field, hour: clot.hour.Hour) {
     let glow = clot.light.Sample { shade: 1.0, lamp: 15.0, sky: 15.0 }
     if !hour.flat { glow = light.on_fluid(light.over(s), x, y, z) }
     let at = math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32())
@@ -679,7 +706,8 @@ priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, texture: u64
         if me.covers[side] { continue }
         // A little inside, so that it never fights with the side of a block in the same cell. Only inwards: a face that
         // is smaller than its cell leaves a seam to the next one.
-        let f = clot.bake.cuboid(math.Vec3.ZERO, math.Vec3.ONE, side, texture)
+        let f = clot.bake.cuboid(math.Vec3.ZERO, math.Vec3.ONE, side, skins[0])
+        if side > 1 { f.texture = if next.veil { skins[2] } else { skins[1] } }
         if side != 0 && !deep {
             if high is .None { high = .Some(slopes(s, me, x, y, z)) }
             let to = high ?? [1.0, 1.0, 1.0, 1.0]
@@ -688,8 +716,28 @@ priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, texture: u64
                 if k.y < 0.5 { continue }
                 let h = to[(if k.x > 0.5 { 1u64 } else { 0u64 }) + (if k.z > 0.5 { 2u64 } else { 0u64 })]
                 f.corners[i].at.y = h
-                // The texture of a side is cut, not squeezed.
-                if side > 1 { f.corners[i].v += 1.0 - h }
+            }
+        }
+        if side == 0 {
+            for i in 0u64..4 { f.corners[i].v = f.corners[i].at.z }
+        } else if side == 1 {
+            let (fx, fz) = flow(s, me, x, y, z)
+            if fx != 0.0 || fz != 0.0 {
+                f.texture = skins[1]
+                // Half of the texture, turned so that it runs along the flow.
+                for i in 0u64..4 {
+                    let a = f.corners[i].at.x - 0.5
+                    let b = f.corners[i].at.z - 0.5
+                    f.corners[i].u = 0.5 + (fz * a - fx * b) * 0.5
+                    f.corners[i].v = 0.5 + (fx * a + fz * b) * 0.5
+                }
+            }
+        } else {
+            // The first two corners of a side are its left ones. The game lays the texture from right to left, half of it
+            // wide, and cuts it by the height.
+            for i in 0u64..4 {
+                f.corners[i].u = if i < 2 { 0.5 } else { 0.0 }
+                f.corners[i].v = (1.0 - f.corners[i].at.y) * 0.5
             }
         }
         let inwards = math.Vec3.new((0 - d.0).to_f32(), (0 - d.1).to_f32(), (0 - d.2).to_f32()).scale(0.001)
@@ -792,7 +840,7 @@ struct Slab {
 }
 
 /// The faces of a part: the rows from `first` up to `last` of layer `y`.
-priv fn Scene.slab(s: Scene, clear: Vec<bool>, numbers: Vec<u64>, water: u64, lava: u64, part: u64, y: i64, first: i64, last: i64, light: clot.light.Field, hour: clot.hour.Hour) -> Slab {
+priv fn Scene.slab(s: Scene, clear: Vec<bool>, numbers: Vec<u64>, water: [u64; 3], lava: [u64; 3], part: u64, y: i64, first: i64, last: i64, light: clot.light.Field, hour: clot.hour.Hour) -> Slab {
     let out = clot.mesh.Packer.new()
     let panes = Glazer.new()
     let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
@@ -928,12 +976,12 @@ priv fn Scene.lay_out(s: Scene, mut d: Drawing, top: u64, number: u64) {
 /// nothing farther than `RIM` blocks away: beyond the rim of the grid there would be nothing to ask. New parts get the
 /// number of the drawing as their stamp.
 pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Field, hour: clot.hour.Hour, mut d: Drawing, changed: Option<Vec<bool>>, number: u64) needs { std.tasks.Tasks } fails { clot.assets.Error } {
-    let water: Option<u64> = .None
-    let lava: Option<u64> = .None
+    let water: Option<[u64; 3]> = .None
+    let lava: Option<[u64; 3]> = .None
     for i in 0..s.shapes.len() {
         if s.counts[i] == 0 { continue }
-        if s.shapes[i].fluid is .Water && water is .None { water = .Some(clot.bake.fluid_texture(mut l, false)?) }
-        if s.shapes[i].fluid is .Lava && lava is .None { lava = .Some(clot.bake.fluid_texture(mut l, true)?) }
+        if s.shapes[i].fluid is .Water && water is .None { water = .Some(clot.bake.fluid_textures(mut l, false)?) }
+        if s.shapes[i].fluid is .Lava && lava is .None { lava = .Some(clot.bake.fluid_textures(mut l, true)?) }
     }
     let top = if s.cut < s.size[1].to_i64() { s.cut + 1 } else { s.size[1].to_i64() }
     let across = across_of(s.size)
@@ -994,7 +1042,7 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
         numbers.push(faces)
         for ways in shape.parts { for w in ways { faces += w.faces.len() } }
     }
-    let made = std.tasks.par_map_dynamic(stale, 1) { i => s.slab(clear, numbers, water ?? 0, lava ?? 0, i, (i / across).to_i64(), (i % across * DEEP).to_i64(), std.num.min((i % across + 1) * DEEP, s.size[2]).to_i64(), light, hour) }
+    let made = std.tasks.par_map_dynamic(stale, 1) { i => s.slab(clear, numbers, water ?? [0, 0, 0], lava ?? [0, 0, 0], i, (i / across).to_i64(), (i % across * DEEP).to_i64(), std.num.min((i % across + 1) * DEEP, s.size[2]).to_i64(), light, hour) }
     let more = clot.mesh.Packer.new()
     let clearer = Glazer.new()
     settle(s, clear, mut more, mut clearer, light, hour)
@@ -1019,7 +1067,7 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
     d.size = s.size
     d.low = all.0
     d.high = all.1
-    d.water = water
+    d.water = if water is .Some(skins) { .Some(skins[0]) } else { .None }
     let moved: Vec<bool> = Vec.filled(s.size[2], false)
     d.columns = s.columns(std.num.max(top, 0), if d.anew { [] } else { move columns }, was, old, mut moved)
     if d.anew || was != s.size { moved = [] }

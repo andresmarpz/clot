@@ -11,6 +11,10 @@ priv fn jar() -> Vec<u8> fails { zip.Error, image.Error } {
     out.put("version.json", std.bytes.of_str("{\"world_version\":4242}"), .Stored)?
     out.put("assets/minecraft/textures/block/white.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [160, 128, 80, 255] })?, .Stored)?
     out.put("assets/minecraft/textures/block/water_still.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [160, 128, 80, 255] })?, .Stored)?
+    // Each quarter another colour, so that a picture tells how these lie.
+    let quarters: Vec<u8> = [200, 40, 40, 255, 40, 200, 40, 255, 40, 40, 200, 255, 200, 200, 40, 255]
+    out.put("assets/minecraft/textures/block/water_flow.png", image.png_encode(image.Image { w: 2, h: 2, pixels: quarters.clone() })?, .Stored)?
+    out.put("assets/minecraft/textures/block/water_overlay.png", image.png_encode(image.Image { w: 4, h: 1, pixels: move quarters })?, .Stored)?
     out.put("assets/minecraft/textures/block/clear.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [60, 90, 200, 120] })?, .Stored)?
     // Spaces alone, so that words on signs can be drawn: they stay blank.
     json(mut out, "font/default", "{'providers':[{'type':'space','advances':{' ':4}}]}")?
@@ -402,7 +406,7 @@ test "after edits a picture drawn over the last one is the same as one drawn fro
                 1 => "fill $x,$y,$z glowstone"
                 2 => "fill $x..${x + 3},0..$y,$z..${z + 2} air"
                 3 => "fill $x,1..$y,$z oak_planks"
-                4 => "fill $x..${x + 2},1,$z..${z + 2} water"
+                4 => "fill $x..${x + 2},1,$z..${z + 2} water[level=${dice[0] / 30 % 8}]"
                 5 => "fill $x,$y,$z glass"
                 6 => "fill $x..${x + 4},$y,$z oak_fence"
                 7 => "fill $x..${x + 3},1..$y,$z air"
@@ -419,6 +423,27 @@ test "after edits a picture drawn over the last one is the same as one drawn fro
             }
         }
         assert std.text.join(wrong, "\n") == ""
+    }
+}
+
+/// A change beside water, or below a place beside it, turns its flow and its sides, also in another part of the drawing:
+/// the parts are 16 rows each, and these cells lie at the seam of two.
+test "after a change beside a fluid its faces are those of a build drawn from nothing" {
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+        let steps = clot.steps.Steps.new()
+        let args: Vec<str> = ["--size", "160x120", "--fine", "1", "--from", "14,9,24", "--to", "4,1,15", "--flat"]
+        let s = studio()?
+        s.edit("fill 0..31,0,0..31 stone\nfill 0..8,1,0..31 stone\nfill 4,2,15 water\nfill 0,4,0 stone")?
+        let _ = s.look(args, mut steps)?
+        for line in ["fill 4,2,16 water[level=6]", "fill 4,2,16 stone", "fill 4,2,16 glass", "fill 4,2,16 air", "fill 4,1,16 water", "fill 4,1,16 stone", "fill 4,1,16 water", "fill 4,2,16 glass", "undo", "fill 5,2,15 water[level=2]", "fill 3,2,15 water[level=4]"] {
+            s.edit(line)?
+            let t = studio()?
+            t.build = s.build.clone()
+            t.change = 2
+            assert s.look(args, mut steps)?.0.colour == t.look(args, mut steps)?.0.colour
+            let faces = unlike(s.held.drawing, t.held.drawing)
+            assert faces.len() == 0
+        }
     }
 }
 
@@ -574,6 +599,8 @@ test "the graphics card draws what the processor draws" {
         provide { std.tasks.PoolTasks, clot.win.Kernel, clot.win.Call, clot.gpu.Direct } {
             let s = studio()?
             s.edit("fill 0..9,0,0..9 stone\nball 4,4,4 3 oak_planks hollow\nfill 8,1..3,8 glowstone\nroof 0..4,1,6..9 oak_stairs x\nfill 7,1,1..3 oak_fence")?
+            // Water that flows in several ways, whose texture lies turned, beside glass too.
+            s.edit("fill 0,1,0 water\nfill 1,1,0 water[level=2]\nfill 0,1,1 water[level=3]\nfill 1,1,1 water[level=5]\nfill 2,1,0 glass")?
             s.hurry()
             if s.fast {
                 for more in ["--view south-east", "--view top", "--time night", "--flat --fov 60"] {

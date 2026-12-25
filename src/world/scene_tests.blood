@@ -117,3 +117,168 @@ test "the outline has each corner of the lowest and highest blocks of the column
     got.sort()
     assert got == want
 }
+
+/// A pond with a game that has the textures of water and lava, glass, and the tag of what stops a flow.
+priv fn sea(size: [i64; 3], move cells: Vec<str>) -> (clot.bake.Library, Scene) fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+    let jar = zip.Archive.new()
+    let n: u8 = 0
+    for name in ["white", "water_still", "water_flow", "water_overlay", "lava_still", "lava_flow", "clear"] {
+        n += 30
+        let alpha: u8 = if name == "white" || name.starts_with("lava") { 255 } else { 120 }
+        jar.put("assets/minecraft/textures/block/$name.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [n, n, n, alpha] })?, .Stored)?
+    }
+    let f = "{'texture':'#all'}"
+    for (model, all) in [("full", "white"), ("clear", "clear")] {
+        let text = "{'textures':{'all':'block/$all'},'elements':[{'from':[0,0,0],'to':[16,16,16],'faces':{'down':$f,'up':$f,'north':$f,'south':$f,'west':$f,'east':$f}}]}"
+        jar.put("assets/minecraft/models/block/$model.json", std.bytes.of_str(text.replace("'", "\"")), .Stored)?
+    }
+    for (name, model) in [("stone", "full"), ("glass", "clear"), ("oak_sign", "clear")] {
+        jar.put("assets/minecraft/blockstates/$name.json", std.bytes.of_str("{'variants':{'':{'model':'block/$model'}}}".replace("'", "\"")), .Stored)?
+    }
+    for (name, list) in [("blocks_fluid_flow", "'#minecraft:solid','oak_sign'"), ("solid", "'minecraft:stone','minecraft:glass'")] {
+        jar.put("data/minecraft/tags/block/$name.json", std.bytes.of_str("{'values':[$list]}".replace("'", "\"")), .Stored)?
+    }
+    let b = clot.sample.begin()
+    clot.sample.put_region(mut b, "one", [0, 0, 0], size, cells)
+    let l = clot.bake.Library.new(clot.assets.open(jar.to_bytes())?)
+    let s = build(mut l, clot.litematic.read(clot.sample.close(mut b))?, 99)?
+    (move l, move s)
+}
+
+priv fn way(size: [i64; 3], move cells: Vec<str>, x: i64, y: i64, z: i64) -> (f32, f32) fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+    let (_, s) = sea(size, move cells)?
+    flow(s, s.shapes[s.at(x, y, z).to_u64()], x, y, z)
+}
+
+priv fn flows(got: (f32, f32), x: f32, z: f32) -> bool { near(got.0, x) && near(got.1, z) }
+
+test "water flows towards what stands lower beside it, or lies lower below what is empty beside it" {
+    provide { std.tasks.PoolTasks } {
+        // Heights 8/9, 6/9 and 4/9: the middle one rises by 2/9 to the west and drops by 2/9 to the east.
+        assert flows(way([3, 1, 1], ["water", "water[level=2]", "water[level=4]"], 1, 0, 0)?, 1.0, 0.0)
+        // From 6/9, 2/9 down to the east and 1/9 to the south: (2, 1) over the root of 5.
+        assert flows(way([2, 1, 2], ["water[level=2]", "water[level=4]", "water[level=3]", "water"], 0, 0, 0)?, 0.894_427, 0.447_214)
+        assert flows(way([3, 1, 1], ["water", "water", "water"], 1, 0, 0)?, 0.0, 0.0)
+        // A fall is as high as a source, and lava is not water.
+        assert flows(way([2, 1, 1], ["water", "water[level=8]"], 0, 0, 0)?, 0.0, 0.0)
+        assert flows(way([2, 1, 1], ["water[level=2]", "lava[level=6]"], 0, 0, 0)?, 0.0, 0.0)
+        // Beside a drop: empty to the west with water below it, unless a block that the tag names is there.
+        assert flows(way([2, 2, 1], ["water", "stone", "air", "water"], 1, 1, 0)?, -1.0, 0.0)
+        assert flows(way([2, 2, 1], ["water", "stone", "stone", "water"], 1, 1, 0)?, 0.0, 0.0)
+        assert flows(way([2, 2, 1], ["water", "stone", "oak_sign", "water"], 1, 1, 0)?, 0.0, 0.0)
+        assert flows(way([2, 2, 1], ["stone", "stone", "air", "water"], 1, 1, 0)?, 0.0, 0.0)
+        // Beyond the edge of the file nobody knows what there is.
+        assert flows(way([1, 1, 1], ["water[level=5]"], 0, 0, 0)?, 0.0, 0.0)
+    }
+}
+
+/// The faces of the cell at x and z, each with the side that it looks to as far as these tests need it: 0 down, 1 up,
+/// 2 for a side.
+priv fn faces(size: [i64; 3], move cells: Vec<str>, x: f32, z: f32) -> (clot.bake.Library, Vec<(u64, clot.quad.Quad)>) needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+    let (l, s) = sea(size, move cells)?
+    let d = s.draw(mut l)?
+    let all: Vec<clot.quad.Quad> = []
+    for p in d.panes { all.append_cloned(p.faces.unpack()) }
+    all.append_cloned(d.flat())
+    let out: Vec<(u64, clot.quad.Quad)> = []
+    for q in all {
+        if q.kind == .Clear { continue }
+        let k = q.corners
+        let low = k[0].at.min(k[1].at).min(k[2].at).min(k[3].at)
+        let high = k[0].at.max(k[1].at).max(k[2].at).max(k[3].at)
+        let middle = low.add(high).scale(0.5)
+        if middle.x < x || middle.x > x + 1.0 || middle.z < z || middle.z > z + 1.0 { continue }
+        let side: u64 = if high.y < 0.01 { 0 } else if high.x - low.x > 0.5 && high.z - low.z > 0.5 { 1 } else { 2 }
+        out.push((side, q))
+    }
+    (move l, move out)
+}
+
+/// Whether the texture lies at these places of it at the corners that are north-west, south-west, south-east and
+/// north-east of the block.
+priv fn lies(q: clot.quad.Quad, want: [(f32, f32); 4]) -> bool {
+    let all = true
+    for k in q.corners {
+        let east = k.at.x - k.at.x.floor() > 0.5 || k.at.x.round() > 0.5
+        let south = k.at.z.round() > 0.5
+        let n: u64 = if !east && !south { 0 } else if !east { 1 } else if south { 2 } else { 3 }
+        all = all && near(k.u, want[n].0) && near(k.v, want[n].1)
+    }
+    all
+}
+
+test "the top has the still texture where water stands, and half of the flowing one, turned, where it flows" {
+    provide { std.tasks.PoolTasks } {
+        let (l, out) = faces([1, 1, 1], ["water"], 0.0, 0.0)?
+        let skins = clot.bake.fluid_textures(mut l, false)?
+        assert skins[0] != skins[1] && skins[1] != skins[2] && skins[0] != skins[2]
+        for f in out {
+            if f.0 == 1 { assert f.1.texture == skins[0] && lies(f.1, [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)]) }
+            // The bottom lies as the top does.
+            if f.0 == 0 { assert f.1.texture == skins[0] && lies(f.1, [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)]) }
+        }
+        // Southward: v grows the way it flows.
+        let (l2, south) = faces([1, 1, 2], ["water[level=2]", "water[level=4]"], 0.0, 0.0)?
+        let flowing = clot.bake.fluid_textures(mut l2, false)?[1]
+        let tops = 0u64
+        for f in south {
+            if f.0 != 1 { continue }
+            tops += 1
+            assert f.1.texture == flowing && lies(f.1, [(0.25, 0.25), (0.25, 0.75), (0.75, 0.75), (0.75, 0.25)])
+        }
+        assert tops == 1
+        // Along (2, 1) over the root of 5: the north-west corner is at 0.5 + 1 and 0.5 - 3 of a quarter of that.
+        let (_, slant) = faces([2, 1, 2], ["water[level=2]", "water[level=4]", "water[level=3]", "water"], 0.0, 0.0)?
+        for f in slant {
+            if f.0 == 1 { assert lies(f.1, [(0.611_803, 0.164_590), (0.388_197, 0.611_803), (0.835_410, 0.835_410), (0.941_246, 0.388_197)]) || lies(f.1, [(0.611_803, 0.164_590), (0.164_590, 0.388_197), (0.388_197, 0.835_410), (0.835_410, 0.611_803)]) }
+        }
+    }
+}
+
+test "the sides have the flowing texture, running down and cut by the height, and the overlay beside glass" {
+    provide { std.tasks.PoolTasks } {
+        // Alone in its file it stands 8/9 high at all corners, so a side begins half of 1/9 down the texture.
+        let (l, out) = faces([1, 1, 1], ["water"], 0.0, 0.0)?
+        let skins = clot.bake.fluid_textures(mut l, false)?
+        let sides = 0u64
+        for f in out {
+            if f.0 != 2 { continue }
+            sides += 1
+            assert f.1.texture == skins[1]
+            let k = f.1.corners
+            // Top left, bottom left, bottom right, top right, seen from outside: from the right to the left of the texture.
+            let want: [(f32, f32); 4] = [(0.5, 0.055_556), (0.5, 0.5), (0.0, 0.5), (0.0, 0.055_556)]
+            for i in 0u64..4 { assert near(k[i].u, want[i].0) && near(k[i].v, want[i].1) }
+        }
+        assert sides == 4
+        for (beside, over) in [("glass", true), ("oak_sign", false)] {
+            let (l, out) = faces([2, 1, 1], ["water", beside.clone()], 0.0, 0.0)?
+            let skins = clot.bake.fluid_textures(mut l, false)?
+            let east = 0u64
+            for f in out {
+                if f.0 != 2 || f.1.kind != .Water || f.1.corners[0].at.x < 0.9 || f.1.corners[2].at.x < 0.9 { continue }
+                east += 1
+                assert f.1.texture == if over { skins[2] } else { skins[1] }
+            }
+            assert east == 1
+        }
+        let (l2, lava) = faces([1, 1, 2], ["lava[level=2]", "lava[level=4]"], 0.0, 0.0)?
+        let molten = clot.bake.fluid_textures(mut l2, true)?
+        assert molten[2] == molten[1]
+        for f in lava { assert f.1.texture == if f.0 == 0 { molten[0] } else { molten[1] } }
+    }
+}
+
+test "flowing water and its overlay have the colour of the biome, as still water has" {
+    let (l, _) = sea([1, 1, 1], ["air"])?
+    let plain = clot.bake.fluid_textures(mut l, false)?
+    // Red alone.
+    l.colours.water = 0x0000ff
+    let other = clot.bake.fluid_textures(mut l, false)?
+    for i in 0u64..3 { assert other[i] != plain[i] && l.textures[other[i]].texels[0] & 0xffff00 == 0 }
+}
+
+test "the tag of the game says what stops a flow, with the tags that it names" {
+    let (l, _) = sea([1, 1, 1], ["air"])?
+    for (name, halts) in [("stone", true), ("glass", true), ("oak_sign", true), ("air", false)] { assert clot.bake.shape(mut l, name)?.halts == halts }
+}
