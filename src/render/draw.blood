@@ -466,7 +466,7 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
     h.touched = near
     // The entities are the last part. If another one came, or went, the sun looks at all again.
     let beings = if h.drawing.quads.len() > 0 { h.drawing.quads[h.drawing.quads.len() - 1].clone() } else { clot.mesh.Mesh.new() }
-    if off { h.drawing.deep = clot.scene.WHOLE }
+    if off { h.drawing.deep = clot.scene.rows_once(s.size) }
     s.draw_over(mut l, light, hour, mut h.drawing, changed, h.number)?
     if !same_places(beings, h.drawing.quads[h.drawing.quads.len() - 1]) { near = .None }
     if o.dark {

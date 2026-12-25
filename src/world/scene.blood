@@ -91,8 +91,7 @@ pub struct Drawing {
     /// began with no parts at all instead. Whoever has looked empties `gone`.
     pub gone: Vec<Part>
     pub anew: bool
-    /// Rows that a part has at most. `DEEP` for a drawing that edits will change. For one picture it can be `WHOLE`:
-    /// each part has shapes and tones of its own, and a layer in one holds most of them once, in far less room.
+    /// Rows that a part has at most. `DEEP` for a drawing that edits will change, `rows_once` for one picture.
     pub deep: u64
 }
 
@@ -105,8 +104,13 @@ pub struct Part {
 
 /// Rows of a part.
 const DEEP: u64 = 16
-/// All rows of a layer: more than any build has.
-pub const WHOLE: u64 = 1_048_576
+/// Cells of a part for one picture.
+const PART: u64 = 32_768
+
+/// Rows of a part for one picture. Each part has shapes and tones of its own, so large ones hold most of them once, in
+/// far less room. But one core makes a part: a wide, low build in whole layers would leave the others without work.
+pub fn rows_once(size: [u64; 3]) -> u64 { std.num.max(PART / std.num.max(size[0], 1), DEEP) }
+
 /// The box around nothing.
 const NO_BOX: ([i64; 3], [i64; 3]) = ([std.i64.MAX, std.i64.MAX, std.i64.MAX], [0, 0, 0])
 

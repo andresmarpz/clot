@@ -290,7 +290,7 @@ test "a drawing with a layer in one part has the same faces in the same order as
         let (l, s) = sea([5, 2, 40], move cells)?
         let few = nothing_drawn()
         let one = nothing_drawn()
-        one.deep = WHOLE
+        one.deep = rows_once(s.size)
         s.draw_over(mut l, clot.light.none(), clot.hour.flat(), mut few, .None, 1)?
         s.draw_over(mut l, clot.light.none(), clot.hour.flat(), mut one, .None, 1)?
         assert one.quads.len() == 3 && few.quads.len() == 7 && one.count() == few.count() && one.count() > 0
@@ -307,4 +307,10 @@ test "a drawing with a layer in one part has the same faces in the same order as
         assert near.len() == whole.len() && near.len() > 0
         for i in 0..near.len() { for k in 0u64..4 { assert near.quad(i).corners[k].at == whole.quad(i).corners[k].at } }
     }
+}
+
+test "parts for one picture are large, but a wide layer is shared among cores" {
+    assert rows_once([128, 90, 200]) == 256
+    assert rows_once([700, 3, 700]) == 46
+    assert rows_once([9000, 1, 9000]) == DEEP && rows_once([0, 0, 0]) > 0
 }
