@@ -505,17 +505,82 @@ priv fn texel_at(at: i64, last: i64) -> i64 {
     if at < 0 { 0 } else if at > last { last } else { at }
 }
 
+/// The first pixel whose middle is at `from` or after it, and the last one at or before `to`, in 1/SUB pixels. Only
+/// middles are asked, so what lies between two of them has no pixel at all.
+@inline(always)
+priv fn first_at(from: i64) -> i64 { (from + SUB / 2 - 1) >> 8 }
+
+@inline(always)
+priv fn last_at(to: i64) -> i64 { (to - SUB / 2) >> 8 }
+
+/// Pixels of a row up to which the edges are stepped over one by one.
+const SCAN: i64 = 12
+
+/// The pixels [from, to) of a row, within [left, right), that are inside all three edges: the values at pixel 0 and what
+/// one pixel adds. Most triangles are a few pixels wide, where to step is far quicker than the divisions of `narrow`.
+@inline(always)
+priv fn span(e0: i64, e1: i64, e2: i64, s0: i64, s1: i64, s2: i64, left: i64, right: i64) -> (i64, i64) {
+    let from = left
+    let to = right
+    if right - left > SCAN {
+        narrow(e0, s0, mut from, mut to)
+        narrow(e1, s1, mut from, mut to)
+        narrow(e2, s2, mut from, mut to)
+        return (from, to)
+    }
+    let a = e0 + s0 * left
+    let b = e1 + s1 * left
+    let c = e2 + s2 * left
+    // The sign of the three together is that of any of them.
+    while from < right && (a | b | c) < 0 {
+        a += s0
+        b += s1
+        c += s2
+        from += 1
+    }
+    to = from
+    while to < right && (a | b | c) >= 0 {
+        a += s0
+        b += s1
+        c += s2
+        to += 1
+    }
+    (from, to)
+}
+
 /// Draws the part of a triangle that lies in a band of a picture of `w` by `h`.
 priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot, t: clot.picture.Texture, q: Skin, back: bool, lit: bool, sun: Sun, first: bool, clip: [i64; 4]) {
     let light = q.light
     let kind = q.kind
     let twice = edge(a, b, d.x, d.y)
     if twice <= 0 { return }
-    let top = std.num.max(floor_div(std.num.min(a.y, std.num.min(b.y, d.y)), SUB), clip[1])
-    let end = std.num.min(floor_div(std.num.max(a.y, std.num.max(b.y, d.y)), SUB) + 1, clip[3])
-    let left = std.num.max(floor_div(std.num.min(a.x, std.num.min(b.x, d.x)), SUB), 0)
-    let right = std.num.min(floor_div(std.num.max(a.x, std.num.max(b.x, d.x)), SUB) + 1, w.to_i64())
+    let top = std.num.max(first_at(std.num.min(a.y, std.num.min(b.y, d.y))), clip[1])
+    let end = std.num.min(last_at(std.num.max(a.y, std.num.max(b.y, d.y))) + 1, clip[3])
+    let left = std.num.max(first_at(std.num.min(a.x, std.num.min(b.x, d.x))), 0)
+    let right = std.num.min(last_at(std.num.max(a.x, std.num.max(b.x, d.x))) + 1, w.to_i64())
     if top >= end || left >= right { return }
+    // What the three edges are at pixel 0 of the first row, and what a pixel and a row add.
+    let half = SUB / 2
+    let s0 = (a.y - b.y) * SUB
+    let s1 = (b.y - d.y) * SUB
+    let s2 = (d.y - a.y) * SUB
+    let e0 = edge(a, b, half, top * SUB + half) + bias(a, b)
+    let e1 = edge(b, d, half, top * SUB + half) + bias(b, d)
+    let e2 = edge(d, a, half, top * SUB + half) + bias(d, a)
+    let r0x = (b.x - a.x) * SUB
+    let r1x = (d.x - b.x) * SUB
+    let r2x = (a.x - d.x) * SUB
+    // Rows without a pixel come first, and a triangle may have no other.
+    let y = top
+    while y < end {
+        let (from, to) = span(e0, e1, e2, s0, s1, s2, left, right)
+        if std.num.max(from, clip[0]) < std.num.min(to, clip[2]) { break }
+        e0 += r0x
+        e1 += r1x
+        e2 += r2x
+        y += 1
+    }
+    if y >= end { return }
     let area = twice.to_f32() / (SUB * SUB).to_f32()
     let near = plane_of(a, b, d, a.near, b.near, d.near, area)
     let front = plane_of(a, b, d, a.front, b.front, d.front, area)
@@ -527,10 +592,6 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
         for i in 0u64..(if shone { 6 } else { 3 }) { rest[i] = plane_of(a, b, d, a.more[i + 2], b.more[i + 2], d.more[i + 2], area) }
     }
     let beam = clot.vec.scale(sun.beam, q.sun)
-    let half = SUB / 2
-    let s0 = (a.y - b.y) * SUB
-    let s1 = (b.y - d.y) * SUB
-    let s2 = (d.y - a.y) * SUB
     let across = t.w >> q.level
     let down = t.h >> q.level
     let tw = across.to_f32()
@@ -540,24 +601,24 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
     let from_small = if q.level == 0 { 0u64 } else { t.begins(q.level) }
     let texels = if q.level == 0 { t.texels.view_of() } else { t.small.view_of()[from_small..from_small + across * down] }
     let written: u64 = 0
-    for y in top..end {
-        let py = y * SUB + half
-        let from = left
-        let to = right
-        narrow(edge(a, b, half, py) + bias(a, b), s0, mut from, mut to)
-        narrow(edge(b, d, half, py) + bias(b, d), s1, mut from, mut to)
-        narrow(edge(d, a, half, py) + bias(d, a), s2, mut from, mut to)
+    while y < end {
+        let (from, to) = span(e0, e1, e2, s0, s1, s2, left, right)
+        e0 += r0x
+        e1 += r1x
+        e2 += r2x
+        let row_y = y
+        y += 1
         // As in `cover`, the numbers count from where the row begins without the clip, so that they are the same.
         let first_x = std.num.max(from, clip[0])
         let last = std.num.min(to, clip[2])
         if first_x >= last { continue }
         let skip = (first_x - from).to_u64()
-        let row = (y - c.top).to_u64() * w
+        let row = (row_y - c.top).to_u64() * w
         let begin = row + first_x.to_u64()
         let stop = row + last.to_u64()
         let depth = c.depth.slice_mut(begin, stop)
         let colour = c.colour.slice_mut(begin, stop)
-        let fy = y.to_f32()
+        let fy = row_y.to_f32()
         let fx = from.to_f32()
         let n0 = near.base + near.dy * fy + near.dx * fx
         let f0 = front.base + front.dy * fy + front.dx * fx
@@ -596,7 +657,7 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
                     } else if kind == .Clear {
                         colour[i] = clot.picture.mix(colour[i], seen, 255 - alpha)
                     } else if !back {
-                        let way = step_of((l.ahead(depth[i]) - l.ahead(f)) * l.aslant(w, h, first_x + i.to_i64(), y))
+                        let way = step_of((l.ahead(depth[i]) - l.ahead(f)) * l.aslant(w, h, first_x + i.to_i64(), row_y))
                         colour[i] = clot.picture.mix(colour[i], light_of(seen, l.glow[way]), (255 - alpha) * l.keep[way] >> 8)
                     }
                 } else if kind == .Solid {
@@ -605,7 +666,7 @@ priv fn triangle(mut c: Band, w: u64, h: u64, l: Lens, a: Spot, b: Spot, d: Spot
                     colour[i] = clot.picture.mix(colour[i], light_of(texel, light), 255 - alpha)
                 } else if !back {
                     // What is behind the water's skin is where the water ends, or the first thing that lies in it.
-                    let way = step_of((l.ahead(depth[i]) - l.ahead(f)) * l.aslant(w, h, first_x + i.to_i64(), y))
+                    let way = step_of((l.ahead(depth[i]) - l.ahead(f)) * l.aslant(w, h, first_x + i.to_i64(), row_y))
                     colour[i] = clot.picture.mix(colour[i], light_of(texel, light * l.glow[way] >> 8), (255 - alpha) * l.keep[way] >> 8)
                 }
                 depth[i] = f
@@ -835,9 +896,12 @@ priv fn prepare<L: clot.mesh.Faces>(lists: Vec<L>, list: u64, first: u64, h: u64
             near = std.f32.MAX
         }
         if end < area[1] * SUB || right < area[0] * SUB || top >= area[3] * SUB || left >= area[2] * SUB { continue }
+        // Many are so small or thin that no middle of a pixel is in their box.
+        let (first_x, last_x, first_y, last_y) = (first_at(left), last_at(right), first_at(top), last_at(end))
+        if first_x > last_x || first_y > last_y { continue }
         // Between its corners it is reckoned with a little error.
         let most = if across { near } else { near + (near - far) * 0.02 + near * 0.000_01 }
-        out.shards.push(Shard { quad: number.to_u32(), left: floor_div(left, SUB).to_i32(), right: floor_div(right, SUB).to_i32(), top: floor_div(top, SUB).to_i32(), end: floor_div(end, SUB).to_i32(), near: most })
+        out.shards.push(Shard { quad: number.to_u32(), left: first_x.to_i32(), right: last_x.to_i32(), top: first_y.to_i32(), end: last_y.to_i32(), near: most })
     }
     // How many there are for each band, then where each begins, then the numbers themselves.
     for s in out.shards {
