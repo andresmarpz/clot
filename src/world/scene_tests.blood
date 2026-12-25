@@ -282,3 +282,29 @@ test "the tag of the game says what stops a flow, with the tags that it names" {
     let (l, _) = sea([1, 1, 1], ["air"])?
     for (name, halts) in [("stone", true), ("glass", true), ("oak_sign", true), ("air", false)] { assert clot.bake.shape(mut l, name)?.halts == halts }
 }
+
+test "a drawing with a layer in one part has the same faces in the same order as one with parts of few rows" {
+    provide { std.tasks.PoolTasks } {
+        let cells: Vec<str> = []
+        for y in 0i64..2 { for z in 0i64..40 { for x in 0i64..5 { cells.push(if (x * 7 + y * 3 + z * 5) % 4 == 0 { "stone" } else if y == 0 && z % 9 < 3 { "water" } else if y == 0 && z % 9 == 3 { "water[level=3]" } else { "air" }) } } }
+        let (l, s) = sea([5, 2, 40], move cells)?
+        let few = nothing_drawn()
+        let one = nothing_drawn()
+        one.deep = WHOLE
+        s.draw_over(mut l, clot.light.none(), clot.hour.flat(), mut few, .None, 1)?
+        s.draw_over(mut l, clot.light.none(), clot.hour.flat(), mut one, .None, 1)?
+        assert one.quads.len() == 3 && few.quads.len() == 7 && one.count() == few.count() && one.count() > 0
+        let a = few.flat()
+        let b = one.flat()
+        assert a.len() == b.len()
+        for i in 0..a.len() {
+            assert a[i].texture == b[i].texture
+            for k in 0u64..4 { assert a[i].corners[k].at == b[i].corners[k].at }
+        }
+        let camera = clot.camera.look(math.Vec3.new(-10.0, 5.0, 20.0), math.Vec3.X, 1.0, 1.0)
+        let near = few.far_first(camera, clot.raster.all_near())
+        let whole = one.far_first(camera, clot.raster.all_near())
+        assert near.len() == whole.len() && near.len() > 0
+        for i in 0..near.len() { for k in 0u64..4 { assert near.quad(i).corners[k].at == whole.quad(i).corners[k].at } }
+    }
+}

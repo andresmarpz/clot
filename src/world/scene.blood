@@ -91,6 +91,9 @@ pub struct Drawing {
     /// began with no parts at all instead. Whoever has looked empties `gone`.
     pub gone: Vec<Part>
     pub anew: bool
+    /// Rows that a part has at most. `DEEP` for a drawing that edits will change. For one picture it can be `WHOLE`:
+    /// each part has shapes and tones of its own, and a layer in one holds most of them once, in far less room.
+    pub deep: u64
 }
 
 /// The faces that a part had.
@@ -102,10 +105,12 @@ pub struct Part {
 
 /// Rows of a part.
 const DEEP: u64 = 16
+/// All rows of a layer: more than any build has.
+pub const WHOLE: u64 = 1_048_576
 /// The box around nothing.
 const NO_BOX: ([i64; 3], [i64; 3]) = ([std.i64.MAX, std.i64.MAX, std.i64.MAX], [0, 0, 0])
 
-pub fn nothing_drawn() -> Drawing { Drawing { quads: [], panes: [], stamps: [], boxes: [], water: .None, origin: [0, 0, 0], size: [0, 0, 0], low: [0, 0, 0], high: [0, 0, 0], outline: [], shaped: 0, lines: [], columns: [], gone: [], anew: false } }
+pub fn nothing_drawn() -> Drawing { Drawing { quads: [], panes: [], stamps: [], boxes: [], water: .None, origin: [0, 0, 0], size: [0, 0, 0], low: [0, 0, 0], high: [0, 0, 0], outline: [], shaped: 0, lines: [], columns: [], gone: [], anew: false, deep: DEEP } }
 
 /// How many faces can be looked through.
 pub fn Drawing.clear(d: Drawing) -> u64 {
@@ -911,8 +916,8 @@ pub fn Scene.draw_at(s: Scene, mut l: clot.bake.Library, light: clot.light.Field
     d
 }
 
-/// Parts beside each other in one layer of a build of this size.
-priv fn across_of(size: [u64; 3]) -> u64 { (size[2] + DEEP - 1) / DEEP }
+/// Parts beside each other in one layer of a build of this size, of `deep` rows each.
+priv fn across_of(size: [u64; 3], deep: u64) -> u64 { (size[2] + deep - 1) / deep }
 
 /// The rows with a fluid at the last column along x or z of the smaller of two sizes: how it slopes depends on where the
 /// build ends.
@@ -936,10 +941,11 @@ priv fn Scene.shores(s: Scene, had: [u64; 3], top: u64, mut rows: Vec<bool>) {
 /// Lays out anew the parts of an older drawing of the same corner, for a build that has another size now: a part keeps
 /// its faces at its new number, and one that wasn't there has the stamp 0. What has no number any more is gone.
 priv fn Scene.lay_out(s: Scene, mut d: Drawing, top: u64, number: u64) {
-    let across = across_of(s.size)
-    let wide = across_of(d.size)
+    let across = across_of(s.size, d.deep)
+    let wide = across_of(d.size, d.deep)
     let high = (d.quads.len() - 1) / wide
     let had = std.mem.replace(mut d, nothing_drawn())
+    d.deep = had.deep
     d.size = s.size
     d.origin = s.origin
     for i in 0..top * across + 1 {
@@ -984,7 +990,8 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
         if s.shapes[i].fluid is .Lava && lava is .None { lava = .Some(clot.bake.fluid_textures(mut l, true)?) }
     }
     let top = if s.cut < s.size[1].to_i64() { s.cut + 1 } else { s.size[1].to_i64() }
-    let across = across_of(s.size)
+    let deep = d.deep
+    let across = across_of(s.size, deep)
     let n = std.num.max(top, 0).to_u64() * across
     let old: Vec<bool> = []
     let was = d.size
@@ -992,7 +999,7 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
     let had = std.mem.replace(mut d.outline, [])
     let ends = std.mem.replace(mut d.lines, [])
     let shaped = d.shaped
-    if d.quads.len() > 0 && d.origin == s.origin && across_of(d.size) > 0 {
+    if d.quads.len() > 0 && d.origin == s.origin && across_of(d.size, deep) > 0 {
         if changed is .Some(rows) {
             old = rows.clone()
             if d.size != s.size {
@@ -1004,6 +1011,7 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
     if old.len() > 0 && d.quads.len() != n + 1 { old = [] }
     if old.len() == 0 {
         d = nothing_drawn()
+        d.deep = deep
         for _ in 0..n + 1 {
             d.quads.push(clot.mesh.Mesh.new())
             d.panes.push(Panes.new())
@@ -1018,7 +1026,7 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
         for y in 0..std.num.max(top, 0).to_u64() + 2 * RIM {
             for k in 0..across {
                 let any = false
-                for z in k * DEEP..std.num.min((k + 1) * DEEP + 2 * RIM, s.grid[2]) { any = any || old[y * s.grid[2] + z] }
+                for z in k * deep..std.num.min((k + 1) * deep + 2 * RIM, s.grid[2]) { any = any || old[y * s.grid[2] + z] }
                 hot.push(any)
             }
         }
@@ -1042,7 +1050,7 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
         numbers.push(faces)
         for ways in shape.parts { for w in ways { faces += w.faces.len() } }
     }
-    let made = std.tasks.par_map_dynamic(stale, 1) { i => s.slab(clear, numbers, water ?? [0, 0, 0], lava ?? [0, 0, 0], i, (i / across).to_i64(), (i % across * DEEP).to_i64(), std.num.min((i % across + 1) * DEEP, s.size[2]).to_i64(), light, hour) }
+    let made = std.tasks.par_map_dynamic(stale, 1) { i => s.slab(clear, numbers, water ?? [0, 0, 0], lava ?? [0, 0, 0], i, (i / across).to_i64(), (i % across * deep).to_i64(), std.num.min((i % across + 1) * deep, s.size[2]).to_i64(), light, hour) }
     let more = clot.mesh.Packer.new()
     let clearer = Glazer.new()
     settle(s, clear, mut more, mut clearer, light, hour)
