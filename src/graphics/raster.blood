@@ -1341,11 +1341,26 @@ priv fn Tables.new(n: u64) -> Tables {
 priv fn shrink_band(band: Band, w: u64, n: u64, mut part: [u32], wide: u64, areas: Vec<[i64; 4]>, t: Tables) {
     let from = band.colour.view_of()
     let top = band.top.to_u64() / n
+    // Much of a picture is sky, where each of two rows has one colour. What two pairs of pixels made, the next two that
+    // are the same make again. No colour is 0, as all have their alpha.
+    let pairs: u64 = 0
+    let made: u32 = 0
     for part_of in areas {
         let left = part_of[0].to_u64() / n
         let right = part_of[2].to_u64() / n
         for y in part_of[1].to_u64() / n - top..part_of[3].to_u64() / n - top {
             for x in left..right {
+                let twice: u64 = 0
+                if n == 2 {
+                    let at = y * 2 * w + x * 2
+                    if from[at] == from[at + 1] && from[at + w] == from[at + w + 1] {
+                        twice = from[at].to_u64() | from[at + w].to_u64() << 32
+                        if twice == pairs {
+                            part[y * wide + x] = made
+                            continue
+                        }
+                    }
+                }
                 let r: f32 = 0.0
                 let g: f32 = 0.0
                 let b: f32 = 0.0
@@ -1357,7 +1372,12 @@ priv fn shrink_band(band: Band, w: u64, n: u64, mut part: [u32], wide: u64, area
                         b += t.light[((p >> 16) & 255).to_u64()]
                     }
                 }
-                part[y * wide + x] = 0xff000000 | t.back[(r * t.scale + 0.5).to_u64()] | t.back[(g * t.scale + 0.5).to_u64()] << 8 | t.back[(b * t.scale + 0.5).to_u64()] << 16
+                let out = 0xff000000 | t.back[(r * t.scale + 0.5).to_u64()] | t.back[(g * t.scale + 0.5).to_u64()] << 8 | t.back[(b * t.scale + 0.5).to_u64()] << 16
+                part[y * wide + x] = out
+                if twice != 0 {
+                    pairs = twice
+                    made = out
+                }
             }
         }
     }
