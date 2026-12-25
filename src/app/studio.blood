@@ -343,7 +343,7 @@ pub fn Studio.hurry(mut s: Studio) needs { clot.gpu.Screen } {
 }
 
 /// Answers a question of `clot.ask`.
-pub fn Studio.answer(mut s: Studio, question: str) -> str fails { clot.Bad, clot.assets.Error } {
+pub fn Studio.answer(mut s: Studio, question: str) -> str needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     if question.trim() != "dark" { return clot.ask.answer(s.build, question)? }
     let steps = clot.steps.Steps.new()
     let low = s.show(.None, false, mut steps)?

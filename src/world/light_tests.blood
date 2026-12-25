@@ -71,7 +71,7 @@ priv fn file(layers: Vec<str>) -> Vec<u8> {
     clot.sample.close(mut b)
 }
 
-priv fn field(layers: Vec<str>, cut: i64) -> Field fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn field(layers: Vec<str>, cut: i64) -> Field needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
     let s = clot.scene.build(mut l, clot.litematic.read(file(layers))?, cut)?
     let f = lamps(s)
@@ -84,90 +84,106 @@ priv fn lamp(f: Field, x: i64, y: i64, z: i64) -> u64 { f.levels(x, y, z).0 }
 priv fn sky(f: Field, x: i64, y: i64, z: i64) -> u64 { f.levels(x, y, z).1 }
 
 test "a torch in a closed room loses one with every step, and nothing gets out or in" {
-    let wall = "#######/#######/#######/#######/#######/#######/#######"
-    let room = "#######/#.....#/#.....#/#.....#/#.....#/#.....#/#######"
-    let f = field([wall.clone(), "#######/#.....#/#.....#/#..t..#/#.....#/#.....#/#######", room.clone(), room.clone(), wall.clone()], 99)?
-    assert lamp(f, 3, 1, 3) == 14
-    assert lamp(f, 4, 1, 3) == 13 && lamp(f, 3, 3, 3) == 12
-    // Two steps along x and two along z; and from there two up.
-    assert lamp(f, 1, 1, 1) == 10 && lamp(f, 5, 3, 5) == 8
-    assert lamp(f, 0, 1, 3) == 0 && lamp(f, -1, 1, 3) == 0 && lamp(f, 3, 5, 3) == 0
-    assert sky(f, 3, 1, 3) == 0 && sky(f, 3, 4, 3) == 0 && sky(f, 3, 5, 3) == 15
+    provide { std.tasks.PoolTasks } {
+        let wall = "#######/#######/#######/#######/#######/#######/#######"
+        let room = "#######/#.....#/#.....#/#.....#/#.....#/#.....#/#######"
+        let f = field([wall.clone(), "#######/#.....#/#.....#/#..t..#/#.....#/#.....#/#######", room.clone(), room.clone(), wall.clone()], 99)?
+        assert lamp(f, 3, 1, 3) == 14
+        assert lamp(f, 4, 1, 3) == 13 && lamp(f, 3, 3, 3) == 12
+        // Two steps along x and two along z; and from there two up.
+        assert lamp(f, 1, 1, 1) == 10 && lamp(f, 5, 3, 5) == 8
+        assert lamp(f, 0, 1, 3) == 0 && lamp(f, -1, 1, 3) == 0 && lamp(f, 3, 5, 3) == 0
+        assert sky(f, 3, 1, 3) == 0 && sky(f, 3, 4, 3) == 0 && sky(f, 3, 5, 3) == 15
+    }
 }
 
 test "behind a wall there is only what comes through its gap" {
-    let shut = "#########/#########/#########/#########/#########"
-    let f = field([shut.clone(), "#########/#t..#...#/#...#...#/#.......#/#########", shut.clone()], 99)?
-    assert lamp(f, 3, 1, 1) == 12
-    // Three steps east and two south to the gap.
-    assert lamp(f, 4, 1, 3) == 9
-    // Straight through it would be 10 and 8.
-    assert lamp(f, 5, 1, 1) == 6 && lamp(f, 7, 1, 1) == 4
+    provide { std.tasks.PoolTasks } {
+        let shut = "#########/#########/#########/#########/#########"
+        let f = field([shut.clone(), "#########/#t..#...#/#...#...#/#.......#/#########", shut.clone()], 99)?
+        assert lamp(f, 3, 1, 1) == 12
+        // Three steps east and two south to the gap.
+        assert lamp(f, 4, 1, 3) == 9
+        // Straight through it would be 10 and 8.
+        assert lamp(f, 5, 1, 1) == 6 && lamp(f, 7, 1, 1) == 4
+    }
 }
 
 test "light goes around a corner, step by step" {
-    let shut = "#######/#######/#######/#######/#######/#######/#######"
-    let f = field([shut.clone(), "#######/#t....#/#####.#/#####.#/#####.#/#####.#/#######", shut.clone()], 99)?
-    assert lamp(f, 5, 1, 1) == 10 && lamp(f, 5, 1, 3) == 8 && lamp(f, 5, 1, 5) == 6
-    assert lamp(f, 3, 1, 3) == 0
+    provide { std.tasks.PoolTasks } {
+        let shut = "#######/#######/#######/#######/#######/#######/#######"
+        let f = field([shut.clone(), "#######/#t....#/#####.#/#####.#/#####.#/#####.#/#######", shut.clone()], 99)?
+        assert lamp(f, 5, 1, 1) == 10 && lamp(f, 5, 1, 3) == 8 && lamp(f, 5, 1, 5) == 6
+        assert lamp(f, 3, 1, 3) == 0
+    }
 }
 
 /// Lamp light in a closed passage to the east with a torch at its west end: what the cells 2 to 5 have.
-priv fn passage(cells: str) -> [u64; 4] fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn passage(cells: str) -> [u64; 4] needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let shut = "#######/#######/#######"
     let f = field([shut.clone(), "#######/#t$cells#/#######", shut.clone()], 99)?
     [lamp(f, 2, 1, 1), lamp(f, 3, 1, 1), lamp(f, 4, 1, 1), lamp(f, 5, 1, 1)]
 }
 
 test "a slab lets light pass beside it, two that complete each other don't" {
-    assert passage("....")? == [13, 12, 11, 10]
-    assert passage("._..")? == [13, 12, 11, 10]
-    assert passage(".-..")? == [13, 12, 11, 10]
-    assert passage("_-..")? == [13, 0, 0, 0]
-    assert passage("__..")? == [13, 12, 11, 10]
+    provide { std.tasks.PoolTasks } {
+        assert passage("....")? == [13, 12, 11, 10]
+        assert passage("._..")? == [13, 12, 11, 10]
+        assert passage(".-..")? == [13, 12, 11, 10]
+        assert passage("_-..")? == [13, 0, 0, 0]
+        assert passage("__..")? == [13, 12, 11, 10]
+    }
 }
 
 test "a stair stops light at its high back only" {
-    // With its back to the east light gets in, but not out.
-    assert passage(".e..")? == [13, 12, 0, 0]
-    assert passage(".o..")? == [13, 0, 0, 0]
-    assert passage(".n..")? == [13, 12, 11, 10]
+    provide { std.tasks.PoolTasks } {
+        // With its back to the east light gets in, but not out.
+        assert passage(".e..")? == [13, 12, 0, 0]
+        assert passage(".o..")? == [13, 0, 0, 0]
+        assert passage(".n..")? == [13, 12, 11, 10]
+    }
 }
 
 test "a slab over a torch stops its light, at its lower side or its upper one" {
-    let up: Vec<str> = ["###/###/###", "###/#t#/###"]
-    let low = field([up[0].clone(), up[1].clone(), "###/#_#/###", "###/#.#/###", "###/###/###"], 99)?
-    assert lamp(low, 1, 2, 1) == 0 && lamp(low, 1, 3, 1) == 0
-    let high = field([up[0].clone(), up[1].clone(), "###/#-#/###", "###/#.#/###", "###/###/###"], 99)?
-    assert lamp(high, 1, 2, 1) == 13 && lamp(high, 1, 3, 1) == 0
+    provide { std.tasks.PoolTasks } {
+        let up: Vec<str> = ["###/###/###", "###/#t#/###"]
+        let low = field([up[0].clone(), up[1].clone(), "###/#_#/###", "###/#.#/###", "###/###/###"], 99)?
+        assert lamp(low, 1, 2, 1) == 0 && lamp(low, 1, 3, 1) == 0
+        let high = field([up[0].clone(), up[1].clone(), "###/#-#/###", "###/#.#/###", "###/###/###"], 99)?
+        assert lamp(high, 1, 2, 1) == 13 && lamp(high, 1, 3, 1) == 0
+    }
 }
 
 test "in water the light of the sky gets one weaker with each block, that of lamps as in air" {
-    let ring = "###/#w#/###"
-    let f = field(["###/#G#/###", ring.clone(), ring.clone(), ring.clone(), ring.clone(), "###/#.#/###"], 99)?
-    assert sky(f, 1, 5, 1) == 15
-    assert sky(f, 1, 4, 1) == 14 && sky(f, 1, 3, 1) == 13 && sky(f, 1, 1, 1) == 11
-    assert lamp(f, 1, 0, 1) == 15 && lamp(f, 1, 1, 1) == 14 && lamp(f, 1, 4, 1) == 11 && lamp(f, 1, 5, 1) == 10
+    provide { std.tasks.PoolTasks } {
+        let ring = "###/#w#/###"
+        let f = field(["###/#G#/###", ring.clone(), ring.clone(), ring.clone(), ring.clone(), "###/#.#/###"], 99)?
+        assert sky(f, 1, 5, 1) == 15
+        assert sky(f, 1, 4, 1) == 14 && sky(f, 1, 3, 1) == 13 && sky(f, 1, 1, 1) == 11
+        assert lamp(f, 1, 0, 1) == 15 && lamp(f, 1, 1, 1) == 14 && lamp(f, 1, 4, 1) == 11 && lamp(f, 1, 5, 1) == 10
+    }
 }
 
 test "the sky shines through glass at full strength, weaker through leaves, and in under a roof from the side" {
-    let shaft = "###/#.#/###"
-    let glass = field(["###/###/###", shaft.clone(), shaft.clone(), "###/#g#/###"], 99)?
-    assert sky(glass, 1, 3, 1) == 15 && sky(glass, 1, 1, 1) == 15
-    let leaves = field(["###/###/###", shaft.clone(), shaft.clone(), "###/#L#/###"], 99)?
-    assert sky(leaves, 1, 3, 1) == 14 && sky(leaves, 1, 2, 1) == 13 && sky(leaves, 1, 1, 1) == 12
-    // The middle is two steps from the open air in the north and in the south.
-    let roof = field(["#####/#####/#####", "...../...../.....", "#####/#####/#####"], 99)?
-    assert sky(roof, 0, 1, 0) == 14 && sky(roof, 2, 1, 1) == 13
-    // A cut takes the roof away, and the sky gets in.
-    let open = field(["#####/#####/#####", "...../...../.....", "#####/#####/#####"], 1)?
-    assert sky(open, 2, 1, 1) == 15
+    provide { std.tasks.PoolTasks } {
+        let shaft = "###/#.#/###"
+        let glass = field(["###/###/###", shaft.clone(), shaft.clone(), "###/#g#/###"], 99)?
+        assert sky(glass, 1, 3, 1) == 15 && sky(glass, 1, 1, 1) == 15
+        let leaves = field(["###/###/###", shaft.clone(), shaft.clone(), "###/#L#/###"], 99)?
+        assert sky(leaves, 1, 3, 1) == 14 && sky(leaves, 1, 2, 1) == 13 && sky(leaves, 1, 1, 1) == 12
+        // The middle is two steps from the open air in the north and in the south.
+        let roof = field(["#####/#####/#####", "...../...../.....", "#####/#####/#####"], 99)?
+        assert sky(roof, 0, 1, 0) == 14 && sky(roof, 2, 1, 1) == 13
+        // A cut takes the roof away, and the sky gets in.
+        let open = field(["#####/#####/#####", "...../...../.....", "#####/#####/#####"], 1)?
+        assert sky(open, 2, 1, 1) == 15
+    }
 }
 
 priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.001 }
 
 /// The shade at the four corners of the top of the middle block, north-west, north-east, south-west, south-east.
-priv fn shades(above: str) -> [f32; 4] fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn shades(above: str) -> [f32; 4] needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let f = field(["###/###/###", above.clone(), ".../.../..."], 99)?
     let top = clot.bake.cuboid(math.Vec3.ZERO, math.Vec3.ONE, 1, 0)
     let on = f.on(f.cells, 1, 0, 1, top)
@@ -180,16 +196,18 @@ priv fn shades(above: str) -> [f32; 4] fails { clot.assets.Error, clot.litematic
 }
 
 test "the corners of a face are darker beside blocks, a fifth for each that touches them" {
-    let free = shades(".../.../...")?
-    for s in free { assert near(s, 1.0) }
-    let west = shades(".../#../...")?
-    assert near(west[0], 0.8) && near(west[2], 0.8) && near(west[1], 1.0) && near(west[3], 1.0)
-    let two = shades(".#./#../...")?
-    assert near(two[0], 0.6) && near(two[1], 0.8) && near(two[2], 0.8) && near(two[3], 1.0)
-    let three = shades("##./#../...")?
-    assert near(three[0], 0.4)
-    let across = shades("#../.../...")?
-    assert near(across[0], 0.8) && near(across[1], 1.0)
+    provide { std.tasks.PoolTasks } {
+        let free = shades(".../.../...")?
+        for s in free { assert near(s, 1.0) }
+        let west = shades(".../#../...")?
+        assert near(west[0], 0.8) && near(west[2], 0.8) && near(west[1], 1.0) && near(west[3], 1.0)
+        let two = shades(".#./#../...")?
+        assert near(two[0], 0.6) && near(two[1], 0.8) && near(two[2], 0.8) && near(two[3], 1.0)
+        let three = shades("##./#../...")?
+        assert near(three[0], 0.4)
+        let across = shades("#../.../...")?
+        assert near(across[0], 0.8) && near(across[1], 1.0)
+    }
 }
 
 /// A map in the light of a time, 16 pixels for each block.
@@ -632,6 +650,85 @@ test "light from many lamps at once, more than a queue holds before it is moved 
                     assert f.levels(x, y, z).0 == (15 - far).to_u64()
                 }
             }
+        }
+    }
+}
+
+/// Carries light on the plain way: over all cells, again and again, until none gets more.
+priv fn settled(f: Field, move given: Vec<u8>) -> Vec<u8> {
+    let level = move given
+    let layer = f.size[0] * f.size[2]
+    let wide = f.size[0]
+    let more = true
+    while more {
+        more = false
+        for i in 0..level.len() {
+            let have = level[i]
+            if have < 2 { continue }
+            let mine = f.bodies[f.cells.get(i).to_u64()]
+            let beside: [u64; 6] = [i - layer, i + layer, i - wide, i + wide, i - 1, i + 1]
+            for side in 0u64..6 {
+                let j = beside[side]
+                let next = f.bodies[f.cells.get(j).to_u64()]
+                let loss = std.num.max(next.stops, 1).to_u8()
+                if level[j] + loss >= have || clot.glow.between(mine, next, side) { continue }
+                level[j] = have - loss
+                more = true
+            }
+        }
+    }
+    level
+}
+
+/// The lamps' light the plain way.
+priv fn plain_lamps(f: Field) -> Vec<u8> {
+    let level: Vec<u8> = Vec.filled(f.cells.len(), 0)
+    for i in 0..level.len() { level[i] = f.bodies[f.cells.get(i).to_u64()].gives.to_u8() }
+    settled(f, move level)
+}
+
+/// The sky's light the plain way: down each column until something stops it, and on from there.
+priv fn plain_sky(f: Field) -> Vec<u8> {
+    let layer = f.size[0] * f.size[2]
+    let level: Vec<u8> = Vec.filled(f.cells.len(), 0)
+    for c in 0..layer {
+        let y = f.size[1] - 1
+        while y > 1 {
+            y -= 1
+            let me = f.cells.get(y * layer + c)
+            let over = f.cells.get((y + 1) * layer + c)
+            if me != 0 && (me == WALL || f.bodies[me.to_u64()].stops > 0) { break }
+            if y + 2 < f.size[1] && (me != 0 || over != 0) && clot.glow.between(f.bodies[over.to_u64()], f.bodies[me.to_u64()], 0) { break }
+            level[y * layer + c] = 15
+        }
+    }
+    settled(f, move level)
+}
+
+test "light flooded in slabs by several cores is the light carried one cell after the other" {
+    provide { std.tasks.PoolTasks } {
+        let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+        let names = "#tGLgw_-eon.#####"
+        let palette: Vec<str> = []
+        for i in 0..names.len() { palette.push(meaning(names[i..i + 1].clone())) }
+        let roll: u64 = 31
+        // High, so that there are many slabs. The more of it is filled, the longer the ways that wind across their borders.
+        for turn in 0u64..24 {
+            let size: [u64; 3] = [5 + dice(mut roll, 20), 1 + dice(mut roll, 150), 5 + dice(mut roll, 20)]
+            let filled = dice(mut roll, 90)
+            let shining = 1 + dice(mut roll, 30)
+            let cells = clot.cells.filled(size[0] * size[1] * size[2], 11)
+            for i in 0..cells.len() {
+                if dice(mut roll, 100) < filled { cells.set(i, dice(mut roll, names.len()).to_u32()) }
+                if dice(mut roll, 1000) < shining { cells.set(i, if turn % 2 == 0 { 2u32 } else { 4 }) }
+            }
+            let all = clot.litematic.Region { name: "one", size, at: [0, 0, 0], palette: palette.clone(), cells: move cells, tiles: [], entities: [] }
+            let s = clot.scene.empty(mut l)?
+            s.place(mut l, [move all])?
+            let f = lamps(s)
+            assert f.lamp == plain_lamps(f)
+            f.open(99999)
+            assert f.sky == plain_sky(f)
         }
     }
 }

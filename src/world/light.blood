@@ -111,7 +111,7 @@ pub fn Field.over(f: Field, s: clot.scene.Scene) -> view clot.cells.Cells from {
 pub fn none() -> Field { Field { bodies: [], size: [0, 0, 0], origin: [0, 0, 0], cells: clot.cells.new(), lamp: [], sky: [], seen: 0, places: [], packed: [] } }
 
 /// Takes the grid of a scene, also what is above its cut, and lets its lamps shine. The sky comes with `open`.
-pub fn lamps(s: clot.scene.Scene) -> Field {
+pub fn lamps(s: clot.scene.Scene) -> Field needs { std.tasks.Tasks } {
     let f = grid(s)
     f.lamp = f.shine()
     f
@@ -130,7 +130,76 @@ priv fn grid_of(s: clot.scene.Scene, move cells: clot.cells.Cells) -> Field {
 }
 
 /// The levels of the light of lamps.
-priv fn Field.shine(f: Field) -> Vec<u8> {
+priv fn Field.shine(f: Field) -> Vec<u8> needs { std.tasks.Tasks } {
+    if f.cells.high.len() > 0 { return f.shine_plain() }
+    let gives: Vec<u8> = []
+    for body in f.bodies { gives.push(body.gives.to_u8()) }
+    f.flood(.Lamps(move gives))
+}
+
+/// Where the light of a `flood` comes from.
+enum Seeds {
+    /// Blocks that shine, by what each shape gives.
+    Lamps(Vec<u8>)
+    /// The sky: each column has all of it from `foot` up, and there is a way to go from the cells of it up to `high`, where
+    /// that isn't 0. `least` is the lowest foot of each row, and `low` that of all.
+    Sky { foot: Vec<u32>, high: Vec<u32>, least: Vec<u32>, low: u64 }
+}
+
+/// Gives the cells of a row their full light of the sky, where their column has it at this height. The others are dark
+/// still, so all are written, many at once.
+priv fn open_row(mut row: [u8], foot: [u32], y: u32) {
+    for x in 0..std.num.min(row.len(), foot.len()) { row[x] = if foot[x] <= y { 15 } else { 0 } }
+}
+
+/// Puts the sources of the slab from the cell `base` on into its levels and into the list of their level.
+priv fn Field.seed(f: Field, seeds: Seeds, base: u64, mut level: [u8], mut waiting: Vec<Vec<u32>>) {
+    let wide = f.size[0]
+    let deep = f.size[2]
+    let layer = wide * deep
+    let n = level.len()
+    match seeds {
+        .Lamps(gives) => {
+            let cells = f.cells.low.view_of()[base..base + n]
+            // Few shapes shine, and most rows hold none of them, so a row is asked as a whole first.
+            for row in 0..n / wide {
+                let some = cells[row * wide..row * wide + wide]
+                let any: u8 = 0
+                for k in 0..some.len() { any |= gives[some[k].to_u64()] }
+                if any == 0 { continue }
+                for k in 0..some.len() {
+                    let g = gives[some[k].to_u64()]
+                    if g > 0 {
+                        level[row * wide + k] = g
+                        waiting[g.to_u64()].push((base + row * wide + k).to_u32())
+                    }
+                }
+            }
+        }
+        .Sky { foot, high, least, low } => {
+            let first = base / layer
+            let end = first + n / layer
+            for y in std.num.max(first, low)..std.num.min(end, f.size[1] - 1) {
+                let at = y * layer - base
+                for z in 0..deep {
+                    // A row without open sky stays as it is, so that its memory isn't touched.
+                    if least[z].to_u64() > y { continue }
+                    open_row(mut level[at + z * wide..at + z * wide + wide], foot.view_of()[z * wide..z * wide + wide], y.to_u32())
+                }
+            }
+            for z in 1..deep - 1 {
+                for x in 1..wide - 1 {
+                    let c = z * wide + x
+                    if high[c] == 0 { continue }
+                    for y in std.num.max(foot[c].to_u64(), first)..std.num.min(high[c].to_u64() + 1, end) { waiting[15].push((y * layer + c).to_u32()) }
+                }
+            }
+        }
+    }
+}
+
+/// The same one cell after the other, for numbers beyond 65,535.
+priv fn Field.shine_plain(f: Field) -> Vec<u8> {
     let level: Vec<u8> = Vec.filled(f.cells.len(), 0)
     let queue: Vec<u32> = []
     let gives: Vec<u8> = []
@@ -144,6 +213,119 @@ priv fn Field.shine(f: Field) -> Vec<u8> {
     }
     f.spread(mut level, mut queue)
     level
+}
+
+/// Layers of a slab of `flood` at least, as light that crosses its borders costs more than light inside.
+const SLAB: u64 = 8
+/// Bits of a cell in a message between slabs; the level lies above them. A scene has at most `clot.scene.MOST` cells,
+/// which is less.
+const PLACE: u32 = 28
+
+/// Carries light through the whole grid from nothing, on all cores. The grid is cut into slabs of layers. Each core
+/// floods one on its own and sends what leaves it to the slab beside, until nothing is sent. A level is the largest that
+/// reaches its cell, so no order matters. Numbers of shapes have to fit in the lower halves.
+priv fn Field.flood(f: Field, move seeds: Seeds) -> Vec<u8> needs { std.tasks.Tasks } {
+    let layer = f.size[0] * f.size[2]
+    // One core takes the grid as it is, as borders would only make it light cells twice.
+    let cores = std.tasks.Tasks.width()
+    let slabs = if cores == 1 { 1u64 } else { std.num.clamp(cores * 4, 1, std.num.max(f.size[1] / SLAB, 1)) }
+    let thick = (f.size[1] + slabs - 1) / slabs
+    let chunk = thick * layer
+    let count = (f.cells.len() + chunk - 1) / chunk
+    let level: Vec<u8> = Vec.filled(f.cells.len(), 0)
+    let losses: Vec<u8> = []
+    let shaped: Vec<bool> = []
+    for b in f.bodies {
+        losses.push(std.num.max(b.stops, 1).to_u8())
+        shaped.push(b.shaped)
+    }
+    let inbox: Vec<std.sync.Mutex<Vec<u32>>> = []
+    for _ in 0..count { inbox.push(std.sync.Mutex.new([])) }
+    let first = true
+    loop {
+        std.tasks.par_for_chunks_mut(mut level, chunk) { k, mut part =>
+            let waiting: Vec<Vec<u32>> = []
+            for _ in 0..16 { waiting.push([]) }
+            let base = k * chunk
+            if first { f.seed(seeds, base, mut part, mut waiting) }
+            let came = taken(inbox[k])
+            for m in came {
+                let i = (m & ((1u32 << PLACE) - 1)).to_u64()
+                let v = (m >> PLACE).to_u8()
+                if part[i - base] < v {
+                    part[i - base] = v
+                    waiting[v.to_u64()].push(i.to_u32())
+                }
+            }
+            let down: Vec<u32> = []
+            let up: Vec<u32> = []
+            f.pour_slab(base, mut part, mut waiting, losses, shaped, mut down, mut up)
+            if down.len() > 0 { send(inbox[k - 1], down) }
+            if up.len() > 0 { send(inbox[k + 1], up) }
+        }
+        first = false
+        let more = false
+        for k in 0..count { more = more || waits(inbox[k]) }
+        if !more { break }
+    }
+    for m in move inbox { let _ = std.sync.Mutex.into_inner(move m) }
+    level
+}
+
+priv fn taken(box: std.sync.Mutex<Vec<u32>>) -> Vec<u32> { box.with { mut v => std.mem.replace(mut v, []) } }
+
+priv fn send(box: std.sync.Mutex<Vec<u32>>, what: Vec<u32>) { box.with { mut v => v.append_copy(what) } }
+
+priv fn waits(box: std.sync.Mutex<Vec<u32>>) -> bool { box.with { mut v => v.len() > 0 } }
+
+/// As `spread`, within the slab of which `level` holds the levels, from the strongest light to the weakest, so that no
+/// cell is lit twice. What would leave the slab goes to `down` or `up`.
+priv fn Field.pour_slab(f: Field, base: u64, mut level: [u8], mut waiting: Vec<Vec<u32>>, losses: Vec<u8>, shaped: Vec<bool>, mut down: Vec<u32>, mut up: Vec<u32>) {
+    let cells = f.cells.low.view_of()
+    let wide = f.size[0]
+    let layer = wide * f.size[2]
+    let n = level.len()
+    let have: u8 = 15
+    // The list just done, whose room the next but one takes.
+    let done: Vec<u32> = []
+    while have > 1 {
+        let now = std.mem.replace(mut waiting[have.to_u64()], [])
+        // Nearly all light goes on one weaker, so that list is at hand.
+        let below = std.mem.replace(mut waiting[have.to_u64() - 1], [])
+        if below.len() == 0 {
+            below = move done
+            done = []
+        }
+        for c in now {
+            let i = c.to_u64()
+            // Stronger light came since, which was carried on already.
+            if level[i - base] != have { continue }
+            let mine = cells[i].to_u64()
+            let beside: [u64; 6] = [i - layer, i + layer, i - wide, i + wide, i - 1, i + 1]
+            for side in 0u64..6 {
+                let j = beside[side]
+                // Also true below the slab, as the difference wraps.
+                let inside = j.wrapping_sub(base) < n
+                if inside && level[j - base] + 1 >= have { continue }
+                let next = cells[j].to_u64()
+                let loss = losses[next]
+                if loss >= have || inside && level[j - base] + loss >= have { continue }
+                if (shaped[mine] || shaped[next]) && clot.glow.between(f.bodies[mine], f.bodies[next], side) { continue }
+                let v = have - loss
+                if inside {
+                    level[j - base] = v
+                    if loss == 1 { below.push(j.to_u32()) } else { waiting[v.to_u64()].push(j.to_u32()) }
+                } else {
+                    let m = j.to_u32() | v.to_u32() << PLACE
+                    if j < base { down.push(m) } else { up.push(m) }
+                }
+            }
+        }
+        waiting[have.to_u64() - 1] = move below
+        done = move now
+        done.clear()
+        have -= 1
+    }
 }
 
 /// Only the blocks up to the cut, for a flat picture: enough to see later what changed.
@@ -739,30 +921,27 @@ priv fn Field.lift(mut f: Field, cut: i64) {
 }
 
 /// The same, and lets the sky shine in.
-pub fn Field.open(mut f: Field, cut: i64) {
+pub fn Field.open(mut f: Field, cut: i64) needs { std.tasks.Tasks } {
     f.lift(cut)
     f.sky = f.fall()
 }
 
-/// The levels of the light of the sky: at full strength down to the first block that weakens it, and from there on like a
-/// lamp.
-priv fn Field.fall(f: Field) -> Vec<u8> {
-    let layer = f.size[0] * f.size[2]
-    let level: Vec<u8> = Vec.filled(f.cells.len(), 0)
-    // The lowest cell of each column that has the whole light of the sky.
-    let foot: Vec<u64> = Vec.filled(layer, f.size[1])
-    // What a column gives to the next layer: 15, or 0 once something stopped it.
-    let open: Vec<u8> = Vec.filled(layer, 15)
+/// The lowest cell of each column of the rows `from` to `to` that has the whole light of the sky, or the height of the
+/// grid.
+priv fn Field.feet(f: Field, from: u64, to: u64) -> Vec<u32> {
     let wide = f.size[0]
+    let layer = wide * f.size[2]
+    let foot: Vec<u32> = Vec.filled((to - from) * wide, f.size[1].to_u32())
+    // What a column gives to the next layer: 15, or 0 once something stopped it.
+    let open: Vec<u8> = Vec.filled((to - from) * wide, 15)
     let y = f.size[1] - 1
-    // Layer by layer, as the grid lies in memory, and row by row: most rows are open air as far as the sky reaches, and
-    // are copied whole.
+    // Layer by layer, as the grid lies in memory, and row by row: most rows are open air as far as the sky reaches.
     while y > 1 {
         y -= 1
         let any = false
-        for z in 0..f.size[2] {
-            let first = z * wide
-            let at = y * layer + first
+        for z in from..to {
+            let first = (z - from) * wide
+            let at = y * layer + z * wide
             // Whether a column of the row is still open, and whether one of these meets anything but air (0), here or
             // just above. Air below air stops nothing.
             let still: u8 = 0
@@ -780,39 +959,71 @@ priv fn Field.fall(f: Field) -> Vec<u8> {
             }
             if met != 0 {
                 still = 0
-                for c in first..first + wide {
-                    if open[c] == 0 { continue }
-                    if f.stops_sky(y * layer + c, y) {
-                        open[c] = 0
-                        if y + 2 < f.size[1] { foot[c] = y + 1 }
+                for x in 0..wide {
+                    if open[first + x] == 0 { continue }
+                    if f.stops_sky(at + x, y) {
+                        open[first + x] = 0
+                        if y + 2 < f.size[1] { foot[first + x] = (y + 1).to_u32() }
                     } else {
                         still = 15
                     }
                 }
             }
-            if still == 0 { continue }
-            any = true
-            let _ = std.slice.copy_from(mut level.slice_mut(at, at + wide), open.view_of()[first..first + wide])
+            if still != 0 { any = true }
         }
         if !any { break }
     }
     // What nothing stopped reaches the lowest layer.
-    for c in 0..layer { if open[c] != 0 { foot[c] = 1 } }
-    let queue: Vec<u32> = []
-    for z in 1..f.size[2] - 1 {
-        for x in 1..f.size[0] - 1 {
-            let c = z * f.size[0] + x
-            if foot[c] == f.size[1] { continue }
-            // Only from where a neighbour has less there is a way to go.
-            let high = foot[c]
-            for next in [c - 1, c + 1, c - f.size[0], c + f.size[0]] {
-                if foot[next] < f.size[1] { high = std.num.max(high, foot[next]) }
+    for c in 0..foot.len() { if open[c] != 0 { foot[c] = 1 } }
+    foot
+}
+
+/// The levels of the light of the sky: at full strength down to the first block that weakens it, and from there on like a
+/// lamp.
+priv fn Field.fall(f: Field) -> Vec<u8> needs { std.tasks.Tasks } {
+    let wide = f.size[0]
+    let deep = f.size[2]
+    let layer = wide * deep
+    let height = f.size[1]
+    // Columns don't depend on each other, so each core takes some rows of them.
+    let shares: Vec<u64> = []
+    for k in 0..std.num.min(std.tasks.Tasks.width() * 2, deep) { shares.push(k) }
+    let each = (deep + shares.len() - 1) / shares.len()
+    let found = std.tasks.par_map(shares) { k => f.feet(std.num.min(k * each, deep), std.num.min((k + 1) * each, deep)) }
+    let foot: Vec<u32> = Vec.with_capacity(layer)
+    for part in found { foot.append_copy(part) }
+    // How high the cells of a column are from which there is a way to go: up to where a neighbour has less.
+    let high: Vec<u32> = Vec.filled(layer, 0)
+    let none = height.to_u32()
+    let least: Vec<u32> = Vec.filled(deep, none)
+    let low = none
+    for z in 1..deep - 1 {
+        for x in 1..wide - 1 {
+            let c = z * wide + x
+            if foot[c] == none { continue }
+            let top = foot[c]
+            for next in [c - 1, c + 1, c - wide, c + wide] {
+                if foot[next] < none { top = std.num.max(top, foot[next]) }
             }
-            for y in foot[c]..high + 1 { queue.push((y * layer + c).to_u32()) }
+            high[c] = top
+            least[z] = std.num.min(least[z], foot[c])
+            low = std.num.min(low, foot[c])
         }
     }
-    f.spread(mut level, mut queue)
-    level
+    if f.cells.high.len() > 0 {
+        let level: Vec<u8> = Vec.filled(f.cells.len(), 0)
+        let queue: Vec<u32> = []
+        for y in low.to_u64()..height - 1 {
+            for c in 0..layer { if foot[c].to_u64() <= y { level[y * layer + c] = 15 } }
+        }
+        for c in 0..layer {
+            if high[c] == 0 { continue }
+            for y in foot[c].to_u64()..high[c].to_u64() + 1 { queue.push((y * layer + c).to_u32()) }
+        }
+        f.spread(mut level, mut queue)
+        return level
+    }
+    f.flood(.Sky { foot: move foot, high: move high, least: move least, low: low.to_u64() })
 }
 
 /// The cell beside another, on its side `side`.
