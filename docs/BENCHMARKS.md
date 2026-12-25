@@ -10,14 +10,14 @@ processor.
 
 | Tool | Version | Light and shadows | Smooth edges | Drew on |
 |---|---|---|---|---|
-| Clot | `500f54a` | light, soft corners, sun | 2x | processor |
-| Clot `--flat` | `500f54a` | none | 2x | processor |
+| Clot | `a991ef5` | light, soft corners, sun | 2x | processor |
+| Clot `--flat` | `a991ef5` | none | 2x | processor |
 | [Blockscope](https://github.com/Linvin-1233/Blockscope) | 0.5.2 | soft corners | 2x | processor, its own choice |
 | [Nucleation](https://github.com/Schem-at/Nucleation) | 0.22.0 | one fixed light | no | graphics card, most likely |
 | [deepslate-mcp](https://github.com/Philogag/deepslate-mcp) | `2f99c4f` | fixed shade | no | graphics card |
 
-Commit `500f54a` is newer than release 0.4.0, which takes longer for a first picture and more memory: see
-[below](#from-040-to-500f54a). Nucleation and deepslate-mcp were measured a day earlier on the same Mac with the same
+Commit `a991ef5` is newer than release 0.4.0, which takes longer for a first picture and more memory: see
+[below](#from-040-to-a991ef5). Nucleation and deepslate-mcp were measured a day earlier on the same Mac with the same
 builds, and not again.
 
 The builds are the large scenes of [bench/showcase](../bench/showcase/README.md):
@@ -36,21 +36,21 @@ Milliseconds from the change of one block to the new picture: what counts while 
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
-| guardian | 3.4 | **2.6** | 80 | 309 | 4578 |
-| dragon | 3.3 | **2.8** | 68 | 284 | 2508 |
-| citadel | 4.3 | **3.1** | 91 | 355 | 6461 |
-| skyfalls | 5.3 | **4.3** | 74 | 324 | 3922 |
-| harbour | 4.1 | **3.4** | 96 | 372 | 6951 |
+| guardian | 3.3 | **2.8** | 78 | 309 | 4578 |
+| dragon | 3.5 | **3.0** | 67 | 284 | 2508 |
+| citadel | 4.3 | **3.3** | 87 | 355 | 6461 |
+| skyfalls | 5.3 | **4.3** | 75 | 324 | 3922 |
+| harbour | 4.2 | **3.4** | 94 | 372 | 6951 |
 
 At 768 x 512:
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
 | guardian | 2.0 | **1.5** | 68 | 303 | 4565 |
-| dragon | 2.2 | **1.7** | 56 | 277 | 2513 |
-| citadel | 3.0 | **2.1** | 75 | 356 | 6420 |
-| skyfalls | 3.4 | **2.7** | 60 | 312 | 3873 |
-| harbour | 2.8 | **2.0** | 81 | 372 | 6857 |
+| dragon | 2.3 | **1.7** | 57 | 277 | 2513 |
+| citadel | 3.0 | **2.2** | 75 | 356 | 6420 |
+| skyfalls | 3.5 | **2.6** | 60 | 312 | 3873 |
+| harbour | 2.8 | **2.1** | 80 | 372 | 6857 |
 
 ## A new process
 
@@ -58,21 +58,21 @@ Milliseconds from the start of the program until it has written the picture and 
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
-| guardian | 55 | **34** | 170 | 342 | 5170 |
-| dragon | 46 | **29** | 164 | 319 | 2768 |
-| citadel | 72 | **43** | 191 | 397 | 6586 |
-| skyfalls | 66 | **39** | 194 | 361 | 4176 |
-| harbour | 79 | **48** | 229 | 422 | 7089 |
+| guardian | 56 | **35** | 169 | 342 | 5170 |
+| dragon | 48 | **31** | 167 | 319 | 2768 |
+| citadel | 73 | **44** | 192 | 397 | 6586 |
+| skyfalls | 67 | **41** | 198 | 361 | 4176 |
+| harbour | 80 | **50** | 230 | 422 | 7089 |
 
 At 768 x 512:
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
-| guardian | 50 | **31** | 148 | 340 | 5144 |
-| dragon | 43 | **26** | 145 | 315 | 2721 |
-| citadel | 67 | **40** | 168 | 399 | 6742 |
-| skyfalls | 61 | **35** | 170 | 356 | 4159 |
-| harbour | 75 | **45** | 206 | 423 | 7082 |
+| guardian | 52 | **33** | 149 | 340 | 5144 |
+| dragon | 45 | **28** | 146 | 315 | 2721 |
+| citadel | 72 | **42** | 171 | 399 | 6742 |
+| skyfalls | 62 | **36** | 170 | 356 | 4159 |
+| harbour | 76 | **47** | 207 | 423 | 7082 |
 
 Nucleation gets a pack with only the assets of blocks. With the game's whole jar it takes about a second more for each
 picture.
@@ -83,21 +83,21 @@ Milliseconds for a picture of the same build from another side. At 1600 x 900:
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
-| guardian | 14.2 | **12.0** | 26.7 | 289 | 4631 |
-| dragon | 11.7 | **9.8** | 22.3 | 268 | 2494 |
-| citadel | 17.4 | **15.1** | 30.5 | 333 | 6441 |
-| skyfalls | 20.0 | **17.9** | 32.0 | 307 | 3902 |
-| harbour | 18.6 | **16.0** | 34.3 | 347 | 6999 |
+| guardian | 13.6 | **11.6** | 26.5 | 289 | 4631 |
+| dragon | 12.3 | **10.1** | 22.1 | 268 | 2494 |
+| citadel | 16.9 | **14.6** | 30.5 | 333 | 6441 |
+| skyfalls | 19.7 | **17.4** | 32.1 | 307 | 3902 |
+| harbour | 18.2 | **15.7** | 34.1 | 347 | 6999 |
 
 At 768 x 512:
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
-| guardian | 9.3 | **8.0** | 16.0 | 282 | 4596 |
-| dragon | 7.2 | **6.1** | 12.1 | 258 | 2508 |
-| citadel | 12.5 | **10.7** | 18.9 | 325 | 6382 |
-| skyfalls | 14.3 | **12.9** | 18.7 | 296 | 3856 |
-| harbour | 13.4 | **11.7** | 21.0 | 342 | 6903 |
+| guardian | 8.8 | **7.9** | 16.1 | 282 | 4596 |
+| dragon | 7.7 | **6.7** | 11.7 | 258 | 2508 |
+| citadel | 12.0 | **10.5** | 18.9 | 325 | 6382 |
+| skyfalls | 14.2 | **12.8** | 18.7 | 296 | 3856 |
+| harbour | 13.0 | **11.6** | 21.6 | 342 | 6903 |
 
 ## Memory
 
@@ -105,41 +105,41 @@ The most that a process held, in MB. One picture at 1600 x 900:
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
-| guardian | 177 | **134** | 249 | 602 | 2694 |
-| dragon | 157 | **122** | 231 | 477 | 1413 |
-| citadel | 208 | **163** | 254 | 893 | 3095 |
-| skyfalls | 170 | **134** | 247 | 771 | 1971 |
-| harbour | 190 | **164** | 265 | 930 | 3062 |
+| guardian | 120 | **88** | 248 | 602 | 2694 |
+| dragon | 107 | **83** | 231 | 477 | 1413 |
+| citadel | 147 | **102** | 255 | 893 | 3095 |
+| skyfalls | 126 | **93** | 246 | 771 | 1971 |
+| harbour | 119 | **106** | 265 | 930 | 3062 |
 
 One picture at 768 x 512:
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
-| guardian | 166 | **123** | 135 | 606 | 2676 |
-| dragon | 145 | **110** | 118 | 467 | 1397 |
-| citadel | 192 | 144 | **140** | 870 | 3038 |
-| skyfalls | 160 | **124** | 134 | 760 | 1946 |
-| harbour | 180 | **147** | 152 | 948 | 3064 |
+| guardian | 112 | **93** | 135 | 606 | 2676 |
+| dragon | 99 | **83** | 119 | 467 | 1397 |
+| citadel | 130 | **105** | 141 | 870 | 3038 |
+| skyfalls | 117 | **84** | 132 | 760 | 1946 |
+| harbour | 109 | **94** | 151 | 948 | 3064 |
 
 A process kept open at 1600 x 900, over all its pictures and edits:
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
-| guardian | 272 | **235** | 370 | 1730 | 2639 |
-| dragon | 253 | **216** | 331 | 1381 | 2218 |
-| citadel | 312 | **271** | 703 | 2161 | 3014 |
-| skyfalls | 260 | **226** | 376 | 1554 | 3247 |
-| harbour | 299 | **272** | 704 | 2372 | 3134 |
+| guardian | 272 | **234** | 366 | 1730 | 2639 |
+| dragon | 253 | **216** | 332 | 1381 | 2218 |
+| citadel | 302 | **258** | 702 | 2161 | 3014 |
+| skyfalls | 257 | **222** | 379 | 1554 | 3247 |
+| harbour | 301 | **260** | 695 | 2372 | 3134 |
 
 A process kept open at 768 x 512:
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
-| guardian | 246 | **211** | 335 | 1733 | 2653 |
-| dragon | 226 | **192** | 296 | 1366 | 2201 |
-| citadel | 276 | **234** | 389 | 2154 | 2994 |
-| skyfalls | 235 | **200** | 435 | 1546 | 3193 |
-| harbour | 262 | **236** | 419 | 2362 | 3116 |
+| guardian | 237 | **198** | 333 | 1733 | 2653 |
+| dragon | 219 | **182** | 292 | 1366 | 2201 |
+| citadel | 265 | **222** | 389 | 2154 | 2994 |
+| skyfalls | 225 | **192** | 436 | 1546 | 3193 |
+| harbour | 264 | **224** | 419 | 2362 | 3116 |
 
 ## A build that goes up
 
@@ -190,35 +190,50 @@ For that one picture Blockscope needed 10 % less memory than Clot on the citadel
 The guardian goes up in the film at the times of the Mac, but its pictures were drawn on another computer, and the camera
 flights weren't drawn in real time.
 
-## Where others are better
+## Where others come closest
 
-- **Blockscope needs less memory for one small picture**: at 768 x 512 16 to 27 % less than Clot. `clot-flat` needs
-  less than Blockscope on four builds, and 3 % more on the citadel. At 1600 x 900 one picture needs 18 to 32 % less
-  with Clot, and a process kept open 24 to 58 % less.
-- **Blockscope is closest in time** when only the angle changes: skyfalls at 768 x 512 takes it 18.7 ms, and Clot
-  14.3.
+On these five builds and this Mac none of the others was better than Clot in time or memory. Blockscope comes closest:
+in memory for one small picture, where Clot needs 8 to 28 % less at 768 x 512, and in time when only the angle
+changes, where skyfalls takes it 18.7 ms and Clot 14.2.
 
-## From 0.4.0 to `500f54a`
+## After a pause
+
+The edits above follow each other at once. After a pause, as when an agent thinks in between, the processor has gone
+to rest and every tool takes longer. Milliseconds with 2 s before each edit, at 768 x 512, medians of 30:
+
+| | guardian | citadel | harbour |
+|---|---|---|---|
+| One block, Clot | 8.2 | 8.7 | 10.3 |
+| One block, Clot 0.4.0 | 7.3 | 10.4 | 10.3 |
+| One block, Blockscope | 100 | 107 | 110 |
+| A taller build, Clot | 32 | 39 | 42 |
+| A taller build, Clot 0.4.0 | 74 | 79 | 80 |
+
+Clot and 0.4.0 are level at one block: two rounds of the same program differed by up to 1.5 ms.
+
+## From 0.4.0 to `a991ef5`
 
 The same builds on the same Mac, with light and shadows, at 768 x 512. An edit that makes the build taller sets one
-block on top of its highest one, 20 times in a row; the camera then moves, so all of the picture is new:
+block on top of its highest one, 20 times in a row without a pause; the camera then moves, so all of the picture is
+new:
 
 | Build | From nothing, ms | An edit, ms | A taller build, ms | One picture, MB | Kept open, MB |
 |---|---|---|---|---|---|
-| guardian | 102 → 50 | 2.1 → 2.0 | 41.0 → 35.0 | 210 → 166 | 256 → 246 |
-| dragon | 94 → 43 | 2.2 → 2.2 | 35.9 → 29.7 | 191 → 145 | 235 → 226 |
-| citadel | 113 → 67 | 3.1 → 3.0 | 47.0 → 40.0 | 246 → 192 | 292 → 276 |
-| skyfalls | 101 → 61 | 3.5 → 3.4 | 41.6 → 36.1 | 214 → 160 | 249 → 235 |
-| harbour | 128 → 75 | 2.9 → 2.8 | 50.4 → 43.2 | 232 → 180 | 276 → 262 |
+| guardian | 102 → 52 | 2.0 → 2.0 | 42.6 → 14.1 | 213 → 112 | 256 → 237 |
+| dragon | 94 → 45 | 2.2 → 2.3 | 36.1 → 10.9 | 190 → 99 | 236 → 219 |
+| citadel | 113 → 72 | 2.9 → 3.0 | 47.0 → 19.7 | 246 → 130 | 290 → 265 |
+| skyfalls | 102 → 62 | 3.7 → 3.5 | 40.9 → 20.9 | 213 → 117 | 252 → 225 |
+| harbour | 128 → 76 | 2.8 → 2.8 | 51.2 → 21.8 | 228 → 109 | 276 → 264 |
 
-A first picture now works out light, unpacks the file and places the blocks on all cores, lets go of what it is done
-with, and is written without waiting until the disk has it for good; the last of these alone is 8 to 9 ms. A new angle
-takes 1 to 6 % longer than in 0.4.0, 1.1 ms at the most. The pictures aren't those of 0.4.0: far textures are
-smoother, and water and lava flow.
+A first picture now works out light, unpacks the file and places the blocks on all cores, and is written without
+waiting until the disk has it for good; the last of these alone is 8 to 9 ms. Large buffers go back to macOS as soon
+as they are done with: it would keep them ([an issue of Blood](https://github.com/anomalyco/blood/issues/5309)). A
+build that gets taller stays where it is in memory, and after 20 such edits the process needs 350 to 437 MB instead of
+1053 to 1440.
 
-macOS keeps large blocks of memory that a program has given back, and counts them ([an issue of
-Blood](https://github.com/anomalyco/blood/issues/5309)). That is most of what one picture takes more with Clot than
-with Blockscope.
+New angles and edits of one block take as long as in 0.4.0. The new angles of dragon in the tables above had a slow
+run: a second one gave 11.1 and 7.1 ms. The pictures aren't those of 0.4.0: far textures are smoother, and water and
+lava flow.
 
 ## From 0.2.1 to `b67e091`
 
