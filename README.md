@@ -7,7 +7,7 @@ your own game. It changes them too, with short lines of text, and the result ope
 [Litematica](https://github.com/maruohon/litematica). Use it from the terminal or in the browser, or let an agent such as
 Claude lend a hand: you say "a small oak house with a red roof", and both of you watch it grow.
 
-- **Fast.** On a MacBook Pro a harbour of 1.5 million blocks is drawn again 3 ms after an edit, and from nothing in 125 ms.
+- **Fast.** On a MacBook Pro a harbour of 1.5 million blocks is drawn again 3 ms after an edit, and from nothing in 75 ms.
 - **Live.** The build stays open in your browser. You turn it while it grows, and when an agent helps, you point at blocks
   to tell it where you mean.
 - **One program.** No Node, no running game, nothing online. It reads models and textures from your own Minecraft.
@@ -94,13 +94,13 @@ change until the new picture is there, in a process that stays open; from nothin
 
 | Build | Blocks | An edit | From nothing |
 |---|---|---|---|
-| Guardian, a marble angel | 1,062,440 | 2.0 | 87 |
-| Dragon around a broken tower | 553,985 | 2.2 | 81 |
-| Citadel on a mountain | 1,322,272 | 3.0 | 102 |
-| Skyfalls, floating islands | 541,684 | 3.5 | 94 |
-| Harbour with ships and pagodas | 1,508,503 | 2.8 | 125 |
+| Guardian, a marble angel | 1,062,440 | 2.0 | 50 |
+| Dragon around a broken tower | 553,985 | 2.2 | 43 |
+| Citadel on a mountain | 1,322,272 | 3.0 | 67 |
+| Skyfalls, floating islands | 541,684 | 3.4 | 61 |
+| Harbour with ships and pagodas | 1,508,503 | 2.8 | 75 |
 
-Measured with commit `6aab297`. In release 0.4.0 an edit takes as long, and a picture from nothing 95 to 130 ms.
+Measured with commit `500f54a`. In release 0.4.0 an edit takes as long, and a picture from nothing 94 to 128 ms.
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md) compares Clot with three other renderers: it was the fastest on all five, and
 Blockscope needs less memory for one small picture.
 
