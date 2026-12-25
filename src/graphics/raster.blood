@@ -629,6 +629,7 @@ pub fn draw_lit(mut s: Sheet, quads: [clot.quad.Quad], textures: [clot.picture.T
 }
 /// The place of a quad's corner in the picture of the sun. It is taken a little before the face, so that this one doesn't
 /// lie in its own shadow.
+@inline(always)
 priv fn Sun.place(s: Sun, p: math.Vec3, out: math.Vec3) -> [f32; 3] {
     let v = clot.vec.after(s.matrix, clot.vec.add(p, clot.vec.scale(out, s.grain * OFF)))
     [(v.x + 1.0) * 0.5 * s.seen.w.to_f32(), (1.0 - v.y) * 0.5 * s.seen.h.to_f32(), 2.0 - v.z + SLACK / s.span]
@@ -763,7 +764,7 @@ priv fn Screen.of(m: math.Mat4, w: u64, h: u64) -> Screen {
 }
 
 /// A point after the camera.
-@inline
+@inline(always)
 priv fn Screen.clip(s: Screen, at: math.Vec3) -> Clip {
     let p = clot.vec.after(s.camera, at)
     Clip { x: p.x, y: p.y, z: p.z, w: p.w, more: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
@@ -869,7 +870,7 @@ pub struct Near {
 pub fn all_near() -> Near { Near { lists: [], scale: 0.0 } }
 
 /// Whether a quad with its first corner there can be of use, in a list with these bits.
-@inline
+@inline(always)
 pub fn Near.takes(n: Near, bits: u64, first: math.Vec3) -> bool { (bits >> clot.vec.clamp(first.x * n.scale, 0.0, 63.0).to_u32()) & 1 != 0 }
 
 /// Parts of the space, each with a box in blocks from `low` to `high`, and for each the stretches of it along x that are of
