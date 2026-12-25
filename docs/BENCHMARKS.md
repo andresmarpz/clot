@@ -16,7 +16,7 @@ processor.
 | [Nucleation](https://github.com/Schem-at/Nucleation) | 0.22.0 | one fixed light | no | graphics card, most likely |
 | [deepslate-mcp](https://github.com/Philogag/deepslate-mcp) | `2f99c4f` | fixed shade | no | graphics card |
 
-Commit `a991ef5` is newer than release 0.4.0, which takes longer for a first picture and more memory: see
+Release 0.5.0 is as fast as commit `a991ef5`. Release 0.4.0 takes longer for a first picture and more memory: see
 [below](#from-040-to-a991ef5). Nucleation and deepslate-mcp were measured a day earlier on the same Mac with the same
 builds, and not again.
 
@@ -37,8 +37,8 @@ The builds are the large scenes of [bench/showcase](../bench/showcase/README.md)
 - **An edit**: the build is open already, one block changes, and the clock stops when the new picture is there. That is what
   you wait for while you build. Clot and Nucleation keep the build open; Blockscope and deepslate-mcp can't edit, and
   read the whole file again.
-- **1.7x faster** means the time of the other divided by that of Clot: 169 ms / 98 ms = 1.7. Twice as fast is half the time.
-  A multiplier holds for one build and one kind of work: the 21x of the film is for an edit, not for a first picture.
+- **3.5x faster** means the time of the other divided by that of Clot: 169 ms / 48 ms = 3.5. Twice as fast is half the time.
+  A multiplier holds for one build and one kind of work: the 19x of the film is for an edit, not for a first picture.
 
 ## From zero to a picture
 
@@ -154,51 +154,50 @@ A process kept open at 768 x 512:
 ## A build that goes up
 
 `python bench/showcase/live.py grow angel OUT --size 1920x1080 --edits 60` sets the guardian, 1,062,440 blocks, in 59 large
-edits written beforehand, through `clot mcp`, with a picture after each. By release 0.4.0, 15 runs: **2.38 s**
-in the median, 2.35 to 2.42 s. The clock counts the edits and the pictures; it leaves out the start of the server, the
+edits written beforehand, through `clot mcp`, with a picture after each. By release 0.5.0, 15 runs: **1.50 s**
+in the median, 1.49 to 1.53 s. The clock counts the edits and the pictures; it leaves out the start of the server, the
 reading of the game and one picture to warm up.
 
-The large scenes in the same way, the three releases in turn, in seconds; 5 runs of the guardian and 2 of the others:
+The large scenes in the same way, two releases in turn, in seconds, the mean of 2 runs each:
 
-| Build | 0.2.1 | 0.3.0 | 0.4.0 |
-|---|---|---|---|
-| guardian | 3.47 | 3.78 | **2.41** |
-| dragon | 3.47 | 3.45 | **2.29** |
-| citadel | 3.76 | 3.60 | **2.77** |
-| skyfalls | 4.00 | 3.65 | **2.82** |
-| harbour | 3.52 | 3.78 | **2.81** |
-
-0.3.0 looked through all changed layers again at each step down a column, which cost large, tall edits dearly.
+| Build | 0.4.0 | 0.5.0 |
+|---|---|---|
+| guardian | 2.34 | **1.52** |
+| dragon | 2.25 | **1.38** |
+| citadel | 2.75 | **1.93** |
+| skyfalls | 2.81 | **1.77** |
+| harbour | 2.76 | **2.12** |
 
 The last picture isn't quite that of a new process: 0.6 % of the pixels differ, 42 of them visibly, along the edges of
 shadows. The blocks are the same.
 
 ## The numbers of the launch film
 
-Release 0.4.0 at 1600 x 900, all five tools in one run, measured as above. From zero to a picture:
+Release 0.5.0 at 1600 x 900, all five tools in one run, measured as above. From zero to a picture:
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
-| dragon | 98 | **56** | 169 | 323 | 2796 |
-| guardian | 107 | **64** | 176 | 351 | 5266 |
-| skyfalls | 108 | **60** | 197 | 367 | 4244 |
-| citadel | 118 | **68** | 193 | 407 | 6924 |
-| harbour | 133 | **81** | 230 | 428 | 7084 |
+| dragon | 48 | **30** | 169 | 317 | 2738 |
+| guardian | 55 | **35** | 172 | 343 | 5065 |
+| skyfalls | 66 | **40** | 194 | 365 | 4165 |
+| citadel | 72 | **44** | 190 | 411 | 6727 |
+| harbour | 78 | **49** | 228 | 435 | 7012 |
 
 An edit of one block in an open process:
 
 | Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
 |---|---|---|---|---|---|
-| dragon | 3.4 | **2.9** | 70 | 283 | 2462 |
-| guardian | 3.4 | **2.8** | 80 | 306 | 4603 |
-| skyfalls | 5.3 | **4.2** | 74 | 324 | 3911 |
-| citadel | 4.2 | **3.3** | 88 | 356 | 6472 |
-| harbour | 4.0 | **3.5** | 95 | 378 | 6943 |
+| dragon | 3.5 | **3.0** | 68 | 280 | 2453 |
+| guardian | 3.3 | **2.9** | 79 | 305 | 4486 |
+| skyfalls | 5.3 | **4.3** | 73 | 314 | 3810 |
+| citadel | 4.2 | **3.2** | 87 | 353 | 6306 |
+| harbour | 4.2 | **3.4** | 94 | 376 | 6974 |
 
-For the one picture from zero Blockscope needed 10 % less memory than Clot on the citadel and 1 % less on the harbour.
+Clot needed the least memory in this run, for one picture and kept open. None of the tools waits until the disk has a
+picture for good.
 
-The guardian goes up in the film at the times of the Mac, but its pictures were drawn on another computer, and the camera
-flights weren't drawn in real time.
+The guardian goes up in the film at the times of the Mac, but its pictures were drawn on another computer. The camera
+flights weren't drawn in real time, and most of them by earlier versions, with still water and rougher far textures.
 
 ## Where others come closest
 

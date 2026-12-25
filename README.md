@@ -101,8 +101,8 @@ picture is there.
 | Skyfalls, floating islands | 541,684 | 62 | 3.5 |
 | Harbour with ships and pagodas | 1,508,503 | 76 | 2.8 |
 
-Measured with commit `a991ef5`, edits in quick succession; after a pause of 2 s one takes 8 to 10 ms. In release 0.4.0 an
-edit takes as long, and a picture from nothing 94 to 128 ms.
+Measured with commit `a991ef5`; release 0.5.0 is as fast. These edits follow each other at once; after a pause of 2 s one
+takes 8 to 10 ms.
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md) compares Clot with three other renderers: it was the fastest on all five, and
 needed the least memory.
 
