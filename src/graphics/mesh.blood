@@ -49,6 +49,46 @@ pub fn Mesh.new() -> Mesh { Mesh { forms: [], tones: [], items: [] } }
 
 pub fn Mesh.len(m: Mesh) -> u64 { m.items.len() }
 
+/// Puts a quad at the end, with a form and tones of its own. For the few that come after the others are packed.
+pub fn Mesh.append(mut m: Mesh, q: clot.quad.Quad) {
+    let from = m.tones.len().to_u32()
+    for t in q.tones { m.tones.push(t) }
+    m.items.push(Item { at: math.Vec3.ZERO, form: m.forms.len().to_u32(), tones: [from, from + 1, from + 2, from + 3] })
+    m.forms.push(Form { corners: q.corners, texture: q.texture, light: q.light, kind: q.kind, sun: q.sun })
+}
+
+/// Makes room for all that will be joined: to grow in steps would copy it several times.
+pub fn Mesh.reserve(mut m: Mesh, parts: Vec<(u64, u64, u64)>) {
+    let sum: (u64, u64, u64) = (0, 0, 0)
+    for p in parts {
+        sum.0 += p.0
+        sum.1 += p.1
+        sum.2 += p.2
+    }
+    m.items.reserve(sum.0)
+    m.forms.reserve(sum.1)
+    m.tones.reserve(sum.2)
+}
+
+/// How many quads, forms and tones it holds.
+pub fn Mesh.room(m: Mesh) -> (u64, u64, u64) { (m.items.len(), m.forms.len(), m.tones.len()) }
+
+/// Puts the quads of another mesh behind these.
+pub fn Mesh.join(mut m: Mesh, other: Mesh) {
+    let forms = m.forms.len().to_u32()
+    let tones = m.tones.len().to_u32()
+    m.forms.append_cloned(other.forms)
+    m.tones.append_cloned(other.tones)
+    for it in other.items { m.items.push(Item { at: it.at, form: it.form + forms, tones: [it.tones[0] + tones, it.tones[1] + tones, it.tones[2] + tones, it.tones[3] + tones] }) }
+}
+
+/// Brings the quads into another order: the lower half of each word is the number of the quad that comes there.
+pub fn Mesh.order(mut m: Mesh, words: Vec<u64>) {
+    let items: Vec<Item> = Vec.with_capacity(words.len())
+    for w in words { items.push(m.items[w & 0xffffffff]) }
+    m.items = move items
+}
+
 /// All quads as they are drawn.
 pub fn Mesh.unpack(m: Mesh) -> Vec<clot.quad.Quad> {
     let out: Vec<clot.quad.Quad> = Vec.with_capacity(m.items.len())

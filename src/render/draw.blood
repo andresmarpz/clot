@@ -499,11 +499,10 @@ priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library
     let camera = a.camera.matrix
     let w = o.w * fine
     let h = o.h * fine
-    let panes = d.far_first(a.camera)
     let dive = dived(s, l, d, a.camera)
     // Names are found in the depths of the solid faces alone, which what one looks through writes over.
     let named = o.labels.len() > 0 || o.grid && !a.ruled
-    let keep = !pictures.off && clot.repaint.fits(w, h) && !(named && panes.len() > 0)
+    let keep = !pictures.off && clot.repaint.fits(w, h) && !(named && d.clear() > 0)
     let before: Option<clot.repaint.Picture> = .None
     if keep { before = pictures.take(camera, o.w, o.h, fine, dive) }
     // Else one that is about to go gives its memory, all of which is then drawn again.
@@ -528,9 +527,11 @@ priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library
         if !hour.flat { big.back(hour.behind(a.camera, big.h)) }
     }
     }
+    // Of the faces that are looked through, too, only those that may lie in what is drawn anew.
+    let panes = d.far_first(a.camera, near.clone())
     clot.raster.draw_in(mut big, d.quads, l.textures, camera, !hour.flat, sun, true, within, near)
     let n = names(o, s, d, a, big)
-    let glass: Vec<Vec<clot.quad.Quad>> = [move panes]
+    let glass: Vec<clot.mesh.Mesh> = [move panes]
     clot.raster.draw_in(mut big, glass, l.textures, camera, !hour.flat, sun, false, within, clot.raster.all_near())
     if dive is .Some(water) { clot.raster.dive(mut big, clot.raster.Lens.of(camera, !hour.flat), water, within) }
     let blank = big.empty()
@@ -555,11 +556,11 @@ priv fn alike(a: u32, b: u32) -> bool {
 }
 
 /// The same picture from the graphics card.
-pub fn compose_on(mut card: clot.gpu.Card, o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library, held: Held, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { clot.gpu.Screen } fails { clot.Bad } {
+pub fn compose_on(mut card: clot.gpu.Card, o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library, held: Held, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { clot.gpu.Screen, std.tasks.Tasks } fails { clot.Bad } {
     let hour = hour_of(o)
     let a = aim(o, s, held.drawing, font)?
     let fine = o.fine ?? FINER
-    let panes = held.drawing.far_first(a.camera)
+    let panes = held.drawing.far_first(a.camera, clot.raster.all_near())
     let job = clot.gpu.Job { key: "${held.number}", camera: a.camera.clone(), w: o.w, h: o.h, fine, sky: hour.behind(a.camera, o.h * fine), lit: !hour.flat, dive: dived(s, l, held.drawing, a.camera), depths: o.labels.len() > 0 || o.grid && !a.ruled }
     let p = clot.gpu.Screen.picture(mut card, job, held.drawing, l.textures, held.sun, panes)?
     let n = names(o, s, held.drawing, a, clot.raster.sheet_of(if job.depths { o.w * fine } else { 0 }, if job.depths { o.h * fine } else { 0 }, p.depths))
@@ -581,7 +582,7 @@ pub fn compose_on(mut card: clot.gpu.Card, o: clot.options.Options, s: clot.scen
 /// Draws what is held into the large picture of the card, for a window.
 pub fn Held.show(h: Held, mut card: clot.gpu.Card, o: clot.options.Options, camera: clot.camera.Camera, fine: u64, s: clot.scene.Scene, l: clot.bake.Library) needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.tasks.Tasks } fails { clot.Bad } {
     let hour = hour_of(o)
-    let panes = h.drawing.far_first(camera)
+    let panes = h.drawing.far_first(camera, clot.raster.all_near())
     card.load("${h.number}", h.drawing, l.textures)?
     card.paint(clot.gpu.Job { key: "${h.number}", dive: dived(s, l, h.drawing, camera), camera: camera.clone(), w: o.w, h: o.h, fine, sky: hour.behind(camera, o.h * fine), lit: !hour.flat, depths: false }, h.sun, panes)?
 }

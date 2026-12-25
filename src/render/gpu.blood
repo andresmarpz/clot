@@ -414,8 +414,8 @@ priv fn Card.widen(c: Card, mut s: Store, words: u64) needs { std.Unsafe, clot.w
 }
 
 /// Quads as the shaders read them.
-priv fn packed(quads: Vec<clot.quad.Quad>) -> Vec<u32> needs { std.tasks.Tasks } {
-    let out: Vec<u32> = Vec.filled(quads.len() * WORDS, 0)
+priv fn packed(quads: clot.mesh.Mesh) -> Vec<u32> needs { std.tasks.Tasks } {
+    let out: Vec<u32> = Vec.filled(quads.count() * WORDS, 0)
     let batch: u64 = 2048
     std.tasks.par_for_chunks_mut(mut out, batch * WORDS) { n, mut to => pack(mut to, quads, n * batch) }
     out
@@ -606,7 +606,7 @@ pub fn Card.load(mut c: Card, key: str, d: clot.scene.Drawing, textures: Vec<clo
 }
 
 /// Draws a picture up to the shrinking, which goes into any target. `panes` come from far to near.
-pub fn Card.paint(mut c: Card, j: Job, sun: clot.raster.Sun, panes: Vec<clot.quad.Quad>) needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.tasks.Tasks } fails { clot.Bad } {
+pub fn Card.paint(mut c: Card, j: Job, sun: clot.raster.Sun, panes: clot.mesh.Mesh) needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.tasks.Tasks } fails { clot.Bad } {
     c.frames(j.w, j.h, j.fine)?
     let near = c.panes
     c.panes = nothing()
@@ -668,7 +668,7 @@ pub fn Card.paint(mut c: Card, j: Job, sun: clot.raster.Sun, panes: Vec<clot.qua
         if c.far_copy == 0 { c.far_copy = c.resource(5, [c.w.to_u32(), c.h.to_u32(), 1, 1, 39, 1, 0, 3, 0, 0x20000, 0], "the depth")? }
         let _ = clot.win.Call.c3(clot.win.method(c.context, 47), c.context, c.far_copy, c.far)
     }
-    if panes.len() > 0 {
+    if panes.count() > 0 {
         clot.win.put_long(c.scratch + 512, c.big_rw)
         clot.win.put_long(c.scratch + 520, c.far_rw)
         let _ = clot.win.Call.c8(clot.win.method(c.context, 34), c.context, 0, 0, 0, 0, 2, c.scratch + 512, 0)
@@ -676,7 +676,7 @@ pub fn Card.paint(mut c: Card, j: Job, sun: clot.raster.Sun, panes: Vec<clot.qua
         let _ = clot.win.Call.c2(clot.win.method(c.context, 43), c.context, c.both_sides)
         c.bind(25, [c.panes.view_, 0, 0, 0, 0])
         c.set(9, c.pane, 0)
-        c.draw(panes.len() * 6)
+        c.draw(panes.count() * 6)
         clot.win.put_long(c.scratch + 512, 0)
         clot.win.put_long(c.scratch + 520, 0)
         let _ = clot.win.Call.c8(clot.win.method(c.context, 34), c.context, 0, 0, 0, 0, 2, c.scratch + 512, 0)
@@ -717,7 +717,7 @@ priv fn Card.read(c: Card, it: u64, w: u64, h: u64) -> Vec<u32> needs { std.Unsa
 }
 
 /// The picture of a job in the memory of the processor.
-pub fn Card.picture(mut c: Card, j: Job, d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, sun: clot.raster.Sun, panes: Vec<clot.quad.Quad>) -> Picture needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.tasks.Tasks } fails { clot.Bad } {
+pub fn Card.picture(mut c: Card, j: Job, d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, sun: clot.raster.Sun, panes: clot.mesh.Mesh) -> Picture needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.tasks.Tasks } fails { clot.Bad } {
     c.open()?
     c.load(j.key, d, textures)?
     c.paint(j, sun, panes)?
@@ -734,7 +734,7 @@ pub fn Card.picture(mut c: Card, j: Job, d: clot.scene.Drawing, textures: Vec<cl
 
 /// Draws for whoever has no authority over the system: `Direct` does it, and `Nowhere` always refuses.
 pub service Screen {
-    fn picture(mut c: Card, j: Job, d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, sun: clot.raster.Sun, panes: Vec<clot.quad.Quad>) -> Picture fails { clot.Bad }
+    fn picture(mut c: Card, j: Job, d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, sun: clot.raster.Sun, panes: clot.mesh.Mesh) -> Picture fails { clot.Bad }
     /// Finds the card before the first picture asks for it.
     fn open(mut c: Card) fails { clot.Bad }
     /// Starts a window that follows a file.
@@ -743,7 +743,7 @@ pub service Screen {
 
 /// The card of Windows. Elsewhere it refuses as `Nowhere` does, and says why.
 pub layer Direct: Screen needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std.tasks.Tasks } {
-    fn picture(mut c: Card, j: Job, d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, sun: clot.raster.Sun, panes: Vec<clot.quad.Quad>) -> Picture fails { clot.Bad } {
+    fn picture(mut c: Card, j: Job, d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, sun: clot.raster.Sun, panes: clot.mesh.Mesh) -> Picture fails { clot.Bad } {
         if std.os.target() is .Windows { c.picture(j, d, textures, sun, panes)? } else { fail bad(NO_CARD) }
     }
     fn open(mut c: Card) fails { clot.Bad } { if std.os.target() is .Windows { c.open()? } else { fail bad(NO_CARD) } }
@@ -753,7 +753,7 @@ pub layer Direct: Screen needs { std.Unsafe, clot.win.Kernel, clot.win.Call, std
 const NO_CARD: str = "the graphics card is used only on Windows; draw without --gpu"
 
 pub layer Nowhere: Screen {
-    fn picture(mut _c: Card, _j: Job, _d: clot.scene.Drawing, _textures: Vec<clot.picture.Texture>, _sun: clot.raster.Sun, _panes: Vec<clot.quad.Quad>) -> Picture fails { clot.Bad } { fail bad("no graphics card is used here") }
+    fn picture(mut _c: Card, _j: Job, _d: clot.scene.Drawing, _textures: Vec<clot.picture.Texture>, _sun: clot.raster.Sun, _panes: clot.mesh.Mesh) -> Picture fails { clot.Bad } { fail bad("no graphics card is used here") }
     fn open(mut _c: Card) fails { clot.Bad } { fail bad("no graphics card is used here") }
     fn window(_file: str) fails { clot.Bad } { fail bad("no window is opened here") }
 }

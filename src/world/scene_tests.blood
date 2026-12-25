@@ -39,3 +39,52 @@ test "flowing water has one height where two cells meet, and reaches the top und
     let d = corners(fall, 1, 0, 0)
     assert d[0] == 1.0 && d[2] == 1.0 && near(d[1], 5.0 / 9.0)
 }
+
+test "words are sorted by their upper halves as a whole sort would, and equal ones stay in their order" {
+    let words: Vec<u64> = []
+    let roll: u64 = 5
+    for n in 0u64..5000 {
+        roll = (roll * 1103515245 + 12345) % 2147483648
+        // Few different values, in both halves of the upper half.
+        words.push((roll >> 9) % 7 << 48 | (roll >> 16) % 9 << 32 | n)
+    }
+    let whole = words.clone()
+    whole.sort_u64()
+    sort_upper(mut words)
+    assert words == whole
+    let same: Vec<u64> = [3u64 << 32, 3u64 << 32 | 1, 3u64 << 32 | 2]
+    let had = same.clone()
+    sort_upper(mut same)
+    assert same == had
+}
+
+test "what is looked through comes from far to near, and the equally far in the order of the parts" {
+    provide { std.tasks.PoolTasks } {
+        // Four blocks of water along x, in the first and the last of three parts.
+        let cells: Vec<str> = []
+        for z in 0i64..40 {
+            for x in 0i64..4 { cells.push(if z == 0 || z == 39 { "water" } else { "air" }) }
+        }
+        let s = pond([4, 1, 40], move cells)?
+        let d = nothing_drawn()
+        let jar = zip.Archive.new()
+        jar.put("assets/minecraft/textures/block/water_still.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [255, 255, 255, 255] })?, .Stored)?
+        let l = clot.bake.Library.new(clot.assets.open(jar.to_bytes())?)
+        s.draw_over(mut l, clot.light.none(), clot.hour.flat(), mut d, .None, 1)?
+        // Without perspective, looking east: the farthest have the largest x.
+        let camera = clot.camera.look(math.Vec3.new(-10.0, 0.5, 20.0), math.Vec3.X, 1.0, 1.0)
+        camera.flat = true
+        let out = d.far_first(camera, clot.raster.all_near())
+        assert out.len() == d.clear() && out.len() > 0
+        // The two ends of each row, which lie across the view: the eastern before the western, and of two equally far the
+        // one of the northern part first.
+        let ends: Vec<(i64, i64)> = []
+        let sides: (i64, i64) = (4, 0)
+        for i in 0..out.len() {
+            let k = out.quad(i).corners
+            let middle = k[0].at.add(k[2].at).scale(0.5)
+            if (middle.x - middle.x.round()).abs() < 0.01 { ends.push((middle.x.round().to_i64(), middle.z.floor().to_i64())) }
+        }
+        assert ends == [(4, 0), (4, 39), (0, 0), (0, 39)]
+    }
+}

@@ -33,19 +33,34 @@ pub struct Scene {
     pub beings: Vec<clot.beings.Being>
 }
 
-/// A face that one can look through, and the block that it belongs to.
-@derive(Copy)
-pub struct Pane {
-    pub quad: clot.quad.Quad
-    pub cell: [i64; 3]
+/// The faces that one can look through, and for each the block that it belongs to.
+pub struct Panes {
+    pub faces: clot.mesh.Mesh
+    pub cells: Vec<[i32; 3]>
 }
+
+pub fn Panes.new() -> Panes { Panes { faces: clot.mesh.Mesh.new(), cells: [] } }
+
+pub fn Panes.len(p: Panes) -> u64 { p.cells.len() }
+
+/// Makes panes, one at a time.
+struct Glazer {
+    faces: clot.mesh.Packer
+    cells: Vec<[i32; 3]>
+}
+
+priv fn Glazer.new() -> Glazer { Glazer { faces: clot.mesh.Packer.new(), cells: [] } }
+
+priv fn Glazer.done(move g: Glazer) -> Panes { Panes { faces: g.faces.done(), cells: g.cells.slice(0, g.cells.len()) } }
+
+priv fn cell_of(x: i64, y: i64, z: i64) -> [i32; 3] { [x.to_i32(), y.to_i32(), z.to_i32()] }
 
 /// The quads of a scene, and the box around all that is drawn, in blocks: `low` up to and without `high`. They lie in parts,
 /// each some rows of one layer, so that after an edit only few are made anew; the last part are the entities. All parts in
 /// their order are the drawing.
 pub struct Drawing {
     pub quads: Vec<clot.mesh.Mesh>
-    pub panes: Vec<Vec<Pane>>
+    pub panes: Vec<Panes>
     /// The number of the drawing in which a part was made, and the box around it.
     pub stamps: Vec<u64>
     pub boxes: Vec<([i64; 3], [i64; 3])>
@@ -71,7 +86,7 @@ pub struct Drawing {
 pub struct Part {
     pub part: u64
     pub quads: clot.mesh.Mesh
-    pub panes: Vec<Pane>
+    pub panes: Panes
 }
 
 /// Rows of a part.
@@ -81,12 +96,18 @@ const NO_BOX: ([i64; 3], [i64; 3]) = ([std.i64.MAX, std.i64.MAX, std.i64.MAX], [
 
 pub fn nothing_drawn() -> Drawing { Drawing { quads: [], panes: [], stamps: [], boxes: [], water: .None, origin: [0, 0, 0], size: [0, 0, 0], low: [0, 0, 0], high: [0, 0, 0], outline: [], columns: [], gone: [], anew: false } }
 
+/// How many faces can be looked through.
+pub fn Drawing.clear(d: Drawing) -> u64 {
+    let n: u64 = 0
+    for p in d.panes { n += p.len() }
+    n
+}
+
 /// How many faces there are.
 pub fn Drawing.count(d: Drawing) -> u64 {
     let n: u64 = 0
     for p in d.quads { n += p.len() }
-    for p in d.panes { n += p.len() }
-    n
+    n + d.clear()
 }
 
 /// All solid faces in one list.
@@ -285,46 +306,96 @@ pub fn Drawing.mark(mut d: Drawing, blocks: Vec<[i64; 3]>, texture: u64) {
     let last = d.panes.len() - 1
     for b in blocks {
         let f = clot.bake.cuboid(math.Vec3.ZERO, math.Vec3.new(1.0, 1.0 + ABOVE, 1.0), 1, texture)
-        d.panes[last].push(Pane { quad: placed(f, math.Vec3.new(b[0].to_f32(), b[1].to_f32(), b[2].to_f32()), .Clear), cell: [b[0], b[1] + 1, b[2]] })
+        let q = placed(f, math.Vec3.new(b[0].to_f32(), b[1].to_f32(), b[2].to_f32()), .Clear)
+        d.panes[last].faces.append(q)
+        d.panes[last].cells.push(cell_of(b[0], b[1] + 1, b[2]))
     }
 }
 
 /// What can be looked through, from the farthest to the nearest. On its way a ray never comes back nearer to the eye along
 /// any axis, so the steps between the eye's block and another, all axes together, are an order without mistakes. In one
-/// block the far side of its water comes first, then the block itself, then the near side of the water.
-pub fn Drawing.far_first(d: Drawing, c: clot.camera.Camera) -> Vec<clot.quad.Quad> {
+/// block the far side of its water comes first, then the block itself, then the near side of the water. Faces that are
+/// equally far keep the order of the parts. `near` leaves out what can't be seen, as the renderer would.
+pub fn Drawing.far_first(d: Drawing, c: clot.camera.Camera, near_by: clot.raster.Near) -> clot.mesh.Mesh needs { std.tasks.Tasks } {
+    let parts: Vec<u64> = []
+    for i in 0..d.panes.len() { if d.panes[i].len() > 0 && (near_by.lists.len() == 0 || near_by.lists[i] != 0) { parts.push(i) } }
+    // All cores look how far each face is: its distance in the upper half of a word, its number in the part below.
+    let found = std.tasks.par_map_dynamic(parts, 4) { i => d.keys(i, c, near_by) }
+    let all = clot.mesh.Mesh.new()
+    let count: u64 = 0
+    for f in found { count += f.len() }
+    let rooms: Vec<(u64, u64, u64)> = []
+    for i in parts { rooms.push(d.panes[i].faces.room()) }
+    all.reserve(rooms)
+    let words: Vec<u64> = Vec.with_capacity(count)
+    for i in 0..parts.len() {
+        // The numbers count over all parts that are taken.
+        let from = all.len()
+        for w in found[i] { words.push(w + from) }
+        all.join(d.panes[parts[i]].faces)
+    }
+    sort_upper(mut words)
+    all.order(words)
+    all
+}
+
+/// The words of the panes of one part, for `far_first`.
+priv fn Drawing.keys(d: Drawing, at: u64, c: clot.camera.Camera, near_by: clot.raster.Near) -> Vec<u64> {
     let eye: [i64; 3] = [c.eye.x.floor().to_i64(), c.eye.y.floor().to_i64(), c.eye.z.floor().to_i64()]
     let ahead: [f32; 3] = [c.ahead.x, c.ahead.y, c.ahead.z]
-    let all: Vec<Pane> = []
-    for p in d.panes { all.append_cloned(p) }
-    let keys: Vec<u64> = Vec.with_capacity(all.len())
-    for n in 0..all.len() {
-        let p = all[n]
+    let near_of = if near_by.lists.len() > 0 { near_by.lists[at] } else { std.u64.MAX }
+    let out: Vec<u64> = Vec.with_capacity(d.panes[at].len())
+    for m in 0..d.panes[at].len() {
+        let (k, kind) = d.panes[at].faces.places(m)
+        if near_of != std.u64.MAX && !near_by.takes(near_of, k[0]) { continue }
+        let block = d.panes[at].cells[m]
+        let cell: [i64; 3] = [block[0].to_i64(), block[1].to_i64(), block[2].to_i64()]
         let steps: i64 = 0
         for i in 0u64..3 {
             if !c.flat {
-                steps += (p.cell[i] - eye[i]).abs()
+                steps += (cell[i] - eye[i]).abs()
             } else if ahead[i] > 0.001 {
-                steps += p.cell[i]
+                steps += cell[i]
             } else if ahead[i] < -0.001 {
-                steps += d.high[i] - p.cell[i]
+                steps += d.high[i] - cell[i]
             }
         }
-        let k = p.quad.corners
-        let middle = k[0].at.add(k[2].at).scale(0.5)
+        let middle = k[0].add(k[2]).scale(0.5)
         let ray = if c.flat { c.ahead } else { middle.sub(c.eye).normalize_or_zero() }
-        let front = k[1].at.sub(k[0].at).cross(k[2].at.sub(k[0].at)).dot(ray) < 0.0
-        let rank: u64 = if p.quad.kind != .Water { 1 } else if front { 2 } else { 0 }
+        let front = k[1].sub(k[0]).cross(k[2].sub(k[0])).dot(ray) < 0.0
+        let rank: u64 = if kind != .Water { 1 } else if front { 2 } else { 0 }
         // Where in its block, for blocks of several clear faces: 0 to 1023, the far ones first.
-        let inside = middle.sub(math.Vec3.new(p.cell[0].to_f32(), p.cell[1].to_f32(), p.cell[2].to_f32())).sub(math.Vec3.splat(0.5)).dot(ray)
+        let inside = middle.sub(math.Vec3.new(cell[0].to_f32(), cell[1].to_f32(), cell[2].to_f32())).sub(math.Vec3.splat(0.5)).dot(ray)
         let near = std.f32.clamp((1.0 - inside) * 511.0, 0.0, 1023.0).to_u64()
         let far = std.num.min(steps.to_u64(), 0xfffff)
-        keys.push((0xfffff - far) << 44 | rank << 42 | near << 32 | n)
+        // The number is the face's place in its part, as those that are left out are joined all the same.
+        out.push((0xfffff - far) << 44 | rank << 42 | near << 32 | m)
     }
-    keys.sort_u64()
-    let out: Vec<clot.quad.Quad> = Vec.with_capacity(keys.len())
-    for k in keys { out.push(all[k & 0xffffffff].quad) }
     out
+}
+
+/// Sorts words by their upper halves, and leaves those with equal ones in their order. 16 bits at a time, by counting.
+priv fn sort_upper(mut words: Vec<u64>) {
+    let other: Vec<u64> = Vec.filled(words.len(), 0)
+    let places: Vec<u32> = Vec.filled(65_536, 0)
+    for shift in [32u32, 48] {
+        std.slice.fill(mut places.view_of_mut(), 0)
+        for w in words { places[w >> shift & 0xffff] += 1 }
+        // Often all have the same upper bits.
+        if words.len() > 0 && places[words[0] >> shift & 0xffff].to_u64() == words.len() { continue }
+        let from: u32 = 0
+        for n in mut places {
+            let have = n
+            n = from
+            from += have
+        }
+        for w in words {
+            let at = w >> shift & 0xffff
+            other[places[at].to_u64()] = w
+            places[at] += 1
+        }
+        std.mem.swap(mut words, mut other)
+    }
 }
 
 /// A column with nothing to see.
@@ -476,7 +547,7 @@ priv fn slopes(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64) -> [f32; 4
 
 /// Water and lava, with a slope where they flow.
 @inline(always)
-priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, texture: u64, mut quads: clot.mesh.Packer, mut panes: Vec<Pane>, light: clot.light.Field, hour: clot.hour.Hour) {
+priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, texture: u64, mut quads: clot.mesh.Packer, mut panes: Glazer, light: clot.light.Field, hour: clot.hour.Hour) {
     let glow = clot.light.Sample { shade: 1.0, lamp: 15.0, sky: 15.0 }
     if !hour.flat { glow = light.on_fluid(x, y, z) }
     let at = math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32())
@@ -508,7 +579,12 @@ priv fn pour(s: Scene, me: clot.bake.Shape, x: i64, y: i64, z: i64, texture: u64
         let inwards = math.Vec3.new((0 - d.0).to_f32(), (0 - d.1).to_f32(), (0 - d.2).to_f32()).scale(0.001)
         let q = placed(f, at.add(inwards), if me.fluid is .Water { .Water } else { .Solid })
         if !hour.flat { q.tones = [hour.tone(glow, q.light, true), hour.tone(glow, q.light, true), hour.tone(glow, q.light, true), hour.tone(glow, q.light, true)] }
-        if me.fluid is .Water { panes.push(Pane { quad: q, cell: [x, y, z] }) } else { quads.push(q, f.corners, at.add(inwards)) }
+        if me.fluid is .Water {
+            panes.faces.push(q, f.corners, at.add(inwards))
+            panes.cells.push(cell_of(x, y, z))
+        } else {
+            quads.push(q, f.corners, at.add(inwards))
+        }
     }
 }
 
@@ -553,7 +629,7 @@ priv fn lighten(s: Scene, mut q: clot.quad.Quad, f: clot.bake.Face, x: i64, y: i
 pub fn Scene.shows(s: Scene, b: clot.beings.Being) -> bool { b.at.y.floor().to_i64() <= s.cut }
 
 /// The faces of the entities, each lit as a whole from where its eyes are, as in the game.
-priv fn settle(s: Scene, clear: Vec<bool>, mut quads: clot.mesh.Packer, mut panes: Vec<Pane>, light: clot.light.Field, hour: clot.hour.Hour) {
+priv fn settle(s: Scene, clear: Vec<bool>, mut quads: clot.mesh.Packer, mut panes: Glazer, light: clot.light.Field, hour: clot.hour.Hour) {
     for b in s.beings {
         if !s.shows(b) { continue }
         let eye = math.Vec3.new(b.at.x, b.at.y + b.eye, b.at.z)
@@ -568,7 +644,12 @@ priv fn settle(s: Scene, clear: Vec<bool>, mut quads: clot.mesh.Packer, mut pane
                 q.tones = [tone, tone, tone, tone]
                 if !wet { sunlit(mut q, hour) }
             }
-            if clear[f.texture] { panes.push(Pane { quad: q, cell }) } else { quads.push(q, f.corners, math.Vec3.ZERO) }
+            if clear[f.texture] {
+                panes.faces.push(q, q.corners, math.Vec3.ZERO)
+                panes.cells.push(cell_of(cell[0], cell[1], cell[2]))
+            } else {
+                quads.push(q, f.corners, math.Vec3.ZERO)
+            }
         }
     }
 }
@@ -589,7 +670,7 @@ pub fn Scene.draw(s: Scene, mut l: clot.bake.Library) -> Drawing needs { std.tas
 struct Slab {
     part: u64
     quads: clot.mesh.Mesh
-    panes: Vec<Pane>
+    panes: Panes
     low: [i64; 3]
     high: [i64; 3]
 }
@@ -597,7 +678,7 @@ struct Slab {
 /// The faces of a part: the rows from `first` up to `last` of layer `y`.
 priv fn Scene.slab(s: Scene, clear: Vec<bool>, numbers: Vec<u64>, water: u64, lava: u64, part: u64, y: i64, first: i64, last: i64, light: clot.light.Field, hour: clot.hour.Hour) -> Slab {
     let out = clot.mesh.Packer.new()
-    let panes: Vec<Pane> = []
+    let panes = Glazer.new()
     let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
     let high: [i64; 3] = [0, 0, 0]
     let layer = s.grid[0] * s.grid[2]
@@ -645,13 +726,18 @@ priv fn Scene.slab(s: Scene, clear: Vec<bool>, numbers: Vec<u64>, water: u64, la
                         if hidden[f.edge] { continue }
                         let q = placed(f, at, if clear[f.texture] { .Clear } else { .Solid })
                         if !hour.flat { lighten(s, mut q, f, x, y, z, light, hour, mut tints) }
-                        if clear[f.texture] { panes.push(Pane { quad: q, cell: [x, y, z] }) } else { out.push_face(q, f.corners, at, face) }
+                        if clear[f.texture] {
+                            panes.faces.push_face(q, f.corners, at, face)
+                            panes.cells.push(cell_of(x, y, z))
+                        } else {
+                            out.push_face(q, f.corners, at, face)
+                        }
                     }
                 }
             }
         }
     }
-    Slab { part, quads: out.done(), panes: move panes, low, high }
+    Slab { part, quads: out.done(), panes: panes.done(), low, high }
 }
 
 /// The same with the light of that time.
@@ -698,13 +784,13 @@ priv fn Scene.lay_out(s: Scene, mut d: Drawing, top: u64, number: u64) {
         if y < std.num.min(high, top) && k < wide {
             let j = y * wide + k
             d.quads.push(std.mem.replace(mut had.quads[j], clot.mesh.Mesh.new()))
-            d.panes.push(std.mem.replace(mut had.panes[j], []))
+            d.panes.push(std.mem.replace(mut had.panes[j], Panes.new()))
             // In another place it is news to whoever keeps parts by their number.
             d.stamps.push(if i == j { had.stamps[j] } else { number })
             d.boxes.push(had.boxes[j])
         } else {
             d.quads.push(clot.mesh.Mesh.new())
-            d.panes.push([])
+            d.panes.push(Panes.new())
             d.stamps.push(0)
             d.boxes.push(NO_BOX)
         }
@@ -713,10 +799,10 @@ priv fn Scene.lay_out(s: Scene, mut d: Drawing, top: u64, number: u64) {
     let last = had.quads.len() - 1
     let n = top * across
     d.quads[n] = std.mem.replace(mut had.quads[last], clot.mesh.Mesh.new())
-    d.panes[n] = std.mem.replace(mut had.panes[last], [])
+    d.panes[n] = std.mem.replace(mut had.panes[last], Panes.new())
     for j in 0..last {
         if had.quads[j].len() == 0 && had.panes[j].len() == 0 { continue }
-        d.gone.push(Part { part: n, quads: std.mem.replace(mut had.quads[j], clot.mesh.Mesh.new()), panes: std.mem.replace(mut had.panes[j], []) })
+        d.gone.push(Part { part: n, quads: std.mem.replace(mut had.quads[j], clot.mesh.Mesh.new()), panes: std.mem.replace(mut had.panes[j], Panes.new()) })
     }
 }
 
@@ -753,7 +839,7 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
         d = nothing_drawn()
         for _ in 0..n + 1 {
             d.quads.push(clot.mesh.Mesh.new())
-            d.panes.push([])
+            d.panes.push(Panes.new())
             d.stamps.push(0)
             d.boxes.push(NO_BOX)
         }
@@ -780,9 +866,9 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
     }
     let made = std.tasks.par_map_dynamic(stale, 1) { i => s.slab(clear, numbers, water ?? 0, lava ?? 0, i, (i / across).to_i64(), (i % across * DEEP).to_i64(), std.num.min((i % across + 1) * DEEP, s.size[2]).to_i64(), light, hour) }
     let more = clot.mesh.Packer.new()
-    let clearer: Vec<Pane> = []
+    let clearer = Glazer.new()
     settle(s, clear, mut more, mut clearer, light, hour)
-    made.push(Slab { part: n, quads: more.done(), panes: move clearer, low: NO_BOX.0, high: NO_BOX.1 })
+    made.push(Slab { part: n, quads: more.done(), panes: clearer.done(), low: NO_BOX.0, high: NO_BOX.1 })
     loop {
         let next: Option<Slab> = try made.pop()
         let .Some(p) = next else { break }

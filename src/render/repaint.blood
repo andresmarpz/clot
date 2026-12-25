@@ -79,12 +79,9 @@ pub fn Pictures.keep(mut p: Pictures, move picture: Picture) {
     }
 }
 
-priv fn cells(panes: Vec<clot.scene.Pane>) -> clot.dirty.List {
-    let out = clot.dirty.List { quads: Vec.with_capacity(panes.len()), cells: Vec.with_capacity(panes.len()) }
-    for p in panes {
-        out.quads.push(p.quad)
-        out.cells.push(p.cell)
-    }
+priv fn cells(panes: clot.scene.Panes) -> clot.dirty.List {
+    let out = clot.dirty.List { quads: panes.faces.unpack(), cells: Vec.with_capacity(panes.len()) }
+    for c in panes.cells { out.cells.push([c[0].to_i64(), c[1].to_i64(), c[2].to_i64()]) }
     out
 }
 
@@ -184,8 +181,9 @@ pub fn near(d: clot.scene.Drawing, mask: clot.dirty.Mask, camera: math.Mat4) -> 
     for i in 0..d.quads.len() {
         let (low, high) = d.boxes[i]
         // Entities have no box.
-        if d.quads[i].len() == 0 || low[0] > high[0] {
-            lists.push(if d.quads[i].len() == 0 { 0u64 } else { std.u64.MAX })
+        let none = d.quads[i].len() == 0 && d.panes[i].len() == 0
+        if none || low[0] > high[0] {
+            lists.push(if none { 0u64 } else { std.u64.MAX })
             continue
         }
         let bits: u64 = 0

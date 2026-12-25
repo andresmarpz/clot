@@ -27,14 +27,15 @@ priv fn whole(v: f32, most: f32) -> u32 { (std.f32.clamp(v, 0.0, 1.0) * most + 0
 priv fn part(d: clot.scene.Drawing, number: u64) -> Part {
     let solid = d.quads[number].unpack()
     let quads = solid.view_of()
-    let panes = d.panes[number].view_of()
+    let clear = d.panes[number].faces.unpack()
+    let panes = clear.view_of()
     let low = math.Vec3.splat(1.0e9)
     let high = math.Vec3.splat(-1.0e9)
     for q in quads { for k in q.corners {
         low = low.min(k.at)
         high = high.max(k.at)
     } }
-    for p in panes { for k in p.quad.corners {
+    for q in panes { for k in q.corners {
         low = low.min(k.at)
         high = high.max(k.at)
     } }
@@ -53,7 +54,7 @@ priv fn part(d: clot.scene.Drawing, number: u64) -> Part {
     }
     let count = quads.len()
     for n in 0..count + panes.len() {
-        let q = if n < count { quads[n] } else { panes[n - count].quad }
+        let q = if n < count { quads[n] } else { panes[n - count] }
         let at = n * QUAD
         let more: [u32; 4] = [q.texture.to_u32(), match q.kind {
             .Solid => 0

@@ -209,3 +209,34 @@ test "shrinking mixes light, and leaves a plain picture as it was" {
         assert shrink(d, 2).colour[0] & 255 == 188
     }
 }
+
+/// What is looked through is left out where all of its box lies behind what is there, and only there.
+test "a clear face is drawn over the solid ones unless all of it is behind them" {
+    provide { std.tasks.PoolTasks } {
+        let textures = [plain(RED), plain(0x8000ff00)]
+        // Large enough to be asked by tiles, and small enough to be asked pixel by pixel.
+        for side in [96u64, 16] {
+            let c = Sheet.new(side, side, SKY)
+            let solid: Vec<Vec<clot.quad.Quad>> = [[wall(-1.0, -1.0, 0.5, 1.0, -2.0, 0)]]
+            draw_lists(mut c, solid, textures, flat(), false, no_sun(), true)
+            let before = c.flat().colour
+            // All behind the wall: nothing changes.
+            let behind = wall(-1.0, -1.0, 0.4, 1.0, -3.0, 1)
+            behind.kind = .Clear
+            let hidden: Vec<Vec<clot.quad.Quad>> = [[behind]]
+            draw_lists(mut c, hidden, textures, flat(), false, no_sun(), false)
+            assert c.flat().colour == before
+            // Behind the wall but for a strip beside it, narrower than a tile, and one that lies right on it.
+            let beside = wall(-1.0, -1.0, 0.6, 1.0, -3.0, 1)
+            beside.kind = .Clear
+            let on = wall(-1.0, -1.0, 0.5, 1.0, -2.0, 1)
+            on.kind = .Clear
+            let seen: Vec<Vec<clot.quad.Quad>> = [[beside, on]]
+            draw_lists(mut c, seen, textures, flat(), false, no_sun(), false)
+            let after = c.flat().colour
+            let row = side / 2 * side
+            assert after[row + side * 49 / 64] != before[row + side * 49 / 64]
+            assert after[row + 1] != before[row + 1]
+        }
+    }
+}

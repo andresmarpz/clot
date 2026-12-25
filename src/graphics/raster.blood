@@ -768,7 +768,7 @@ priv fn prepare<L: clot.mesh.Faces>(lists: Vec<L>, list: u64, first: u64, h: u64
     let near_of = if near_by.lists.len() > 0 { near_by.lists[list] } else { std.u64.MAX }
     for number in first..last {
         let (corners, kind) = lists[list].places(number)
-        if near_of != std.u64.MAX && ((near_of >> std.f32.clamp(corners[0].x * near_by.scale, 0.0, 63.0).to_u32()) & 1) == 0 { continue }
+        if near_of != std.u64.MAX && !near_by.takes(near_of, corners[0]) { continue }
         if kind != .Water && screen.behind(corners) { continue }
         let left = std.i64.MAX
         let right = std.i64.MIN
@@ -837,6 +837,10 @@ pub struct Near {
 }
 
 pub fn all_near() -> Near { Near { lists: [], scale: 0.0 } }
+
+/// Whether a quad with its first corner there can be of use, in a list with these bits.
+@inline
+pub fn Near.takes(n: Near, bits: u64, first: math.Vec3) -> bool { (bits >> std.f32.clamp(first.x * n.scale, 0.0, 63.0).to_u32()) & 1 != 0 }
 
 /// The batches of some of the lists, in their order.
 priv fn batches<L: clot.mesh.Faces>(lists: Vec<L>, some: Vec<u64>, h: u64, screen: Screen, area: [i64; 4], near_by: Near) -> Vec<Batch> needs { std.tasks.Tasks } {
@@ -1025,6 +1029,8 @@ pub fn draw_in<L: clot.mesh.Faces>(mut s: Sheet, lists: Vec<L>, textures: [clot.
     std.tasks.par_for_chunks_mut(mut s.bands, 1) { number, mut some =>
         for band in mut some {
             let veil = Veil.new(w)
+            // What is looked through comes after the solid faces, and most of it may lie behind those.
+            if !solid { std.slice.fill(mut veil.fresh.view_of_mut(), 1) }
             let desk = Desk.new()
             for clip in within.bands[number] {
                 for turn in 0..ready.len() {
@@ -1039,7 +1045,7 @@ pub fn draw_in<L: clot.mesh.Faces>(mut s: Sheet, lists: Vec<L>, textures: [clot.
                         shard.right = std.num.min(shard.right, clip[2].to_i32() - 1)
                         shard.top = std.num.max(shard.top, clip[1].to_i32())
                         shard.end = std.num.min(shard.end, clip[3].to_i32() - 1)
-                        if solid && veil.hides(band, w, shard) { continue }
+                        if veil.hides(band, w, shard) { continue }
                         let q = lists[b.list].quad(shard.quad.to_u64())
                         desk.lay(q, screen, lit, sun)
                         if desk.spots.len() < 3 { continue }

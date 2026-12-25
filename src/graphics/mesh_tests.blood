@@ -40,3 +40,29 @@ test "what goes into a mesh comes out to the last bit, also past the room it beg
         for k in 0u64..4 { assert corners[k] == given[i].corners[k].at }
     }
 }
+
+test "meshes joined, added to and put in another order hold the same quads" {
+    let given: Vec<clot.quad.Quad> = []
+    let meshes: Vec<Mesh> = []
+    for m in 0u64..3 {
+        let p = Packer.new()
+        for n in 0u64..40 {
+            let at = math.Vec3.new(n.to_f32(), m.to_f32(), 0.5)
+            let (q, own) = quad(at, (m * 100 + n).to_f32() / 400.0)
+            p.push_face(q, own, at, n % 3)
+            given.push(q)
+        }
+        meshes.push(p.done())
+    }
+    let all = Mesh.new()
+    for m in meshes { all.join(m) }
+    let (loose, _) = quad(math.Vec3.new(-2.0, 7.0, 1.0), 0.75)
+    all.append(loose)
+    given.push(loose)
+    // Backwards, with something in the upper halves that has to be left out.
+    let words: Vec<u64> = []
+    for n in 0..given.len() { words.push((n << 32) | (given.len() - 1 - n)) }
+    all.order(words)
+    assert all.len() == given.len()
+    for i in 0..given.len() { assert bits(all.quad(i)) == bits(given[given.len() - 1 - i]) }
+}
