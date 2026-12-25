@@ -24,6 +24,8 @@ pub struct Scene {
     priv known: Map<str, u32>
     /// The number of a shape in each cell, with the rim.
     pub cells: clot.cells.Cells
+    /// How long it can become where it is.
+    priv room: u64
     /// The size of that grid.
     pub grid: [u64; 3]
     /// How far the regions reach together.
@@ -152,7 +154,7 @@ pub fn empty(mut l: clot.bake.Library) -> Scene fails { clot.assets.Error } {
     let shapes: Vec<clot.bake.Shape> = []
     shapes.push(move air)
     shapes.push(move wall)
-    Scene { shapes: move shapes, counts: [0, 0], known: Map.new(), cells: clot.cells.new(), grid: [0, 0, 0], size: [0, 0, 0], origin: [0, 0, 0], cut: std.i64.MAX, beings: [], noted: [], before: 1 }
+    Scene { shapes: move shapes, counts: [0, 0], known: Map.new(), cells: clot.cells.new(), room: 0, grid: [0, 0, 0], size: [0, 0, 0], origin: [0, 0, 0], cut: std.i64.MAX, beings: [], noted: [], before: 1 }
 }
 
 /// Puts the regions at their places and reads how each of their blocks looks. They have to fit.
@@ -187,6 +189,7 @@ pub fn Scene.place(mut s: Scene, mut l: clot.bake.Library, regions: Vec<clot.lit
     s.grid = [size[0] + 2 * RIM, size[1] + 2 * RIM, size[2] + 2 * RIM]
     // The old grid goes first, as two are large.
     s.cells = clot.cells.new()
+    s.room = 0
     for i in 0..s.counts.len() { s.counts[i] = 0 }
     s.beings.clear()
     // All shapes first, one after the other, so that they get the same numbers on any computer.
@@ -333,6 +336,43 @@ priv fn Scene.place_slowly(mut s: Scene, regions: Vec<clot.litematic.Region>, pl
     cells
 }
 
+/// Moves the top of the box. All cells below it keep their numbers, so nothing else is touched and `since` still says
+/// what changed. Blocks above the new top go, and are noted as such; the build no longer has them.
+pub fn Scene.raise(mut s: Scene, height: u64) {
+    if height == s.size[1] { return }
+    let wide = s.grid[0]
+    let layer = wide * s.grid[2]
+    let had = s.size[1]
+    for y in height..had {
+        for z in 0..s.size[2] {
+            let row = s.spot(0, y.to_i64(), z.to_i64())
+            for x in 0..s.size[0] {
+                let n = s.cells.get(row + x)
+                if n == NOTHING { continue }
+                s.counts[n.to_u64()] -= 1
+                s.counts[0] += 1
+                s.put(row + x, NOTHING)
+            }
+        }
+    }
+    // The counts have the air of the box too.
+    let across = s.size[0] * s.size[2]
+    if height > had { s.counts[0] += (height - had) * across } else { s.counts[0] -= (had - height) * across }
+    let top = height + 2 * RIM
+    let inside: u64 = std.num.min(s.grid[1], top) - 1
+    s.room = s.cells.stretch(s.room, top * layer, WALL)
+    // What was wall, or is new, is air now, with wall around it, and the last layer is wall.
+    for y in inside..top - 1 {
+        for z in 1..s.grid[2] - 1 {
+            let row = y * layer + z * wide
+            s.cells.fill(row + 1, row + wide - 1, NOTHING)
+        }
+    }
+    s.cells.fill((top - 1) * layer, top * layer, WALL)
+    s.size[1] = height
+    s.grid[1] = top
+}
+
 /// Takes some cells of a build anew, by their numbers in it. The scene has to hold the whole build as it was before they
 /// changed, in the same box. Entities stay.
 pub fn Scene.patch(mut s: Scene, mut l: clot.bake.Library, b: clot.build.Build, move cells: Vec<u64>) fails { clot.assets.Error } {
@@ -354,7 +394,10 @@ priv fn Scene.set(mut s: Scene, b: clot.build.Build, cell: u64, n: u32) {
     let spot = ((cell / across + RIM) * s.grid[2] + cell % across / b.size[0] + RIM) * s.grid[0] + cell % b.size[0] + RIM
     s.counts[s.cells.get(spot).to_u64()] -= 1
     s.counts[n.to_u64()] += 1
-    if s.cells.get(spot) == n { return }
+    if s.cells.get(spot) != n { s.put(spot, n) }
+}
+
+priv fn Scene.put(mut s: Scene, spot: u64, n: u32) {
     s.cells.set(spot, n)
     if s.noted.len() == NOTED {
         s.before += NOTED
@@ -582,7 +625,7 @@ priv fn Scene.columns(s: Scene, top: i64, move had: Vec<[u32; 2]>, was: [u64; 3]
         for f in found { all.append_cloned(f) }
         return all
     }
-    let same = was == s.size
+    let same = was[0] == s.size[0] && was[2] == s.size[2]
     let out = if same { std.mem.replace(mut had, []) } else { Vec.filled(s.size[0] * s.size[2], BARE) }
     // The changed layers of a line of columns.
     let layers: Vec<i64> = []
@@ -1176,6 +1219,6 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
     d.water = if water is .Some(skins) { .Some(skins[0]) } else { .None }
     let moved: Vec<bool> = Vec.filled(s.size[2], false)
     d.columns = s.columns(std.num.max(top, 0), if d.anew { [] } else { move columns }, was, old, mut moved)
-    if d.anew || was != s.size { moved = [] }
+    if d.anew || was[0] != s.size[0] || was[2] != s.size[2] { moved = [] }
     d.frame(s, moved, move had, move ends, shaped, number)
 }

@@ -17,6 +17,8 @@ pub struct Field {
     priv cells: clot.cells.Cells
     priv lamp: Vec<u8>
     priv sky: Vec<u8>
+    /// How long the grids can become where they are.
+    priv room: u64
     /// The mark of the scene whose blocks `cells` are.
     priv seen: u64
     /// For one picture both lights take `packed` instead of `lamp` and `sky`: a byte a cell, the lamps' in its lower
@@ -108,7 +110,7 @@ pub fn Field.over(f: Field, s: clot.scene.Scene) -> view clot.cells.Cells from {
 }
 
 /// No light at all, for flat pictures.
-pub fn none() -> Field { Field { bodies: [], size: [0, 0, 0], origin: [0, 0, 0], cells: clot.cells.new(), lamp: [], sky: [], seen: 0, places: [], packed: [] } }
+pub fn none() -> Field { Field { bodies: [], size: [0, 0, 0], origin: [0, 0, 0], cells: clot.cells.new(), lamp: [], sky: [], room: 0, seen: 0, places: [], packed: [] } }
 
 /// Takes the grid of a scene, also what is above its cut, and lets its lamps shine. The sky comes with `open`.
 pub fn lamps(s: clot.scene.Scene) -> Field needs { std.tasks.Tasks } {
@@ -531,6 +533,7 @@ priv fn Field.fit(mut f: Field, to: Around) needs { std.tasks.Tasks } {
     }
     f.size = to.size
     f.origin = to.origin
+    f.room = 0
     // The new layers below the old box.
     let under = had.from(to)[1]
     if lit && under > 0 {
@@ -538,6 +541,50 @@ priv fn Field.fit(mut f: Field, to: Around) needs { std.tasks.Tasks } {
         f.again(mut j)
         f.sky = std.mem.replace(mut j.level, [])
     }
+}
+
+/// Whether two boxes differ only at the top.
+priv fn Around.under(a: Around, b: Around) -> bool { a.origin == b.origin && a.size[0] == b.size[0] && a.size[2] == b.size[2] }
+
+/// What `fit` does where only the top moves: the cells below keep their numbers, so nothing but the end of each grid
+/// changes. New air has the light that was above the box all along. Blocks above the new top are lost, so they have to be
+/// air already.
+priv fn Field.raise(mut f: Field, height: u64) {
+    if height == f.size[1] { return }
+    let wide = f.size[0]
+    let deep = f.size[2]
+    let layer = wide * deep
+    let had = f.size[1]
+    let n = height * layer
+    let now = f.cells.stretch(f.room, n, WALL)
+    for y in std.num.min(had, height) - 1..height - 1 {
+        for z in 1..deep - 1 {
+            let row = y * layer + z * wide
+            f.cells.fill(row + 1, row + wide - 1, 0)
+        }
+    }
+    f.cells.fill((height - 1) * layer, n, WALL)
+    if f.lamp.len() > 0 {
+        clot.cells.stretch(mut f.lamp, f.room, n, 0u8)
+        clot.cells.stretch(mut f.sky, f.room, n, 0u8)
+        // The highest layer that was inside, and what it gives to those above.
+        let last = (had - 2) * layer
+        for y in had - 1..height - 1 {
+            let lost = std.num.min(y - (had - 2), 15).to_u8()
+            for z in 1..deep - 1 {
+                for x in 1..wide - 1 {
+                    let c = z * wide + x
+                    let there = f.lamp[last + c]
+                    f.lamp[y * layer + c] = if there > lost { there - lost } else { 0 }
+                    f.sky[y * layer + c] = 15
+                }
+            }
+        }
+        std.slice.fill(mut f.lamp.slice_mut((height - 1) * layer, n), 0)
+        std.slice.fill(mut f.sky.slice_mut((height - 1) * layer, n), 0)
+    }
+    f.room = now
+    f.size[1] = height
 }
 
 /// The cells of a scene in a larger box.
@@ -569,8 +616,20 @@ pub fn Field.follow(mut f: Field, s: clot.scene.Scene) -> Option<Change> needs {
     let had = Around { origin: f.origin, size: f.size }
     let now = Around { origin: s.origin, size: s.grid }
     if n == 0 || f.lamp.len() != n || f.sky.len() != n { return .None }
+    if had.under(now) {
+        // Grown or shrunk at the top: what changed is still known by the numbers of the cells.
+        if now.size[1] > had.size[1] { f.raise(now.size[1]) }
+        if s.since(f.seen) is .Some(spots) {
+            let change = f.mend(s, move spots)
+            if now.size[1] < had.size[1] {
+                f.raise(now.size[1])
+                change.rows.truncate(now.size[1] * now.size[2])
+            }
+            return .Some(move change)
+        }
+        // Without them, a smaller box goes the longer way.
+    }
     if had == now {
-        if s.since(f.seen) is .Some(spots) { return .Some(f.mend(s, move spots)) }
         let found = f.update(s.cells, s.shapes)
         if found is .Some { f.seen = s.mark() }
         return found
@@ -597,17 +656,25 @@ pub fn Field.follow(mut f: Field, s: clot.scene.Scene) -> Option<Change> needs {
 /// Brings the cells of a field from `blocks` up to date, where the scene says which may be others, and says which rows of
 /// the grid are. None if the scene can't say, or the box is another one. The cut has to be the same as before.
 pub fn Field.follow_blocks(mut f: Field, s: clot.scene.Scene) -> Option<Vec<bool>> {
-    if f.cells.len() == 0 || f.cells.len() != s.cells.len() || f.size != s.grid || f.origin != s.origin { return .None }
+    if f.cells.len() == 0 || !(Around { origin: f.origin, size: f.size }).under(Around { origin: s.origin, size: s.grid }) { return .None }
     let .Some(spots) = s.since(f.seen) else { return .None }
+    if s.grid[1] > f.size[1] { f.raise(s.grid[1]) }
+    let past = f.size[1] > s.grid[1]
+    let top = (s.grid[1] - 1) * s.grid[0] * s.grid[2]
     let wide = f.size[0]
     let layer = wide * f.size[2]
     let rows: Vec<bool> = Vec.filled(f.size[1] * f.size[2], false)
     for i in spots {
         // As `lift` leaves them.
-        let now = if (i / layer).to_i64() - RIM.to_i64() > s.cut && s.cells.get(i) != WALL { 0 } else { s.cells.get(i) }
+        let next = if past && i >= top { 0 } else { s.cells.get(i) }
+        let now = if (i / layer).to_i64() - RIM.to_i64() > s.cut && next != WALL { 0 } else { next }
         if f.cells.get(i) == now { continue }
         f.cells.set(i, now)
         rows[i / wide] = true
+    }
+    if past {
+        f.raise(s.grid[1])
+        rows.truncate(f.size[1] * f.size[2])
     }
     f.seen = s.mark()
     .Some(move rows)
@@ -699,9 +766,13 @@ priv fn Field.mend(mut f: Field, s: clot.scene.Scene, move spots: Vec<u64>) -> C
     // By column, and in each from the top.
     let changed: Vec<u64> = []
     spots.sort_u64()
+    // A box that is about to shrink has air where the scene has no cells any more, or its wall.
+    let top = (s.grid[1] - 1) * layer
+    let past = high_up > s.grid[1]
     for i in spots {
-        if f.cells.get(i) == s.cells.get(i) { continue }
-        f.cells.set(i, s.cells.get(i))
+        let next = if past && i >= top { 0 } else { s.cells.get(i) }
+        if f.cells.get(i) == next { continue }
+        f.cells.set(i, next)
         rows[i / wide] = true
         let at: [u64; 3] = [i % wide, i / layer, i % layer / wide]
         for k in 0u64..3 {

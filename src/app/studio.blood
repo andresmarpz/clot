@@ -243,8 +243,17 @@ priv fn Studio.show(mut s: Studio, only: Option<clot.area.Area>, bare: bool, mut
     // Only after success does the scene hold the build again.
     let stale = std.mem.replace(mut s.stale, .None)
     if !clot.scene.fits(s.build.size) { fail bad("the build is too large to draw") }
-    if part is .None && stale is .Some(t) && t.0 == bare && s.scene.size == s.build.size && s.scene.origin == s.build.low {
-        s.scene.patch(mut s.lib, s.build, t.1)?
+    if part is .None && stale is .Some(t) && t.0 == bare && s.scene.origin == s.build.low && s.scene.size[0] == s.build.size[0] && s.scene.size[2] == s.build.size[2] {
+        // The box may have moved at its top only. What was above a lower one is gone from the scene with it.
+        let cells = std.mem.replace(mut t.1, [])
+        if s.build.size[1] < s.scene.size[1] {
+            let volume = s.build.size[0] * s.build.size[1] * s.build.size[2]
+            let inside: Vec<u64> = []
+            for c in cells { if c < volume { inside.push(c) } }
+            cells = move inside
+        }
+        s.scene.raise(s.build.size[1])
+        s.scene.patch(mut s.lib, s.build, move cells)?
         s.stale = .Some((bare, []))
     } else if part is .Some(a) {
         let b = s.build.clone()

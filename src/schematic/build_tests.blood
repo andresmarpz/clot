@@ -1,0 +1,88 @@
+/// A build that grows and goes back again: the box, the cells and what is counted of them.
+namespace clot.build
+
+priv fn dice(mut roll: u64, n: u64) -> u64 {
+    roll = (roll * 1103515245 + 12345) % 2147483648
+    (roll >> 8) % n
+}
+
+/// What a build is, and what it says of itself.
+priv fn told(b: Build) -> str {
+    let cells = b.cells.list()
+    let sum = "${b.low[0]},${b.low[1]},${b.low[2]} ${b.size[0]}x${b.size[1]}x${b.size[2]} "
+    for i in 0..cells.len() { if cells[i] != AIR { sum.push("$i:${cells[i]} ") } }
+    sum
+}
+
+/// What `counts` and `extent` say has to be what looking at every cell says.
+priv fn counted(b: Build) -> bool {
+    let again = recount(b.cells, b.solids, b.size)
+    b.cells.len() == b.size[0] * b.size[1] * b.size[2] && b.tally.states == again.states && b.tally.x == again.x && b.tally.y == again.y && b.tally.z == again.z
+}
+
+test "after changes that grow the box, undo and redo give the build as it was, with its counts" {
+    let b = new([40, 3, 40])
+    let stone = b.number("stone")
+    let states: [u32; 3] = [AIR, stone, b.number("glass")]
+    b.begin()
+    for x in 0i64..40 { b.put([x, 0, 0], stone) }
+    let first = b.changed()
+    let _ = b.end(move first)
+    let past: Vec<(Change, str)> = []
+    let future: Vec<(Change, str)> = []
+    let roll: u64 = 9
+    let grown: u64 = 0
+    for turn in 0u64..400 {
+        let pick = dice(mut roll, 10)
+        if pick < 2 && past.len() > 0 {
+            let last: Option<(Change, str)> = try past.pop()
+            let .Some(one) = last else { continue }
+            let now = told(b)
+            let back = b.swap(one.0.clone())
+            assert told(b) == one.1
+            future.push((move back, move now))
+        } else if pick == 2 && future.len() > 0 {
+            let last: Option<(Change, str)> = try future.pop()
+            let .Some(one) = last else { continue }
+            let now = told(b)
+            let back = b.swap(one.0.clone())
+            assert told(b) == one.1
+            past.push((move back, move now))
+        } else {
+            let before = told(b)
+            b.begin()
+            let from = b.low
+            let to = b.high()
+            let way = dice(mut roll, 9)
+            if way < 4 { to[1] += 1 + dice(mut roll, 4).to_i64() }
+            if way == 4 { to[0] += 1 }
+            if way == 5 { from[2] -= 1 }
+            if way == 6 { from[1] -= 1 }
+            if to[1] - from[1] > 60 || to[0] - from[0] > 60 || to[2] - from[2] > 60 {
+                from = b.low
+                to = b.high()
+            }
+            b.fit(from, to)
+            for _ in 0..1 + dice(mut roll, 4) {
+                let at: [i64; 3] = [0, 0, 0]
+                for i in 0u64..3 { at[i] = b.low[i] + dice(mut roll, b.size[i]).to_i64() }
+                b.put(at, states[dice(mut roll, 3)])
+            }
+            // At times so many writes that a copy of the cells takes the place of the notes.
+            if turn % 7 == 6 {
+                for n in 0..b.cells.len() { b.put(b.place(n), states[1 + dice(mut roll, 2)]) }
+            }
+            if turn % 31 == 30 {
+                let low = b.low
+                let high = b.high()
+                b.fit(low, [high[0], high[1] + 2, high[2]])
+            }
+            if to[1] > b.low[1] + 4 && way < 4 { grown += 1 }
+            let changed = b.changed()
+            past.push((b.end(move changed), move before))
+            future.clear()
+        }
+        assert counted(b)
+    }
+    assert grown > 50
+}

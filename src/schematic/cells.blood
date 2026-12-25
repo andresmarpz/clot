@@ -93,6 +93,35 @@ pub fn Cells.same(a: Cells, b: Cells, from: u64, to: u64) -> bool {
     true
 }
 
+/// Makes a list `n` long, and gives what is new in it the value `v`. `room` is how long it can become where it is, and has
+/// to be 0 after the list was replaced. A list that grows by itself takes twice the room; this one takes a part more,
+/// enough for some layers on top of a build.
+pub fn stretch<T: std.Copy + std.Portable>(mut list: Vec<T>, room: u64, n: u64, v: T) {
+    let len = list.len()
+    if n <= len {
+        list.truncate(n)
+        return
+    }
+    if n > room {
+        let larger: Vec<T> = Vec.with_capacity(spared(n))
+        larger.append_copy(list)
+        list = move larger
+    }
+    let more: Vec<T> = Vec.filled(n - len, move v)
+    list.append_copy(more)
+}
+
+/// The room that `stretch` takes for `n` items.
+pub fn spared(n: u64) -> u64 { n + n / 16 }
+
+/// The same for a grid. It returns the room that there is now.
+pub fn Cells.stretch(mut c: Cells, room: u64, n: u64, v: u32) -> u64 {
+    let now = if n > room && n > c.len() { spared(n) } else { room }
+    stretch(mut c.low, room, n, (v & 0xffff).to_u16())
+    if c.high.len() != 0 || v > 0xffff { stretch(mut c.high, room, n, (v >> 16).to_u16()) }
+    now
+}
+
 /// All numbers in a list.
 pub fn Cells.list(c: Cells) -> Vec<u32> {
     let out: Vec<u32> = Vec.with_capacity(c.len())
