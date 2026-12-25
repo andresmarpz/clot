@@ -46,9 +46,47 @@ priv fn spot(o: clot.options.Options, v: math.Vec3) -> str {
     "${short(v.x.to_f64() + b[0].to_f64())},${short(v.y.to_f64() + b[1].to_f64())},${short(v.z.to_f64() + b[2].to_f64())}"
 }
 
+/// Cameras that are remembered.
+const FITTED: u64 = 8
+
+/// The last cameras that were fitted to the outline of a drawing. To fit one asks all points of the outline, and most
+/// edits leave that as it was.
+pub struct Fits {
+    list: Vec<Fit>
+}
+
+/// A camera, and all that it was made from.
+struct Fit {
+    shaped: u64
+    middle: math.Vec3
+    ahead: math.Vec3
+    fov: f32
+    aspect: f32
+    camera: clot.camera.Camera
+}
+
+pub fn no_fits() -> Fits { Fits { list: [] } }
+
+/// `clot.camera.fit_to` for the outline of a drawing.
+priv fn Fits.camera(mut f: Fits, d: clot.scene.Drawing, middle: math.Vec3, ahead: math.Vec3, fov: f32, aspect: f32) -> clot.camera.Camera {
+    for one in f.list {
+        if one.shaped == d.shaped && one.middle == middle && one.ahead == ahead && one.fov == fov && one.aspect == aspect { return one.camera.clone() }
+    }
+    let c = clot.camera.fit_to(d.outline, middle, ahead, fov, aspect)
+    if f.list.len() == FITTED { let _ = try f.list.remove(0) }
+    f.list.push(Fit { shaped: d.shaped, middle, ahead, fov, aspect, camera: c.clone() })
+    c
+}
+
 /// The camera that the options ask for, and a sentence about it. A map leaves `rim` free around it, as parts of the
 /// picture.
 pub fn camera(o: clot.options.Options, d: clot.scene.Drawing, rim: (f32, f32)) -> (clot.camera.Camera, str) fails { clot.Bad } {
+    let fits = no_fits()
+    fitted(o, d, rim, mut fits)?
+}
+
+/// The same, with the cameras that were fitted before.
+priv fn fitted(o: clot.options.Options, d: clot.scene.Drawing, rim: (f32, f32), mut fits: Fits) -> (clot.camera.Camera, str) fails { clot.Bad } {
     let aspect = o.w.to_f32() / o.h.to_f32()
     let low = vec(d.low)
     let high = vec(d.high)
@@ -70,7 +108,9 @@ pub fn camera(o: clot.options.Options, d: clot.scene.Drawing, rim: (f32, f32)) -
     if o.view == "top" { return (clot.camera.above(low, high, aspect, rim.0, rim.1), "view: straight from above, without perspective") }
     let pitch = o.pitch ?? clot.camera.pitch_of(o.view)
     let ahead = clot.camera.direction(o.view, pitch) ?? math.Vec3.NEG_Y
-    let c = if o.focus.is_some() { clot.camera.fit(low, high, ahead, o.fov ?? 40.0, aspect) } else { clot.camera.fit_to(d.outline, low.add(high).scale(0.5), ahead, o.fov ?? 40.0, aspect) }
+    let middle = low.add(high).scale(0.5)
+    let fov = o.fov ?? 40.0
+    let c = if o.focus.is_some() { clot.camera.fit(low, high, ahead, fov, aspect) } else { fits.camera(d, middle, ahead, fov, aspect) }
     let place = if o.view.contains("-") { "corner" } else { "side" }
     let line = "view: from the ${o.view} $place, looking ${short(pitch.to_f64())} degrees down; the eye is at ${spot(o, c.eye)}"
     (c, line)
@@ -328,10 +368,11 @@ pub struct Held {
     pub touched: Option<([i64; 3], [i64; 3])>
     /// The last pictures of the processor, to be drawn over.
     pub pictures: clot.repaint.Pictures
+    fits: Fits
 }
 
 pub fn nothing_held() -> Held {
-    Held { key: "", number: 0, drawing: clot.scene.nothing_drawn(), light: clot.light.none(), made: "", whole: false, sun: clot.raster.no_sun(), dark: [], touched: .None, pictures: clot.repaint.none() }
+    Held { key: "", number: 0, drawing: clot.scene.nothing_drawn(), light: clot.light.none(), made: "", whole: false, sun: clot.raster.no_sun(), dark: [], touched: .None, pictures: clot.repaint.none(), fits: no_fits() }
 }
 
 pub fn hour_of(o: clot.options.Options) -> clot.hour.Hour { if o.flat { clot.hour.flat() } else { clot.hour.named(o.time ?? "day") ?? clot.hour.flat() } }
@@ -421,7 +462,7 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
 
 /// One picture of a scene from what is held of it.
 pub fn compose(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library, mut held: Held, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
-    paint(o, s, l, held.drawing, held.sun, held.dark, mut held.pictures, font, mut steps)?
+    paint(o, s, l, held.drawing, held.sun, held.dark, mut held.pictures, mut held.fits, font, mut steps)?
 }
 
 /// Where the eye is, and what the names and numbers of a picture need.
@@ -433,7 +474,7 @@ struct Aim {
     ruled: bool
 }
 
-priv fn aim(o: clot.options.Options, s: clot.scene.Scene, d: clot.scene.Drawing, font: Option<clot.font.Font>) -> Aim fails { clot.Bad } {
+priv fn aim(o: clot.options.Options, s: clot.scene.Scene, d: clot.scene.Drawing, mut fits: Fits, font: Option<clot.font.Font>) -> Aim fails { clot.Bad } {
     let b = base(o)
     if d.count() == 0 {
         fail bad(if o.cut is .Some(y) { "there is nothing at or below layer $y; the build has layers ${b[1]} to ${b[1] + s.size[1].to_i64() - 1}" } else { "${o.file} has no block that can be seen" })
@@ -447,7 +488,7 @@ priv fn aim(o: clot.options.Options, s: clot.scene.Scene, d: clot.scene.Drawing,
         if beside * 3 > o.w.to_i64() || over * 3 > o.h.to_i64() { fail bad("a picture of ${o.w}x${o.h} has no room for the numbers of --grid; make --size larger") }
         rim = (beside.to_f32() / o.w.to_f32(), over.to_f32() / o.h.to_f32())
     }
-    let (c, line) = camera(o, d, rim)?
+    let (c, line) = fitted(o, d, rim, mut fits)?
     Aim { camera: move c, line: move line, scale, extent: move extent, ruled }
 }
 
@@ -492,9 +533,9 @@ priv fn dived(s: clot.scene.Scene, l: clot.bake.Library, d: clot.scene.Drawing, 
     .None
 }
 
-priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library, d: clot.scene.Drawing, sun: clot.raster.Sun, dark: Vec<[i64; 3]>, mut pictures: clot.repaint.Pictures, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library, d: clot.scene.Drawing, sun: clot.raster.Sun, dark: Vec<[i64; 3]>, mut pictures: clot.repaint.Pictures, mut fits: Fits, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let hour = hour_of(o)
-    let a = aim(o, s, d, font)?
+    let a = aim(o, s, d, mut fits, font)?
     let fine = o.fine ?? FINE
     let camera = a.camera.matrix
     let w = o.w * fine
@@ -558,7 +599,8 @@ priv fn alike(a: u32, b: u32) -> bool {
 /// The same picture from the graphics card.
 pub fn compose_on(mut card: clot.gpu.Card, o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library, held: Held, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { clot.gpu.Screen, std.tasks.Tasks } fails { clot.Bad } {
     let hour = hour_of(o)
-    let a = aim(o, s, held.drawing, font)?
+    let fits = no_fits()
+    let a = aim(o, s, held.drawing, mut fits, font)?
     let fine = o.fine ?? FINER
     let panes = held.drawing.far_first(a.camera, clot.raster.all_near())
     let job = clot.gpu.Job { key: "${held.number}", camera: a.camera.clone(), w: o.w, h: o.h, fine, sky: hour.behind(a.camera, o.h * fine), lit: !hour.flat, dive: dived(s, l, held.drawing, a.camera), depths: o.labels.len() > 0 || o.grid && !a.ruled }
