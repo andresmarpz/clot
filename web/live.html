@@ -157,9 +157,15 @@ const HISTORY_LENGTH = 500;
 const SUN = 2048;
 const FOV = 40 * Math.PI / 180;
 const CLASSES = [16, 32, 64, 128, 256, 512];    // sizes of the texture arrays
+const REST = 150;               // ms without a change before the picture is refined
+const FADE = 4;                 // frames over which the refined picture takes over
+// Where in a pixel the further pictures look, from its middle, in eighths: first as `clot draw`, then a grid of 4 x 4.
+const SPOTS = [[-2, -2], [2, 2], [-2, 2], [2, -2], ...[-3, 1, -1, 3].flatMap(x => [-3, 1, -1, 3].map(y => [x, y]))]
+    .map(([x, y]) => [x / 8, y / 8]);
+const PARTS = Math.floor(65535 / SPOTS.length);     // of light, so that 16 bits hold the sum of all of them
 
 /// For tests and for whoever wants to know how fast it is.
-const stats = { load: null, apply: null, frames: 0, draws: 0, shadows: 0, sorts: 0, uploads: 0, bytes: 0 };
+const stats = { load: null, apply: null, frames: 0, refined: 0, draws: 0, shadows: 0, sorts: 0, uploads: 0, bytes: 0 };
 
 // ---------------------------------------------------------------- vectors and matrices
 
@@ -569,6 +575,31 @@ void main() {
 }
 `;
 
+/// Adds one more picture to the sum of those before it, as light: whole numbers, so that nothing gets lost.
+const ADD = `${HEAD}
+uniform sampler2D uNew;
+uniform usampler2D uSum;
+uniform bool uFirst;
+out uvec4 sum;
+void main() {
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    vec3 c = texelFetch(uNew, at, 0).rgb;
+    vec3 light = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+    sum = uvec4(light * ${PARTS}.0 + 0.5, 0u) + (uFirst ? uvec4(0u) : texelFetch(uSum, at, 0));
+}
+`;
+
+const MEAN = `${HEAD}
+uniform usampler2D uSum;
+uniform float uCount, uWeight;
+out vec4 colour;
+void main() {
+    vec3 light = vec3(texelFetch(uSum, ivec2(gl_FragCoord.xy), 0).rgb) / (uCount * ${PARTS}.0);
+    vec3 c = mix(light * 12.92, 1.055 * pow(light, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, light));
+    colour = vec4(c, uWeight);
+}
+`;
+
 // ---------------------------------------------------------------- textures
 
 /// Resamples to the size of its class and makes the smaller levels, as src/graphics/mips.blood: the mean is of light,
@@ -653,6 +684,7 @@ const view = (() => {
     let shadowTex, shadowBuffer, sunMatrix = new Float32Array(16), grain = 0, slack = 0;
     let sunStale = true, panesStale = true, sortedFrom = null, paneCount = 0,
         maxLayers = 256, maxSize = 2048, samples = 4;
+    let finer = null, taken = 0;    // what the further pictures go into, and how many there are
 
     /// Starts to compile and link. Nothing waits here, so that the browser can work on all programs at once.
     function begin(vertex, fragment) {
@@ -681,8 +713,8 @@ const view = (() => {
         }
         // Each sampler has its unit for good.
         gl.useProgram(p);
-        ["uQuads", "uBlocks", "uLookup", "uT0", "uT1", "uT2", "uT3", "uT4", "uT5", "uShadow", "uFar", "uBack"]
-            .forEach((name, unit) => at[name] && gl.uniform1i(at[name], unit));
+        ["uQuads", "uBlocks", "uLookup", "uT0", "uT1", "uT2", "uT3", "uT4", "uT5", "uShadow", "uFar", "uBack",
+            "uNew", "uSum"].forEach((name, unit) => at[name] && gl.uniform1i(at[name], unit));
         return { p, at };
     }
 
@@ -714,6 +746,8 @@ const view = (() => {
             sun: begin(vertex(1), HEAD + DEPTH),
             back: begin(vertex(2), HEAD + DEPTH),
             sky: begin(COVER, SKY),
+            add: begin(COVER, ADD),
+            mean: begin(COVER, MEAN),
         };
         programs = Object.fromEntries(Object.entries(begun).map(([name, b]) => [name, program(b)]));
         many = gl.getExtension("WEBGL_multi_draw");
@@ -735,7 +769,7 @@ const view = (() => {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
         shadowBuffer = shadowTex.buffer;
-        frameBuffers = null;
+        frameBuffers = finer = null;
         arrays = CLASSES.map(() => null);
         lookupTex = null;
         quadTex = blockTex = null;
@@ -953,6 +987,14 @@ const view = (() => {
     function targets() {
         const w = glCanvas.width, h = glCanvas.height;
         if (frameBuffers?.w === w && frameBuffers.h === h) return;
+        if (finer) {
+            for (const { t, buffer } of [finer.one, ...finer.sums]) {
+                gl.deleteTexture(t);
+                gl.deleteFramebuffer(buffer);
+            }
+            gl.deleteRenderbuffer(finer.one.depth);
+            finer = null;
+        }
         if (frameBuffers) {
             const { main: old, far, back } = frameBuffers;
             for (const b of [old, far.buffer, back.buffer]) gl.deleteFramebuffer(b);
@@ -972,6 +1014,34 @@ const view = (() => {
         };
         const colour = room(gl.RGBA8, gl.COLOR_ATTACHMENT0), depth = room(gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT);
         frameBuffers = { w, h, main, colour, depth, far: depthTexture(10, w, h), back: depthTexture(11, w, h) };
+    }
+
+    /// A picture of one sample a pixel for each further one, and two sums, of which one is read while the other is
+    /// written. They are made when the camera first rests: 24 bytes a pixel. A card that can't give them, for want of
+    /// memory, keeps the picture that it has.
+    function finerTargets() {
+        if (finer) return finer.whole;
+        const { w, h } = frameBuffers;
+        const into = (unit, format) => {
+            const t = texture(unit, gl.TEXTURE_2D);
+            gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h);
+            const buffer = gl.createFramebuffer();
+            gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+            return { t, buffer };
+        };
+        const one = into(12, gl.RGBA8);
+        one.depth = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, one.depth);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, one.depth);
+        const sums = [into(13, gl.RGBA16UI), into(13, gl.RGBA16UI)];
+        const whole = [one, ...sums].every(({ buffer }) => {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+            return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+        });
+        finer = { one, sums, whole };
+        return whole;
     }
 
     /// Ranges of the index buffer, in one call where the browser can.
@@ -1003,7 +1073,7 @@ const view = (() => {
         ranges(counts, offsets);
     }
 
-    function use(program, lens) {
+    function use(program, lens, fine) {
         const { p, at } = program;
         gl.useProgram(p);
         gl.uniformMatrix4fv(at.uClip ?? null, false, lens.clip);
@@ -1013,16 +1083,15 @@ const view = (() => {
         gl.uniform1f(at.uGrain ?? null, grain);
         gl.uniform1f(at.uSlack ?? null, slack);
         gl.uniform3fv(at.uBeam ?? null, state.hour.beam);
-        gl.uniform2f(at.uHalf ?? null, frameBuffers.w / 2, frameBuffers.h / 2);
+        gl.uniform2f(at.uHalf ?? null, fine * frameBuffers.w / 2, fine * frameBuffers.h / 2);
         gl.uniform2f(at.uRange ?? null, lens.near, lens.far);
         const { murk, gloom, dim } = state.water;
         gl.uniform3f(at.uWater ?? null, murk, gloom, dim);
     }
 
-    /// Draws a picture. `lens` has the matrices and the eye, both counted from the lowest corner of the build.
-    function draw(lens) {
-        if (!ok || gl.isContextLost() || !state) return;
-        targets();
+    /// Draws the build into `target`. `lens` has the matrices and the eye, both counted from the lowest corner of the
+    /// build. `fine` says how much finer than the pixels the samples lie, for the levels of the textures.
+    function paint(lens, target, fine) {
         const lit = state.hour.lit && state.hour.beam.some(v => v > 0);
         gl.enable(gl.DEPTH_TEST);
         gl.enable(gl.CULL_FACE);
@@ -1035,12 +1104,12 @@ const view = (() => {
             gl.bindFramebuffer(gl.FRAMEBUFFER, shadowBuffer);
             gl.viewport(0, 0, SUN, SUN);
             gl.clear(gl.DEPTH_BUFFER_BIT);
-            use(programs.sun, lens);
+            use(programs.sun, lens, 1);
             solids(null);
             sunStale = false;
             stats.shadows++;
         }
-        gl.bindFramebuffer(gl.FRAMEBUFFER, frameBuffers.main);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target);
         gl.viewport(0, 0, frameBuffers.w, frameBuffers.h);
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.disable(gl.DEPTH_TEST);
@@ -1054,13 +1123,13 @@ const view = (() => {
         gl.enable(gl.DEPTH_TEST);
         // Of two equally near the later wins, as in the program: the sides of grass have their colour on a second face.
         gl.depthFunc(gl.LEQUAL);
-        use(programs.solid, lens);
+        use(programs.solid, lens, fine);
         solids(lens.planes);
         const moved = panesStale ? Infinity : Math.hypot(...sub(lens.eye, sortedFrom));
         if (moved > Math.max(0.5, lens.distance * 0.05)) sort(lens.eye);
         if (paneCount) {
             const size = [0, 0, frameBuffers.w, frameBuffers.h];
-            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, frameBuffers.main);
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target);
             gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frameBuffers.far.buffer);
             gl.blitFramebuffer(...size, ...size, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
             gl.bindVertexArray(paneVao);
@@ -1068,24 +1137,74 @@ const view = (() => {
             gl.clear(gl.DEPTH_BUFFER_BIT);
             if (slots.some(s => s?.part.water)) {
                 gl.cullFace(gl.FRONT);
-                use(programs.back, lens);
+                use(programs.back, lens, fine);
                 gl.drawElements(gl.TRIANGLES, paneCount * 6, gl.UNSIGNED_INT, 0);
                 gl.cullFace(gl.BACK);
             }
-            gl.bindFramebuffer(gl.FRAMEBUFFER, frameBuffers.main);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, target);
             gl.depthFunc(gl.LEQUAL);
             gl.depthMask(false);
             gl.enable(gl.BLEND);
             gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-            use(programs.pane, lens);
+            use(programs.pane, lens, fine);
             gl.drawElements(gl.TRIANGLES, paneCount * 6, gl.UNSIGNED_INT, 0);
             gl.depthMask(true);
             stats.draws++;
         }
+    }
+
+    /// The picture while things move, to the screen.
+    function screen() {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, frameBuffers.main);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
         const all = [0, 0, frameBuffers.w, frameBuffers.h];
         gl.blitFramebuffer(...all, ...all, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    }
+
+    /// A new picture at once. What was collected for the one before counts for nothing.
+    function draw(lens) {
+        taken = 0;
+        if (!ok || gl.isContextLost() || !state) return;
+        targets();
+        paint(lens, frameBuffers.main, 1);
+        screen();
+    }
+
+    /// One more picture of the same, moved by a part of a pixel, and the mean of all of them on the screen. The
+    /// picture that was drawn last stays in `main`, and the mean takes its place over a few frames.
+    function refine(lens) {
+        if (!finerTargets()) {
+            taken = SPOTS.length;
+            return;
+        }
+        const [x, y] = SPOTS[taken], clip = lens.clip.slice();
+        for (let c = 0; c < 16; c += 4) {
+            clip[c] += 2 * x / frameBuffers.w * lens.clip[c + 3];
+            clip[c + 1] += 2 * y / frameBuffers.h * lens.clip[c + 3];
+        }
+        paint({ ...lens, clip }, finer.one.buffer, 2);
+        gl.disable(gl.DEPTH_TEST);
+        gl.disable(gl.BLEND);
+        gl.bindVertexArray(null);
+        gl.activeTexture(gl.TEXTURE13);
+        gl.bindTexture(gl.TEXTURE_2D, finer.sums[taken & 1].t);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, finer.sums[taken & 1 ^ 1].buffer);
+        gl.useProgram(programs.add.p);
+        gl.uniform1i(programs.add.at.uFirst, taken ? 0 : 1);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        taken++;
+        gl.bindTexture(gl.TEXTURE_2D, finer.sums[taken & 1].t);
+        const weight = Math.min(1, taken / FADE);
+        if (weight < 1) {
+            screen();
+            gl.enable(gl.BLEND);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.useProgram(programs.mean.p);
+        gl.uniform1f(programs.mean.at.uCount, taken);
+        gl.uniform1f(programs.mean.at.uWeight, weight);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        stats.refined++;
     }
 
     if (gl) {
@@ -1114,6 +1233,9 @@ const view = (() => {
         forget() { capacity = 0; slots = []; },
         textures() { if (ok && !gl.isContextLost()) uploadTextures(); },
         draw,
+        refine,
+        /// Whether the picture can still get better.
+        unfinished: () => ok && !gl.isContextLost() && !!state && taken < SPOTS.length,
     };
 })();
 
@@ -1421,7 +1543,7 @@ function overlay(now) {
 
 // ---------------------------------------------------------------- frames: only when something changed
 
-let asked = false, dirty = false, last = 0, arrived = null;
+let asked = false, dirty = false, last = 0, changed = 0, arrived = null;
 const keys = new Set();
 
 function tick() {
@@ -1454,6 +1576,7 @@ function frame(now) {
     const state = shown();
     if (dirty && state) {
         dirty = false;
+        changed = now;
         view.draw(camera.lens(state));
         stats.frames++;
         if (hover.inside) hover.stale = true;
@@ -1462,8 +1585,11 @@ function frame(now) {
             stats.load ??= { bytes: arrived.bytes, ms: performance.now() };
             arrived = null;
         }
+    } else if (now - changed >= REST && !more && !drag?.moved && view.unfinished()) {
+        // Nothing moves: one more sample a frame, so that nothing has to wait for it.
+        view.refine(camera.lens(state));
     }
-    if (overlay(now) || more) tick();
+    if (overlay(now) || more || view.unfinished()) tick();
 }
 
 function resize() {

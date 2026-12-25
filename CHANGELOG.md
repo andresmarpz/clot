@@ -3,6 +3,9 @@
 ## Unreleased
 
 - The first picture of a build is made faster: the light of the sky falls through open air a row of blocks at a time.
+- The live view refines its picture once the camera rests: in a third to half a second it takes 20 samples a pixel and
+  mixes them as light, so window panes are whole and leaves, brick and rough stone are calm. While something moves or
+  changes it draws as before, and at rest it draws nothing.
 - Water and lava that flow look as in the game: streaks run along the flow on top and down the sides, and beside glass and
   leaves water has its overlay. Waterfalls are no longer smooth tubes.
 - One picture on the processor needs less memory, on our five large builds 26 to 31 % less at 768 x 512 and 37 to

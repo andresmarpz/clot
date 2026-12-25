@@ -66,11 +66,17 @@
   255, in every build and view. Waterfalls and lava of one of them, near and far, and crops of the others were looked
   at. A sample of all shapes at 1600 x 900, where every block is near, is byte for byte as before. Tests check the means,
   the holes of cut-outs, the choice and that the card takes the same level as the processor; planted faults in each
-  make them fail. The page was screenshot in Chrome beside `clot draw` from the same eye: of whole builds 0.3 to 2.2 %
+  make them fail. The moving picture of the page was screenshot in Chrome beside `clot draw` from the same eye: of whole builds 0.3 to 2.2 %
   of the pixels differ by more than 16 of 255 (before 0.5 to 2.8 %), of close ones 3 to 10 % (4 to 11 %). It reads
   each texture once a pixel and not four times, so close by it is a little further from the reference than it was with
   its levels mixed (mean 1.84 of 255 against 1.73, over whole and close views; mixing the two levels nearest to the
   same measure would give 1.71, which was tried and not taken).
+- **The live view at rest**: in headless Chrome with a card of NVIDIA, 18 views of six builds at 1280 x 720, among them
+  dusk, night, water and panes, beside pictures with 64 samples a pixel: the mean error fell from 1.66 of 255 (the
+  moving picture) to 0.72, and after four samples it is 0.49 of 255 from `clot draw`. Crops were looked at. After an
+  edit at rest and one while refining, two undos, another time, cut, biome and size, a lost context and another tab, the
+  picture is the same as that of a page loaded anew, and the page then draws nothing and asks for no frames. A moving
+  frame takes as long as before. No test in the repository runs the page.
 
 Not verified:
 

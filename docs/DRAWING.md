@@ -44,6 +44,11 @@ out.
   texels keep their share of holes in every level, so leaves neither vanish nor fill up. Signs, most entities and
   paintings have no levels, and the sun looks at the textures themselves. Measured against pictures with 64 samples a
   pixel, the mean error of seven views of five large builds fell from 1.19 to 0.90 of 255.
+- The live view takes one sample a pixel (four at edges) while something moves. After 0.15 s of rest it draws the same
+  picture again, moved by parts of a pixel, one a frame, and shows the mean, as light, over what was there: first the
+  four places of `clot draw`, so that four frames give nearly its picture, then a grid of 4 x 4. Levels of textures are
+  then those of `clot draw`. Any change starts over at once. A drag that is still held is not refined. It takes 24 bytes
+  a pixel on the card, 200 MB for a canvas of 3840 x 2160.
 - Glass and water are drawn last, far ones first, each mixed with what is behind it. Water takes away more of it the
   longer the way through the water is, so a map shows where a lake is deep.
 
