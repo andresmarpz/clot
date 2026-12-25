@@ -150,6 +150,8 @@ class Cut:
         self.dives = {int(x.name[:2]): sorted(x.glob("*.jpg")) for x in (folder / "dive").iterdir()}
         self.shots = {n: sorted((folder / n).glob("*.png")) + sorted((folder / n).glob("*.jpg")) for n in ("slam", "orbit", "shatter")}
         self.grown = {n: sorted((folder / f"{n}-grow").glob("*.png")) for n, _ in SCENES}
+        # The guardian in fewer and larger edits, so that it stands before the music cuts.
+        self.rising = sorted((folder / "angel-rise").glob("*.png"))
         self.blocks = {n: p.read(folder / f"{n}-fly")["blocks"] for n, _ in SCENES}
         self.ground = Image.new("RGB", (W, H), GROUND)
 
@@ -283,7 +285,7 @@ class Cut:
         s, at = b * BEAT, self.clock["at"]
         total, placed = at[-1], self.clock["placed"]
         done = bisect.bisect_right(at, s)
-        im = p.picture(self.grown["angel"][max(done - 1, 0)]) if done else self.ground
+        im = p.picture(self.rising[max(done - 1, 0)]) if done else self.ground
         over = s - total
         # The number of blocks runs on between two pictures, so that the eye has something to follow.
         k = min(done, len(at) - 1)
