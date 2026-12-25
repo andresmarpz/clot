@@ -615,3 +615,23 @@ test "packed light is the light in every cell, where many lamps and open air lie
         }
     }
 }
+test "light from many lamps at once, more than a queue holds before it is moved up, is that of the nearest one" {
+    provide { std.tasks.PoolTasks } {
+        // Glowstone every 8 blocks each way in one layer of an open box.
+        let size: [u64; 3] = [200, 3, 200]
+        let cells = clot.cells.filled(size[0] * size[1] * size[2], 0)
+        for z in 0u64..25 { for x in 0u64..25 { cells.set(size[0] * size[2] + z * 8 * size[0] + x * 8, 1) } }
+        let lamps = clot.litematic.Region { name: "one", size, at: [0, 0, 0], palette: ["minecraft:air", "minecraft:glowstone"], cells: move cells, tiles: [], entities: [] }
+        let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+        let s = clot.scene.build(mut l, [lamps], std.i64.MAX)?
+        let f = both(s)
+        for y in 0i64..3 {
+            for z in 0i64..193 {
+                for x in 0i64..193 {
+                    let far = std.num.min(x % 8, 8 - x % 8) + std.num.min(z % 8, 8 - z % 8) + (y - 1).abs()
+                    assert f.levels(x, y, z).0 == (15 - far).to_u64()
+                }
+            }
+        }
+    }
+}

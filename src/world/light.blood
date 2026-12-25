@@ -789,6 +789,9 @@ priv fn Field.beside(f: Field, i: u64, side: u64) -> u64 {
     }
 }
 
+/// Cells of a queue that are done with before it is moved up.
+const DONE: u64 = 65_536
+
 /// Carries light on from the cells of the queue. A step takes 1 from it, or more if the next block stops more, and none is
 /// left if the shapes of both blocks close the side between them.
 priv fn Field.spread(f: Field, mut level: Vec<u8>, mut queue: Vec<u32>) {
@@ -803,6 +806,13 @@ priv fn Field.spread(f: Field, mut level: Vec<u8>, mut queue: Vec<u32>) {
     }
     let at: u64 = 0
     while at < queue.len() {
+        // What was done goes, once it is most of the list, which would else hold every cell that was ever lit.
+        if at >= DONE && at * 2 >= queue.len() {
+            let left = queue.len() - at
+            for k in 0..left { queue[k] = queue[at + k] }
+            queue.truncate(left)
+            at = 0
+        }
         let i = queue[at].to_u64()
         at += 1
         let have = level[i]
