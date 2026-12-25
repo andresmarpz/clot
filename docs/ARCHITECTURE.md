@@ -50,7 +50,9 @@ without a change in those that use it.
 1. `clot.edit` reads all steps, changes the build where it is and lets blocks join. `clot.build` notes what changed, so
    that a wrong step is taken back, and `undo` keeps only those cells.
 2. `clot.scene` puts the build into a grid of shapes. After an edit in the same box only the cells that changed go in
-   anew. Shapes, textures and the jar are kept as long as the program runs.
+   anew, also in a box that only moved its top: layers are added or cut at the end of the grid (`Scene.raise`). The
+   cells of a build keep their numbers then, so it grows where it is too. Shapes, textures and the jar are kept as long
+   as the program runs.
 3. `Field.follow` in `clot.light` brings the light up to date and says which rows of the grid are others than before.
    `Scene.patch` notes the cells that it changes (up to 4096), and then only the light that hung on those is taken away
    and carried in anew. Where that isn't known, all cells are compared and the light is worked out again where the change
@@ -58,7 +60,7 @@ without a change in those that use it.
    Light that is worked out from nothing floods the whole grid on all cores, each a slab of layers, and what crosses
    a border is sent on until nothing is. With a cut, or after a change of most of the build,
    all light is worked out anew and compared by `Field.changes`. In a box that grew or shrank, the old light is carried
-   over first: what is new around it is empty air, whose light is known. A flat picture has no light, and
+   over first: what is new around it is empty air, whose light is known. Where only the top moved, nothing is copied. A flat picture has no light, and
    `Field.follow_blocks` takes only the noted cells.
 4. `Scene.draw_over` makes new faces only for parts of the build, 16 rows of one layer each, that changed or have a
    change nearby. The others keep theirs, also in a larger or smaller box. Not after it grew to the west, north or down:

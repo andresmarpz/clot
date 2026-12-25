@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- An edit that makes the box of the build taller takes about as long as any other edit, on the card a tenth of what it
+  took: the build, its grid and its light keep every block where it is in memory and only get layers on top. Undo and
+  redo of such an edit too. An edit that grows the box to a side or downwards is a little faster.
 - The first picture of a build is made faster, on a MacBook Pro 40 to 55 % sooner than in 0.4.0: both lights are carried
   through the grid on all cores, the blocks of a file are unpacked and placed on all cores, and a picture is written
   without waiting until the disk has it for good. Builds open sooner too. Saved builds are written as safely as before.

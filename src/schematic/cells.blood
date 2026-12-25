@@ -122,6 +122,13 @@ pub fn Cells.stretch(mut c: Cells, room: u64, n: u64, v: u32) -> u64 {
     now
 }
 
+/// Whether the `n` cells from `at` on are those of another grid from `from` on.
+pub fn Cells.matches(c: Cells, at: u64, other: Cells, from: u64, n: u64) -> bool {
+    if c.high.len() == 0 && other.high.len() == 0 { return c.low.view_of()[at..at + n] == other.low.view_of()[from..from + n] }
+    for i in 0..n { if c.get(at + i) != other.get(from + i) { return false } }
+    true
+}
+
 /// All numbers in a list.
 pub fn Cells.list(c: Cells) -> Vec<u32> {
     let out: Vec<u32> = Vec.with_capacity(c.len())

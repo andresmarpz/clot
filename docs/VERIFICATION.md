@@ -22,6 +22,11 @@
   pictures (processor and card) are compared with those of a build drawn from nothing, and 816 pictures of a house, a
   village and a city with those of the version before. Not tried: a barrier or other unseen block that widens the box
   beside lava, where only a guard keeps the shadows right, and the live view in a browser.
+- **Growing at the top in place**: tests move the top of a box up and down, among other changes and undo, and compare
+  the cells, counts and light of the scene with those made from nothing, also for one who looks only now and then;
+  another holds undo and redo of the build against what it was. Planted faults make them fail. On five large builds and
+  a small one, pictures of the open build after random edits that grow and shrink it were those of the version before and
+  of the saved file opened anew, on processor and card. Not tried: the live view in a browser.
 - **Pictures drawn over the last one** (processor): after random edits, 700 and more pictures of a house, a village
   and a city were compared with those of an unchanged program that draws each anew, among them by day, dusk and night,
   flat, cut, with `--dark`, water and glass, free cameras inside the build and in water, several views, maps with a

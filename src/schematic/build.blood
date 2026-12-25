@@ -326,6 +326,17 @@ pub fn Build.changed(b: Build) -> Vec<Was> {
                 let oz = b.low[2] + z.to_i64() - w.0[2]
                 let had = oy >= 0 && oy < w.1[1].to_i64() && oz >= 0 && oz < w.1[2].to_i64() && from < to
                 let old: u64 = if had { (oy.to_u64() * w.1[2] + oz.to_u64()) * w.1[0] + (from.to_i64() - start).to_u64() } else { 0 }
+                // Most rows of a build that grew are as they were, or new and empty.
+                if had && from == 0 && to == b.size[0] && b.cells.matches(at, w.2, old, to) {
+                    at += b.size[0]
+                    continue
+                }
+                if had && to - from == w.1[0] && b.cells.matches(at + from, w.2, old, to - from) {
+                    for x in 0..from { if b.cells.get(at + x) != AIR { out.push(Was { cell: (at + x).to_u32(), state: AIR }) } }
+                    for x in to..b.size[0] { if b.cells.get(at + x) != AIR { out.push(Was { cell: (at + x).to_u32(), state: AIR }) } }
+                    at += b.size[0]
+                    continue
+                }
                 for x in 0..b.size[0] {
                     let was = if had && x >= from && x < to { w.2.get(old + x - from) } else { AIR }
                     if b.cells.get(at + x) != was { out.push(Was { cell: (at + x).to_u32(), state: was }) }

@@ -86,3 +86,22 @@ test "after changes that grow the box, undo and redo give the build as it was, w
     }
     assert grown > 50
 }
+
+/// Whole rows are compared at once, and only what lies beside the old box in a row is looked at then.
+test "a block put beside the old box, in a row that is otherwise as before, counts as a change" {
+    for side in [-1i64, 4] {
+        let b = new([4, 2, 4])
+        let stone = b.number("stone")
+        b.begin()
+        for x in 0i64..4 { b.put([x, 0, 1], stone) }
+        let first = b.changed()
+        let _ = b.end(move first)
+        b.begin()
+        b.fit([std.num.min(side, 0), 0, 0], [std.num.max(side, 3), 1, 3])
+        b.put([side, 0, 1], stone)
+        let changed = b.changed()
+        assert changed.len() == 1 && changed[0].cell.to_u64() == b.cell([side, 0, 1])
+        let _ = b.end(move changed)
+        assert counted(b)
+    }
+}

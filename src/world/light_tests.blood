@@ -493,6 +493,124 @@ test "light that is mended after patches is the light that is worked out anew" {
     }
 }
 
+/// A build grows at its top, at times to a side or downwards, and undo takes that back. A scene whose box only moved at
+/// the top takes layers there and the cells that changed; the light follows it. All must be what working it out from
+/// nothing gives.
+test "a scene and its light that take layers on top are those that are made from nothing" {
+    provide { std.tasks.PoolTasks } {
+        let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+        let names = "#tGLgw_-eon.#####........"
+        let b = clot.build.new([30, 14, 26])
+        let states: Vec<u32> = []
+        for i in 0..names.len() { states.push(b.number(meaning(names[i..i + 1].clone()))) }
+        let roll: u64 = 31
+        for z in 0i64..26 { for x in 0i64..30 { b.put([x, 0, z], states[0]) } }
+        for _ in 0u64..900 { b.put([dice(mut roll, 30).to_i64(), dice(mut roll, 14).to_i64(), dice(mut roll, 26).to_i64()], states[dice(mut roll, states.len())]) }
+        let s = clot.scene.empty(mut l)?
+        s.place(mut l, [b.region()])?
+        let f = both(s)
+        let flat = blocks(s)
+        // One who looks only after every third change, as the box may move twice before a picture.
+        let late = both(s)
+        let past: Vec<clot.build.Change> = []
+        // Since the scene last took the build: the cells that changed, by their numbers in a box of it.
+        let held: Vec<u64> = []
+        let low = b.low
+        let size = b.size
+        let known = true
+        let took: u64 = 0
+        let followed: u64 = 0
+        let blind: u64 = 0
+        for turn in 0u64..240 {
+            let back: Option<clot.build.Change> = .None
+            if turn % 4 == 3 && past.len() > 0 {
+                let last: Option<clot.build.Change> = try past.pop()
+                let .Some(c) = last else { continue }
+                back = .Some(b.swap(move c))
+            } else {
+                b.begin()
+                let from = b.low
+                let to = b.high()
+                // Mostly upwards, at times to any side or downwards, and at times not at all.
+                let way = dice(mut roll, 24)
+                let by = 1 + dice(mut roll, if turn % 29 == 28 { 9u64 } else { 3u64 }).to_i64()
+                if way < 16 { to[1] += by }
+                if way == 16 || way == 17 { to[(way - 16) * 2] += by }
+                if way == 18 || way == 19 { from[(way - 18) * 2] -= by }
+                if way == 20 { from[1] -= by }
+                if to[1] - from[1] > 40 { from = b.low
+                    to = b.high() }
+                b.fit(from, to)
+                for _ in 0..1 + dice(mut roll, 3) {
+                    let at: [i64; 3] = [0, 0, 0]
+                    for i in 0u64..3 { at[i] = from[i] + dice(mut roll, b.size[i]).to_i64() }
+                    if dice(mut roll, 2) == 0 { for i in 0u64..3 { if to[i] > b.low[i] + size[i].to_i64() - 1 { at[i] = to[i] } } }
+                    b.put(at, states[dice(mut roll, states.len())])
+                }
+                let changed = b.changed()
+                back = .Some(b.end(move changed))
+            }
+            let .Some(c) = back else { continue }
+            // Numbers stay while only the top moves.
+            if known && b.low == low && b.size[0] == size[0] && b.size[2] == size[2] && c.cells() is .Some(cells) {
+                held.append_cloned(cells)
+            } else {
+                known = false
+            }
+            low = b.low
+            size = b.size
+            if turn % 4 != 3 { past.push(move c) }
+            // At times two changes go by before anybody looks.
+            if turn % 11 == 5 { continue }
+            let fresh = clot.scene.empty(mut l)?
+            fresh.place(mut l, [b.region()])?
+            if known && s.origin == b.low && s.size[0] == b.size[0] && s.size[2] == b.size[2] {
+                // What was above a lower box is gone with it.
+                let volume = b.size[0] * b.size[1] * b.size[2]
+                let inside: Vec<u64> = []
+                for cell in held { if cell < volume { inside.push(cell) } }
+                s.raise(b.size[1])
+                s.patch(mut l, b, move inside)?
+                took += 1
+            } else {
+                s.place(mut l, [b.region()])?
+                blind += 1
+            }
+            held.clear()
+            known = true
+            assert s.size == fresh.size && s.grid == fresh.grid && s.origin == fresh.origin
+            assert s.cells.list() == fresh.cells.list()
+            assert s.counts == fresh.counts
+            let want = both(fresh)
+            if f.follow(s) is .Some(_) {
+                followed += 1
+                assert f.size == want.size && f.origin == want.origin
+                assert f.lamp == want.lamp
+                assert f.sky == want.sky
+                assert f.cells.list() == want.cells.list()
+            } else {
+                f = move want
+            }
+            if turn % 3 == 0 {
+                let want = both(fresh)
+                if late.follow(s) is .Some(_) {
+                    assert late.lamp == want.lamp
+                    assert late.sky == want.sky
+                    assert late.cells.list() == want.cells.list()
+                } else {
+                    late = move want
+                }
+            }
+            if flat.follow_blocks(s) is .Some(_) {
+                assert flat.cells.list() == blocks(fresh).cells.list()
+            } else {
+                flat = blocks(s)
+            }
+        }
+        assert took > 120 && followed > 120 && blind > 3
+    }
+}
+
 priv fn same_levels(a: Field, b: Field, size: [u64; 3]) -> bool {
     for y in -2..size[1].to_i64() + 2 {
         for z in -2..size[2].to_i64() + 2 {
@@ -577,6 +695,23 @@ test "shapes beyond what two bytes count have the same light and faces, patched 
         let _ = f.follow(s)
         assert like(f, both(s)) && f.cells.list() == s.cells.list()
         assert f.levels(3, 2, 3).0 == 14
+        // Layers on top and back down, each taking only the cells that changed, with their whole numbers.
+        for high in [13u64, 9, 11, 10] {
+            b.begin()
+            let low = b.low
+            let end = b.high()
+            b.fit(low, [end[0], high.to_i64() - 1, end[2]])
+            b.put([2, high.to_i64() - 1, 2], glow)
+            let cells: Vec<u64> = []
+            for one in b.changed() { cells.push(one.cell.to_u64()) }
+            let gone = b.changed()
+            let _ = b.end(move gone)
+            s.raise(high)
+            s.patch(mut l, b, move cells)?
+            assert f.follow(s) is .Some(_)
+            let want = both(s)
+            assert like(f, want) && f.cells.list() == s.cells.list() && s.cells.high.len() == s.cells.len()
+        }
         // Carried into a larger box, to see later what changed, the old cells keep their whole numbers.
         let floor = s.at(0, 0, 0)
         s.place(mut l, [crowd(many, [14, 9, 11], 6)])?
