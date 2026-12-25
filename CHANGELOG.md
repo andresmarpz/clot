@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - An edit of one block of a large build and its picture on the processor take about half as long: the shadows, the faces
   and the camera are worked out again only where they can have changed, and the PNG only where the picture did.
