@@ -28,10 +28,10 @@ Comments are short plain sentences that say why. Tests are in `*_tests.blood` be
 
 ## Building by hand
 
-It needs Blood **0.0.22** exactly (`toolchain` in `package.blood`): the language changes with every release.
+It needs Blood **0.0.23** exactly (`toolchain` in `package.blood`): the language changes with every release.
 
 On macOS (Apple silicon) it also needs the Xcode Command Line Tools, on Linux (x86-64 with AVX2, or arm64) Clang 16 or
-newer. Install Blood with its `install.sh --version 0.0.22`, then:
+newer. Install Blood with its `install.sh --version 0.0.23`, then:
 
     blood pkg fetch
     blood build clot.main -o clot
@@ -40,7 +40,7 @@ There it draws on the processor only: `view`, `--gpu` and the window of the MCP 
 and tests all three systems (`.github/workflows/ci.yml`) and keeps the programs as artifacts.
 
 On Windows it needs Clang 16 or newer with `lld-link.exe`, the Visual Studio Build Tools with C++, and a Windows SDK.
-Install Blood from its [release](https://github.com/anomalyco/blood/releases/tag/v0.0.22) with `install.ps1 -Version 0.0.22`;
+Install Blood from its [release](https://github.com/anomalyco/blood/releases/tag/v0.0.23) with `install.ps1 -Version 0.0.23`;
 `-InstallRoot` and `-NoPathUpdate` keep it apart from another version. Name Clang in `BLOOD_CC` if it isn't on the PATH.
 Then, in this folder, in PowerShell:
 

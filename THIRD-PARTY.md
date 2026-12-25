@@ -1,6 +1,6 @@
 # What is in the program besides our own code
 
-For the programs of the release, built with Blood 0.0.22. **Hand this file out with the program.** Our own code is
+For the programs of the release, built with Blood 0.0.23. **Hand this file out with the program.** Our own code is
 MIT, see `LICENSE`.
 
 | Part | Licence | What of it is in the program |
@@ -14,7 +14,7 @@ MIT, see `LICENSE`.
 | FDLIBM, by Sun Microsystems | Its own, as free as MIT | The tangent in `std.math`, after its polynomial |
 | Only on Windows: Microsoft's C runtime, `libcmt.lib` and `libvcruntime.lib` | Microsoft's own terms | Start and end of the program, copying of memory |
 
-The list was made from `clot.exe` with Blood 0.0.22, from the names of the functions in the linked program
+The list was made from `clot.exe` with Blood 0.0.23, from the names of the functions in the linked program
 (`/MAP` of the linker), compared with Blood's `THIRD-PARTY-NOTICES.md`. What else is named there is not in the program:
 no tables of Unicode, musl or Brotli. (The tangent is not named there; the source says it.) The programs for macOS and
 Linux come from the same source, and use the C library of the system. Make the list again when the version of Blood or
