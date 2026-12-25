@@ -4,6 +4,8 @@
 
 - An edit that makes the box of the build larger, and its undo, keep light and faces. Up, east and south cost about as much
   as an edit inside; west, north and down still make all faces anew.
+- Large builds need less memory, as faces are held in a fifth of the space: a picture of the harbour, 1.5 million blocks,
+  takes 208 MB instead of 322.
 
 ## 0.2.0
 
