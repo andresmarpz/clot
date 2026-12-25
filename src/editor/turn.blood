@@ -45,9 +45,11 @@ priv fn swapped(value: str) -> str {
     if value.ends_with("left") { "${value[..value.len() - 4]}right" } else if value.ends_with("right") { "${value[..value.len() - 5]}left" } else { value.clone() }
 }
 
+/// What a state leaves out turns as well: stairs that say nothing look north, and east after a quarter.
 pub fn Turn.state(t: Turn, text: str) -> str {
     if t.none() { return text.clone() }
-    let s = clot.state.parse(text)
+    let said = clot.state.parse(text)
+    let s = clot.state.parse(clot.defaults.complete(text))
     for p in mut s.props {
         if direction(p.0) < 4 {
             p.0 = turned(t, p.0)
@@ -70,5 +72,10 @@ pub fn Turn.state(t: Turn, text: str) -> str {
             p.1 = std.text.join(words, "_")
         }
     }
+    // What was left out and is still as the game takes it stays left out.
+    let usual = clot.state.parse("x[${clot.defaults.of(s.id) ?? ""}]")
+    let kept: Vec<(str, str)> = []
+    for p in s.props { if said.value(p.0) is .Some(_) || !usual.has(p.0, p.1) { kept.push(p.clone()) } }
+    s.props = move kept
     s.text()
 }

@@ -8,6 +8,8 @@
   takes 208 MB instead of 322.
 - Files that Clot writes name every property of every block of the game, with the game's defaults where nothing was
   said, so that other programs don't draw such blocks wrong or leave them out.
+- A property that a file or a step leaves out is now drawn, lit and joined with the game's default instead of a guess,
+  so pictures of some blocks without properties change to what the game shows.
 
 ## 0.2.0
 

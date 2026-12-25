@@ -189,10 +189,9 @@ test "only the block with the data gets its looks, also in a region with a negat
     assert s.counts[s.at(0, 0, 0).to_u64()] == 2 && s.counts[s.at(2, 0, 0).to_u64()] == 1
 }
 
-test "what the file leaves out is assumed and told, and what has no shape stays a box" {
+test "a block of the game lacks nothing that it has to assume, and what has no shape stays a box" {
     let l = library()?
-    assert clot.bake.shape(mut l, "chest")?.assumed == ["facing=north", "type=single"]
-    assert clot.bake.shape(mut l, "chest[facing=west,type=left]")?.assumed.len() == 0
+    assert clot.bake.shape(mut l, "chest")?.assumed.len() == 0
     assert clot.bake.shape(mut l, "end_portal")?.known == .NoModel
 }
 

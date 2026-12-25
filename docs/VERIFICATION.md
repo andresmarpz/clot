@@ -35,11 +35,11 @@
 - **Files read and written again**: eight real builds, with up to 17 regions: the same picture, and the same data of all
   blocks with data. Several regions become one.
   Pending ticks and a preview picture are not kept.
-- **Every property in a written file**: the defaults in `game/defaults.blood` are those of the game's own classes for
-  26.4.1, and a test reads a written file again. Clot guesses another value than the game's default for 63 blocks,
-  among them `end_rod`, `lightning_rod`, `hopper`, `pink_petals` and the mushroom blocks: where a step or a file left
-  it out, the file written now draws as the game would, and no longer as before. The open build is still drawn with the
-  guess. Not tried: Blockscope or deepslate-mcp on such a file, and the game loading it.
+- **Defaults for missing properties**: those in `game/defaults.blood` are of the game's own classes for 26.4.1. A test
+  compares every block with properties, by its name alone and with all of them, on a jar of its own; with the jar of
+  the game the same was compared once: 0 of 903 differ, against 109 before. Looked at: a picture with rods, petals,
+  lanterns, coral and mushroom blocks. A test reads a written file again, and another holds an open build against it.
+  Not tried: Blockscope or deepslate-mcp on such a file, and the game loading it.
 - **The server**: a real exchange over standard input and output, and the window with a file that changed under it.
 - **macOS**: on an Apple M5 a sample of all shapes and a small house came out the same as on Windows, pixel for pixel.
 - **Linux**: on Ubuntu 24.04 in WSL a small house with the jar of 26.4.1 came out as on Windows, pixel for pixel, and the

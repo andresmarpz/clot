@@ -23,7 +23,8 @@ out.
 - Entities in the file: villagers with the clothes of their biome, trade and level, wandering traders, frames with their
   item, armor stands in their pose, boats, minecarts with their load, paintings. All others are a box of their size, and
   the output names them. `--no-entities` leaves all of them out.
-- Properties that a file leaves out are taken as the game most likely has them, and the output names those too.
+- Properties that a file leaves out are taken with the game's defaults. For blocks that the table of defaults doesn't
+  have, such as those of mods, they are guessed, and the output names them.
 - Grass, leaves and water have the colours of plains, whatever the biome will be.
 - Water and lava slope where they flow, by the rule of the game. At the edge of the file they stay flat, as nobody knows
   what comes next. All of it has the texture of still water; in the game streaks run along the flow.

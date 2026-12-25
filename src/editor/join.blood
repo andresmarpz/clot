@@ -20,7 +20,10 @@ pub enum Kind {
 /// What the rules ask of a state, worked out once for each.
 pub struct Look {
     pub kind: Kind
+    /// With every property, as the game reads it: what is asked of a neighbour.
     pub state: clot.state.State
+    /// As it was written, which is what is changed and written again.
+    said: clot.state.State
     /// The sides that carry something, in the order of `clot.assets.SIDES`.
     fills: [bool; 6]
     /// Arms of others reach for its sides.
@@ -59,13 +62,13 @@ pub fn chosen(s: clot.state.State) -> bool {
 }
 
 pub fn look(mut l: clot.bake.Library, text: str) -> Look {
-    let s = clot.state.parse(text)
+    let s = clot.state.parse(clot.defaults.complete(text))
     let fills: [bool; 6] = [false, false, false, false, false, false]
     let shape: Option<clot.bake.Shape> = .None
     if !(s.id is "air" | "structure_void") { shape = clot.bake.maybe(mut l, text) }
     if shape is .Some(x) { fills = x.fills }
     let shy = s.id.ends_with("leaves") || s.id.ends_with("shulker_box") || s.id is "barrier" | "pumpkin" | "carved_pumpkin" | "jack_o_lantern" | "melon"
-    Look { kind: kind_of(s.id), state: s, fills, grips: !shy }
+    Look { kind: kind_of(s.id), state: s, said: clot.state.parse(text), fills, grips: !shy }
 }
 
 /// A build with the looks of its states, one for each of the palette.
@@ -131,7 +134,7 @@ priv fn wired(k: Look, d: u64) -> bool {
 pub fn Ground.settled(g: Ground, b: clot.build.Build, p: [i64; 3]) -> Option<str> {
     let me = g.looks[b.at(p).to_u64()]
     if me.kind == .Plain { return .None }
-    let s = me.state.clone()
+    let s = me.said.clone()
     match me.kind {
         .Fence | .Pane => {
             for d in 0u64..4 { s.set(clot.turn.AROUND[d], yes(reaches(me, g.looks[b.at(beside(p, d)).to_u64()], d))) }
@@ -159,7 +162,7 @@ pub fn Ground.settled(g: Ground, b: clot.build.Build, p: [i64; 3]) -> Option<str
             s.set("up", yes(post))
         }
         .Stairs => {
-            let half = s.value("half") ?? "bottom"
+            let half = me.state.value("half") ?? "bottom"
             let f = facing(me)
             let shape = "straight"
             // A side is free for a corner if no stairs go on there in the same way.

@@ -238,6 +238,25 @@ test "a file names every property of its blocks, and they are matched by name as
     assert at(t, 0, 0, 0) == "stone" && at(t, 2, 0, 0) == "stone" && at(t, 3, 0, 0) == "oak_planks"
 }
 
+test "an open build is drawn, joined, turned and asked as its file opened again" {
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+        let s = studio()?
+        s.edit("fill 0,0,0 oak_stairs\nfill 2,0,0 oak_slab\nfill 4,0,0 oak_log\nfill 6,0,0 lantern\nfill 8,0,0 oak_fence")?
+        let t = studio()?
+        t.open("again.litematic", s.bytes(1)?, .None)?
+        let steps = clot.steps.Steps.new()
+        let (mine, _) = s.look(["--size", "200x150"], mut steps)?
+        let (theirs, _) = t.look(["--size", "200x150"], mut steps)?
+        assert mine.colour == theirs.colour
+        assert s.answer("find oak_stairs[facing=north]")? == t.answer("find oak_stairs[facing=north]")?
+        let more = "copy 0,0,0 0,0,5 rot90\nreplace 4,0,0 oak_log spruce_fence"
+        s.edit(more)?
+        t.edit(more)?
+        assert at(s, 0, 0, 5).starts_with("oak_stairs[facing=east,") && at(t, 0, 0, 5).starts_with("oak_stairs[facing=east,")
+        assert at(s, 4, 0, 0) == at(t, 4, 0, 0)
+    }
+}
+
 test "with an origin the coordinates are those of the world, in the file as well" {
     let s = studio()?
     s.edit("fill 0,0,0 stone")?

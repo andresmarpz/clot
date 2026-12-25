@@ -1,0 +1,56 @@
+/// What a state leaves out, on a jar with a file for every block of the game.
+namespace clot.bake
+
+/// A file that draws one more box for each default that a state has, and another for any other value.
+priv fn file(id: str) -> str {
+    let parts: Vec<str> = []
+    let at: u64 = 0
+    for p in clot.state.parse("x[${clot.defaults.of(id) ?? ""}]").props {
+        for (when, model) in [("zz", "other"), (p.1.clone(), "usual")] {
+            parts.push("{'when':{'${p.0}':'$when'},'apply':{'model':'block/$model','y':${at % 4 * 90}}}")
+        }
+        at += 1
+    }
+    "{'multipart':[${std.text.join(parts, ",")}]}".replace("'", "\"")
+}
+
+priv fn library() -> Library fails { zip.Error, image.Error, clot.assets.Error } {
+    let jar = zip.Archive.new()
+    jar.put("assets/minecraft/textures/block/white.png", image.png_encode(image.Image { w: 1, h: 1, pixels: [160, 128, 80, 255] })?, .Stored)?
+    for (model, high) in [("usual", 4u64), ("other", 12)] {
+        let f = "{'texture':'block/white'}"
+        let json = "{'elements':[{'from':[1,0,2],'to':[9,$high,7],'faces':{'down':$f,'up':$f,'north':$f,'south':$f,'west':$f,'east':$f}}]}"
+        jar.put("assets/minecraft/models/block/$model.json", std.bytes.of_str(json.replace("'", "\"")), .Stored)?
+    }
+    for id in clot.defaults.blocks() { jar.put("assets/minecraft/blockstates/$id.json", std.bytes.of_str(file(id)), .Stored)? }
+    Library.new(clot.assets.open(jar.to_bytes())?)
+}
+
+/// All that a picture and its light take from a shape.
+priv fn seen(mut l: Library, text: str) -> str fails { clot.assets.Error } {
+    let s = shape(mut l, text)?
+    let b = s.body
+    let out = "${s.height} ${s.fluid is .None} ${b.gives} ${b.stops} ${b.shaped} ${b.dims} ${b.closed} ${b.cube} ${b.burns} ${b.floor} ${b.legs} ${b.head}"
+    for i in 0u64..6 { out.push(" ${s.covers[i]} ${s.fills[i]} ${b.sides[i][0]},${b.sides[i][1]},${b.sides[i][2]},${b.sides[i][3]}") }
+    for part in s.parts {
+        for w in part {
+            out.push(" |${w.weight}")
+            for f in w.faces {
+                for c in f.corners { out.push(" ${c.at.x},${c.at.y},${c.at.z},${c.u},${c.v}") }
+                out.push(" t${f.texture} ${f.light} ${f.edge} ${f.side} ${f.glow}")
+            }
+        }
+    }
+    out
+}
+
+test "every block of the game looks the same by its name alone and with all its properties" {
+    let l = library()?
+    let all = clot.defaults.blocks()
+    assert all.len() > 800
+    let wrong: Vec<str> = []
+    for id in all {
+        if seen(mut l, id)? != seen(mut l, clot.defaults.complete(id))? { wrong.push(id.clone()) }
+    }
+    assert wrong == []
+}

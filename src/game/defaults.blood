@@ -353,17 +353,30 @@ const TABLE: str = """
 /// The properties of a block as `axis=y,waterlogged=false`. None for a block without any, and for one that the
 /// game doesn't have.
 pub fn of(id: str) -> Option<str> {
-    let props = ""
-    for line in TABLE.lines() {
-        if line.starts_with("=") {
-            props = line[1..].clone()
-            continue
-        }
-        // Most lines don't have it at all, and splitting every one costs.
-        if !line.contains(id) { continue }
-        for name in line.split(" ") { if name == id { return .Some(props.clone()) } }
+    // One search for the name: this is asked for every state of a palette.
+    let text: [u8] = TABLE
+    let from: u64 = 0
+    while true {
+        let hit: Option<u64> = try TABLE.find_from(id, from)
+        let .Some(at) = hit else { break }
+        let end = at + id.len()
+        from = end
+        if at == 0 || text[at - 1] != ' ' && text[at - 1] != '\n' || end < text.len() && text[end] != ' ' && text[end] != '\n' { continue }
+        let head = TABLE[..at].rfind("\n=") ?? 0
+        let start = if text[head] == '=' { head + 1 } else { head + 2 }
+        return .Some(TABLE[start..TABLE.find_from("\n", start) ?? start].clone())
     }
     .None
+}
+
+/// All blocks that have properties.
+pub fn blocks() -> Vec<str> {
+    let out: Vec<str> = []
+    for line in TABLE.lines() {
+        if line.starts_with("=") { continue }
+        for name in line.split(" ") { if name.len() > 0 { out.push(name.clone()) } }
+    }
+    out
 }
 
 /// A state with every property of its block: what it leaves out gets the game's default, as the game reads it.

@@ -156,7 +156,8 @@ pub fn fits(name: str, pattern: str) -> bool {
 /// Whether a state of the build is meant by a pattern such as `oak_stairs`, `*_planks` or `*_stairs[half=top]`. Several may
 /// stand beside each other with a | between them, and `*` alone is any block but air.
 pub fn meant(state: str, pattern: str) -> bool {
-    let s = clot.state.parse(state)
+    // A property that the state leaves out has the game's default, as after its file is opened again.
+    let s = clot.state.parse(clot.defaults.complete(state))
     let air = s.id is "air" | "cave_air" | "void_air" | "structure_void"
     for one in pattern.split("|") {
         let p = clot.state.parse(one)

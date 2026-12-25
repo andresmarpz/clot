@@ -533,9 +533,11 @@ pub fn maybe(mut l: Library, text: str) -> Option<Shape> {
 
 /// The same for one with data of its own, such as the patterns of a banner, as `clot.shapes.detail` writes them.
 pub fn shape_with(mut l: Library, text: str, detail: str) -> Shape fails { clot.assets.Error } {
-    let out = looks(mut l, text, detail)?
-    // The light of a furnace depends on the properties too that its file left out.
-    let s = clot.state.parse(text)
+    // What the state leaves out is what the game takes, so that it looks the same with and without.
+    let full = clot.defaults.complete(text)
+    let out = looks(mut l, full, detail)?
+    // For a block that the table doesn't have, light depends on what was guessed for it too.
+    let s = clot.state.parse(full)
     for a in out.assumed {
         for p in clot.state.parse("x[$a]").props { s.props.push(p.clone()) }
     }
