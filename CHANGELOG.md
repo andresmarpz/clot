@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - On a Mac one picture needs much less memory, on the five large builds about a third less: large buffers go back to the
   system as soon as they are done with.
