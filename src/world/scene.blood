@@ -947,6 +947,17 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
         }
     }
     d.anew = old.len() == 0
+    // For the rows of parts in each layer of the grid, whether one has changed: many parts ask the same.
+    let hot: Vec<bool> = []
+    if old.len() > 0 {
+        for y in 0..std.num.max(top, 0).to_u64() + 2 * RIM {
+            for k in 0..across {
+                let any = false
+                for z in k * DEEP..std.num.min((k + 1) * DEEP + 2 * RIM, s.grid[2]) { any = any || old[y * s.grid[2] + z] }
+                hot.push(any)
+            }
+        }
+    }
     let stale: Vec<u64> = []
     for i in 0..n {
         // A block that a smaller box does not have any more may be seen in no row, but its part knows that it was there.
@@ -954,7 +965,7 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
         let hit = old.len() == 0 || d.stamps[i] == 0 || far[0] > s.size[0].to_i64() || far[1] > s.size[1].to_i64() || far[2] > s.size[2].to_i64()
         for y in i / across..i / across + 2 * RIM + 1 {
             if hit { break }
-            for z in i % across * DEEP..std.num.min((i % across + 1) * DEEP + 2 * RIM, s.grid[2]) { hit = hit || old[y * s.grid[2] + z] }
+            hit = hot[y * across + i % across]
         }
         if hit { stale.push(i) }
     }
