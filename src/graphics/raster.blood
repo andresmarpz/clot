@@ -1134,31 +1134,35 @@ pub fn shade<L: clot.mesh.Faces>(mut s: Sheet, lists: Vec<L>, some: Vec<u64>, te
 priv fn cover(mut c: Band, w: u64, a: Spot, b: Spot, d: Spot, t: clot.picture.Texture, whole: bool, area: [i64; 4]) {
     let twice = edge(a, b, d.x, d.y)
     if twice <= 0 { return }
-    let top = std.num.max(floor_div(std.num.min(a.y, std.num.min(b.y, d.y)), SUB), std.num.max(c.top, area[1]))
-    let end = std.num.min(floor_div(std.num.max(a.y, std.num.max(b.y, d.y)), SUB) + 1, std.num.min(c.top + (c.depth.len() / w).to_i64(), area[3]))
-    let left = std.num.max(floor_div(std.num.min(a.x, std.num.min(b.x, d.x)), SUB), 0)
-    let right = std.num.min(floor_div(std.num.max(a.x, std.num.max(b.x, d.x)), SUB) + 1, w.to_i64())
+    let top = std.num.max(first_at(std.num.min(a.y, std.num.min(b.y, d.y))), std.num.max(c.top, area[1]))
+    let end = std.num.min(last_at(std.num.max(a.y, std.num.max(b.y, d.y))) + 1, std.num.min(c.top + (c.depth.len() / w).to_i64(), area[3]))
+    let left = std.num.max(first_at(std.num.min(a.x, std.num.min(b.x, d.x))), 0)
+    let right = std.num.min(last_at(std.num.max(a.x, std.num.max(b.x, d.x))) + 1, w.to_i64())
     if top >= end || left >= right { return }
-    let size = twice.to_f32() / (SUB * SUB).to_f32()
-    let front = plane_of(a, b, d, a.front, b.front, d.front, size)
-    let us = plane_of(a, b, d, a.more[0], b.more[0], d.more[0], size)
-    let vs = plane_of(a, b, d, a.more[1], b.more[1], d.more[1], size)
     let half = SUB / 2
     let s0 = (a.y - b.y) * SUB
     let s1 = (b.y - d.y) * SUB
     let s2 = (d.y - a.y) * SUB
+    let e0 = edge(a, b, half, top * SUB + half) + bias(a, b)
+    let e1 = edge(b, d, half, top * SUB + half) + bias(b, d)
+    let e2 = edge(d, a, half, top * SUB + half) + bias(d, a)
+    let r0x = (b.x - a.x) * SUB
+    let r1x = (d.x - b.x) * SUB
+    let r2x = (a.x - d.x) * SUB
+    let size = twice.to_f32() / (SUB * SUB).to_f32()
+    let front = plane_of(a, b, d, a.front, b.front, d.front, size)
+    let us = plane_of(a, b, d, a.more[0], b.more[0], d.more[0], size)
+    let vs = plane_of(a, b, d, a.more[1], b.more[1], d.more[1], size)
     let tw = t.w.to_f32()
     let th = t.h.to_f32()
     let last_x = t.w.to_i64() - 1
     let last_y = t.h.to_i64() - 1
     let texels = t.texels.view_of()
     for y in top..end {
-        let py = y * SUB + half
-        let from = left
-        let to = right
-        narrow(edge(a, b, half, py) + bias(a, b), s0, mut from, mut to)
-        narrow(edge(b, d, half, py) + bias(b, d), s1, mut from, mut to)
-        narrow(edge(d, a, half, py) + bias(d, a), s2, mut from, mut to)
+        let (from, to) = span(e0, e1, e2, s0, s1, s2, left, right)
+        e0 += r0x
+        e1 += r1x
+        e2 += r2x
         // The numbers count from where the row begins without the area, so that they are the same with any.
         let first = std.num.max(from, area[0])
         let stop = std.num.min(to, area[2])
