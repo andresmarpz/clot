@@ -260,6 +260,7 @@ pub fn serve(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Optio
             std.sys.Stdio.write_out("\n")?
         }
         if waker is .Some(w) { w.wake() }
+        desk.with_mutex { mut d => d.studio.make_ready() }
         // The card takes a while to wake up. That is done while the agent still thinks about its first step.
         if first {
             first = false

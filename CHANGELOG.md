@@ -4,6 +4,9 @@
 
 - On the processor a taller build no longer sees all from the sun again. Shadows stay still while a build grows; on
   large builds their edges may differ a little from before.
+- The first edit that makes an opened build taller is faster, as the room for it is taken when the build is opened.
+  On Windows some more memory counts as committed.
+- With the server, the first edit waits less, as the looks of the states are learned after the answer before it.
 
 ## 0.5.0
 

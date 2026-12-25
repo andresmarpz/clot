@@ -27,6 +27,8 @@ pub struct Scene {
     pub cells: clot.cells.Cells
     /// How long it can become where it is.
     priv room: u64
+    /// Whether edits are to come, so that `place` takes room for layers on top.
+    pub edited: bool
     /// The size of that grid.
     pub grid: [u64; 3]
     /// How far the regions reach together.
@@ -155,7 +157,7 @@ pub fn empty(mut l: clot.bake.Library) -> Scene fails { clot.assets.Error } {
     let shapes: Vec<clot.bake.Shape> = []
     shapes.push(move air)
     shapes.push(move wall)
-    Scene { shapes: move shapes, counts: [0, 0], known: Map.new(), cells: clot.cells.new(), room: 0, grid: [0, 0, 0], size: [0, 0, 0], origin: [0, 0, 0], cut: std.i64.MAX, beings: [], noted: [], before: 1 }
+    Scene { shapes: move shapes, counts: [0, 0], known: Map.new(), cells: clot.cells.new(), room: 0, edited: false, grid: [0, 0, 0], size: [0, 0, 0], origin: [0, 0, 0], cut: std.i64.MAX, beings: [], noted: [], before: 1 }
 }
 
 /// Puts the regions at their places and reads how each of their blocks looks. They have to fit.
@@ -217,7 +219,9 @@ pub fn Scene.place(mut s: Scene, mut l: clot.bake.Library, regions: Vec<clot.lit
     let layer = s.grid[0] * s.grid[2]
     if s.shapes.len() <= 65_536 {
         // Fresh memory is all air. Each core writes the walls and the blocks of some layers.
-        let cells = clot.cells.filled(layer * s.grid[1], NOTHING)
+        let n = layer * s.grid[1]
+        s.room = if s.edited { clot.cells.spared(n) } else { 0 }
+        let cells = clot.cells.Cells { low: clot.cells.zeros(n, s.room, NOTHING.to_u16()), high: [] }
         let wide = s.grid[0]
         let height = s.grid[1]
         let thick = std.num.max(height / (std.tasks.Tasks.width() * 8), 1)

@@ -234,7 +234,7 @@ priv fn Field.flood(f: Field, move seeds: Seeds) -> Vec<u8> needs { std.tasks.Ta
     let thick = (f.size[1] + slabs - 1) / slabs
     let chunk = thick * layer
     let count = (f.cells.len() + chunk - 1) / chunk
-    let level: Vec<u8> = Vec.filled(f.cells.len(), 0)
+    let level: Vec<u8> = clot.cells.zeros(f.cells.len(), f.room, 0u8)
     let losses: Vec<u8> = []
     let shaped: Vec<bool> = []
     for b in f.bodies {
@@ -340,8 +340,15 @@ pub fn blocks(s: clot.scene.Scene) -> Field {
 /// Both lights of a scene, each worked out by a core of its own. The lamps above the cut shine as well.
 pub fn both(s: clot.scene.Scene) -> Field needs { std.tasks.Tasks } {
     // Only a cut takes blocks from the sky's grid. Without one the lamps use it too, as a second is large.
-    let whole: Option<Field> = if cuts(s) { .Some(grid(s)) } else { .None }
-    worked(grid(s), whole, s.cut)
+    if cuts(s) { return worked(grid(s), .Some(grid(s)), s.cut) }
+    // Whoever asks for both lights follows edits, which put layers on top: all three grids get room for them.
+    let n = s.cells.len()
+    if s.cells.high.len() > 0 { return worked(grid(s), .None, s.cut) }
+    let low: Vec<u16> = Vec.with_capacity(clot.cells.spared(n))
+    low.append_copy(s.cells.low)
+    let open = grid_of(s, clot.cells.Cells { low: move low, high: [] })
+    open.room = clot.cells.spared(n)
+    worked(move open, .None, s.cut)
 }
 
 /// Both lights for one picture, after which nobody follows changes. They are worked out in the scene's own grid, which

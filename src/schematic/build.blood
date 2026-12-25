@@ -123,8 +123,9 @@ pub fn new(size: [u64; 3]) -> Build {
         palette: ["air", "structure_void"]
         numbers: Map.new()
         solids: [false, false]
-        cells: clot.cells.filled(size[0] * size[1] * size[2], AIR)
-        room: 0
+        // Air is 0. With room for layers on top, as whoever has a build edits it.
+        cells: clot.cells.Cells { low: clot.cells.zeros(size[0] * size[1] * size[2], clot.cells.spared(size[0] * size[1] * size[2]), 0u16), high: [] }
+        room: clot.cells.spared(size[0] * size[1] * size[2])
         tiles: Map.new()
         tally: Tally { states: [size[0] * size[1] * size[2], 0], x: Vec.filled(size[0], 0), y: Vec.filled(size[1], 0), z: Vec.filled(size[2], 0) }
         behind: false
@@ -162,7 +163,7 @@ pub fn from(move s: clot.litematic.Schematic, origin: Option<[i64; 3]>) -> Optio
         b.low = [p[0] + corner[0], p[1] + corner[1], p[2] + corner[2]]
         b.world = s.dimension.len() > 0
     }
-    if s.regions.len() > 1 { b.cells = clot.cells.filled(size[0] * size[1] * size[2], NOTHING_SAID) }
+    if s.regions.len() > 1 { b.cells.fill(0, b.cells.len(), NOTHING_SAID) }
     for r in s.regions {
         let numbers: Vec<u32> = []
         for name in r.palette { numbers.push(b.number(clot.state.parse(name).text())) }

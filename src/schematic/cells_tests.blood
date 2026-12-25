@@ -38,3 +38,10 @@ test "cells go over and are compared whether one grid or both have upper halves"
     out.take(4, small, 0, 2)
     assert out.list() == [0u32, 3, 65_540, 0, 1, 2]
 }
+test "zeros with room are as long as asked, however many chunks they take" {
+    for n in [0u64, 3, 16_384, 40_000] {
+        let list: Vec<u16> = zeros(n, n + 100, 0u16)
+        assert list.len() == n
+        for x in list { assert x == 0 }
+    }
+}

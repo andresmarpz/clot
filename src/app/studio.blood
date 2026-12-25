@@ -23,6 +23,8 @@ pub struct Studio {
     future: Vec<(clot.build.Change, u64)>
     /// Set while the scene holds the whole build: whether without entities, and the cells that changed since it got them.
     stale: Option<(bool, Vec<u64>)>
+    /// Whether `make_ready` was run for this build.
+    ready: bool
     /// Counts the changes, so that it is known what is out of date.
     pub change: u64
     /// The number of this build. It comes back with `undo`, so that what was saved is known again.
@@ -87,7 +89,7 @@ pub fn new(move jar: clot.jar.Jar) -> Studio fails { clot.assets.Error } {
     let l = clot.bake.Library.new(move jar)
     let c = clot.catalog.new(l)
     let s = clot.scene.empty(mut l)?
-    Studio { lib: move l, catalog: move c, ground: clot.join.ground(), font: move font, scene: move s, held: clot.draw.nothing_held(), build: clot.build.new([1, 1, 1]), file: "", past: [], future: [], stale: .None, change: 1, at: 1, shown: "", saved: 1, live: "", waiting: false, version, card: clot.gpu.none(), fast: false, last: [], page: Page { held: clot.draw.nothing_held(), shown: "", sent: [], log: [], point: .None, told: true }, sent: clot.png.nothing_kept(), link: "", seen: false }
+    Studio { lib: move l, catalog: move c, ground: clot.join.ground(), font: move font, scene: move s, held: clot.draw.nothing_held(), build: clot.build.new([1, 1, 1]), file: "", past: [], future: [], stale: .None, ready: false, change: 1, at: 1, shown: "", saved: 1, live: "", waiting: false, version, card: clot.gpu.none(), fast: false, last: [], page: Page { held: clot.draw.nothing_held(), shown: "", sent: [], log: [], point: .None, told: true }, sent: clot.png.nothing_kept(), link: "", seen: false }
 }
 
 /// Takes another build in place of the one that is open.
@@ -98,6 +100,7 @@ priv fn Studio.take(mut s: Studio, move b: clot.build.Build, file: str) {
     s.past.clear()
     s.future.clear()
     s.stale = .None
+    s.ready = false
     s.change += 1
     s.at = s.change
     s.saved = s.at
@@ -262,6 +265,7 @@ priv fn Studio.show(mut s: Studio, only: Option<clot.area.Area>, bare: bool, mut
         if bare { r.entities.clear() }
         s.scene.place(mut s.lib, [move r])?
     } else {
+        s.scene.edited = true
         // The cells are lent to the region, as a copy of a large build takes long.
         let cells = clot.cells.new()
         s.build.lend(mut cells)
@@ -343,6 +347,14 @@ pub fn Studio.look(mut s: Studio, args: Vec<str>, mut steps: clot.steps.Steps) -
 pub fn Studio.prepare(mut s: Studio, mut o: clot.options.Options, mut steps: clot.steps.Steps) needs { clot.room.Pages, std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     o.origin = .Some(s.show(.None, false, mut steps)?)
     s.held.ready(o, mut s.lib, mut s.scene, true, mut steps)?
+}
+
+/// Learns the looks of the states of a build that was looked at, which joining asks for, while the agent thinks: else
+/// its first edit waits for that.
+pub fn Studio.make_ready(mut s: Studio) {
+    if s.ready || s.held.key.len() == 0 { return }
+    s.ready = true
+    s.ground.learn(mut s.lib, s.build)
 }
 
 /// Takes the graphics card for all pictures from now on, if there is one that can do it.

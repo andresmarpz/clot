@@ -114,6 +114,19 @@ pub fn stretch<T: std.Copy + std.Portable>(mut list: Vec<T>, room: u64, n: u64, 
     list.append_copy(more)
 }
 
+/// `n` zeros in a list that can become `room` long where it is, so that `stretch` has nothing to copy. Only the zeros
+/// are written, so the room takes no memory, though Windows counts it: `Vec.filled` writes all that it takes.
+pub fn zeros<T: std.Copy + std.Portable>(n: u64, room: u64, move zero: T) -> Vec<T> {
+    if room <= n { return Vec.filled(n, move zero) }
+    let list: Vec<T> = Vec.with_capacity(room)
+    let some: Vec<T> = Vec.filled(std.num.clamp(n, 1, 16_384), move zero)
+    while list.len() < n {
+        some.truncate(n - list.len())
+        list.append_copy(some)
+    }
+    move list
+}
+
 /// The room that `stretch` takes for `n` items.
 pub fn spared(n: u64) -> u64 { n + n / 16 }
 
