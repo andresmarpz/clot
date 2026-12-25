@@ -109,13 +109,18 @@ pub fn above(low: math.Vec3, high: math.Vec3, aspect: f32, beside: f32, over: f3
 ///
 /// The box is first rounded outwards to whole steps, of at most a 32nd of its longest side: so the camera stays while a
 /// build grows by a few blocks, and only what changed has to be seen again. web/live.html does the same.
-pub fn from_sun(low: math.Vec3, high: math.Vec3, to_sun: math.Vec3) -> (Camera, f32, f32) {
+/// The steps are counted where the player counts, with the corner that low and high start from at `corner`: else the
+/// shadows of an open build would lie on other pixels than those of its file, which has no empty room around it.
+pub fn from_sun(low: math.Vec3, high: math.Vec3, to_sun: math.Vec3, corner: [i64; 3]) -> (Camera, f32, f32) {
     let size = high.sub(low)
     let long = std.f32.max(size.x, std.f32.max(size.y, size.z))
     let step: f32 = 1.0
     while step * 64.0 <= long { step *= 2.0 }
-    let low = math.Vec3.new((low.x / step).floor() * step, (low.y / step).floor() * step, (low.z / step).floor() * step)
-    let high = math.Vec3.new((high.x / step).ceil() * step, (high.y / step).ceil() * step, (high.z / step).ceil() * step)
+    let whole = step.to_i64()
+    let past: [f32; 3] = [0.0, 0.0, 0.0]
+    for i in 0u64..3 { past[i] = ((corner[i] % whole + whole) % whole).to_f32() }
+    let low = math.Vec3.new(((low.x + past[0]) / step).floor() * step - past[0], ((low.y + past[1]) / step).floor() * step - past[1], ((low.z + past[2]) / step).floor() * step - past[2])
+    let high = math.Vec3.new(((high.x + past[0]) / step).ceil() * step - past[0], ((high.y + past[1]) / step).ceil() * step - past[1], ((high.z + past[2]) / step).ceil() * step - past[2])
     let ahead = to_sun.scale(-1.0)
     let (right, up) = basis(ahead)
     let middle = low.add(high).scale(0.5)

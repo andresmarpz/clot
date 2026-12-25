@@ -64,7 +64,8 @@ without a change in those that use it.
    `Field.follow_blocks` takes only the noted cells.
 4. `Scene.draw_over` makes new faces only for parts of the build, 16 rows of one layer each, that changed or have a
    change nearby. The others keep theirs, also in a larger or smaller box. Not after it grew to the west, north or down:
-   faces count from the lowest corner, and so do the block variants that are picked by place, so all are made anew.
+   faces count from the lowest corner, so all are made anew. The block variants that are picked by place, and the steps of
+   the sun's box, go by the player's coordinates, which a saved file keeps, though not the box.
    The camera is aimed at the lowest and highest block of each column, which are kept and looked for again only in
    changed rows. Of the outline that this gives, only lines beside a changed column are made anew, and while none is,
    `clot.draw` keeps the camera that it fitted.

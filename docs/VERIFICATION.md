@@ -6,6 +6,12 @@
   each picture with that of a build drawn from nothing, on the processor and on the card. Planted faults make them fail:
   a mirrored picture, rulers one block off, swapped halves of chests, signs turned the wrong way, a wrong or ignored
   origin.
+- **An open build and its file**, which has no empty room around it: block variants and the sun's steps are counted
+  where the player counts. After the 89 edits of the dragon of `bench/showcase`, 9834 of 230,400 pixels differed by day
+  and now 97, by at most 4 of 255; without the emptied ground, none. What is left comes from the faces being counted
+  from another corner of the box, so the sums in `f32` round otherwise. That was left so: cutting the box of an open
+  build would draw it all anew. On the graphics card 33,313
+  pixels became 531, by at most 5 of 255. The page's sun was changed alike and looked at in a browser, but not compared.
 - **Edits, undo and redo**: random ones, among them wrong steps, are held against a build that is replayed from
   nothing: cells, data of blocks, entities, palette, counts, corners, the bytes of the file, the scene and the
   picture. Planted faults make it fail: a count that is not taken back, states left in the palette, forgotten data of

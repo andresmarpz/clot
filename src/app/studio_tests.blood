@@ -32,6 +32,8 @@ priv fn jar() -> Vec<u8> fails { zip.Error, image.Error } {
     json(mut out, "models/block/clear", "{'textures':{'all':'block/clear'},'elements':[{'from':[0,0,0],'to':[16,16,16],$all}]}")?
     json(mut out, "blockstates/glass", "{'variants':{'':{'model':'block/clear'}}}")?
     json(mut out, "models/block/post", "{'textures':{'all':'block/white'},'elements':[{'from':[6,0,6],'to':[10,16,10],$all}]}")?
+    // One of two ways, picked by the place.
+    json(mut out, "blockstates/gravel", "{'variants':{'':[{'model':'block/full'},{'model':'block/post'}]}}")?
     json(mut out, "blockstates/water", "{'variants':{'':{'model':'block/water'}}}")?
     json(mut out, "blockstates/lava", "{'variants':{'':{'model':'block/lava'}}}")?
     for b in ["stone", "oak_planks", "spruce_planks", "glowstone"] { json(mut out, "blockstates/$b", "{'variants':{'':{'model':'block/full'}}}")? }
@@ -291,6 +293,21 @@ test "with an origin the coordinates are those of the world, in the file as well
         let u = studio()?
         u.open("b.litematic", t.bytes(1)?, .None)?
         assert u.build.world && at(u, 100, 64, -200) == "stone"
+    }
+}
+
+test "a block looks the same in its file, though that has no empty room around it" {
+    provide { clot.room.Pages, clot.gpu.Nowhere, std.tasks.PoolTasks } {
+        let steps = clot.steps.Steps.new()
+        let s = studio()?
+        // What was there and went leaves the box of the open build wider than its blocks.
+        s.edit("fill -3,0,-5 stone\nfill 0..7,0,0..7 gravel\nclear -3,0,-5")?
+        let t = studio()?
+        t.open("again.litematic", s.bytes(1)?, .None)?
+        assert s.build.low != t.build.low
+        let (mine, _) = s.look(["--size", "160x120", "--view", "top"], mut steps)?
+        let (theirs, _) = t.look(["--size", "160x120", "--view", "top"], mut steps)?
+        assert mine.colour == theirs.colour
     }
 }
 

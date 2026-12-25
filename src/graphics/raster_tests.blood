@@ -285,8 +285,21 @@ test "the stretches of parts that are near something are those that asking each 
     }
 }
 
+test "the sun sees a build alike in whichever box it lies" {
+    let sun = math.Vec3.new(0.4, 0.8, 0.3).normalize_or_zero()
+    let (low, high) = (math.Vec3.new(3.0, 0.0, 37.0), math.Vec3.new(200.0, 281.0, 223.0))
+    // As saved: the empty room before the blocks is gone, and the corner is where they begin.
+    let (a, _, _) = clot.camera.from_sun(low, high, sun, [0, 64, -5])
+    let (b, _, _) = clot.camera.from_sun(math.Vec3.ZERO, high.sub(low), sun, [3, 64, 32])
+    for p in [low, high, math.Vec3.new(90.0, 12.0, 111.0)] {
+        let here = clot.vec.after(a.matrix, p)
+        let there = clot.vec.after(b.matrix, p.sub(low))
+        assert (here.x - there.x).abs() < 0.000_1 && (here.y - there.y).abs() < 0.000_1 && (here.z - there.z).abs() < 0.000_1
+    }
+}
+
 test "a box that the picture of the sun covers in an area may cover it" {
-    let (c, _, _) = clot.camera.from_sun(math.Vec3.ZERO, math.Vec3.new(200.0, 100.0, 150.0), math.Vec3.new(0.4, 0.8, 0.3).normalize_or_zero())
+    let (c, _, _) = clot.camera.from_sun(math.Vec3.ZERO, math.Vec3.new(200.0, 100.0, 150.0), math.Vec3.new(0.4, 0.8, 0.3).normalize_or_zero(), [0, 0, 0])
     let seed: u64 = 5
     let yes: u64 = 0
     for _ in 0u64..3000 {

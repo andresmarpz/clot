@@ -35,6 +35,9 @@ pub struct Scene {
     pub size: [u64; 3]
     /// Where the file itself says that the lowest corner is.
     pub origin: [i64; 3]
+    /// Where the player counts it to be, which a file keeps, though not the box. Block variants are picked by these
+    /// coordinates, so that saving a build doesn't turn its textures.
+    pub stands: [i64; 3]
     /// Blocks above this height are left out, and entities whose feet are above them.
     pub cut: i64
     pub beings: Vec<clot.beings.Being>
@@ -157,7 +160,7 @@ pub fn empty(mut l: clot.bake.Library) -> Scene fails { clot.assets.Error } {
     let shapes: Vec<clot.bake.Shape> = []
     shapes.push(move air)
     shapes.push(move wall)
-    Scene { shapes: move shapes, counts: [0, 0], known: Map.new(), cells: clot.cells.new(), room: 0, edited: false, grid: [0, 0, 0], size: [0, 0, 0], origin: [0, 0, 0], cut: std.i64.MAX, beings: [], noted: [], before: 1 }
+    Scene { shapes: move shapes, counts: [0, 0], known: Map.new(), cells: clot.cells.new(), room: 0, edited: false, grid: [0, 0, 0], size: [0, 0, 0], origin: [0, 0, 0], stands: [0, 0, 0], cut: std.i64.MAX, beings: [], noted: [], before: 1 }
 }
 
 /// Puts the regions at their places and reads how each of their blocks looks. They have to fit.
@@ -189,6 +192,7 @@ priv fn Scene.number(mut s: Scene, mut l: clot.bake.Library, name: str, detail: 
 pub fn Scene.place(mut s: Scene, mut l: clot.bake.Library, regions: Vec<clot.litematic.Region>) needs { std.tasks.Tasks } fails { clot.assets.Error } {
     let (low, size) = clot.litematic.around(regions)
     s.origin = low
+    s.stands = low
     s.size = size
     s.grid = [size[0] + 2 * RIM, size[1] + 2 * RIM, size[2] + 2 * RIM]
     // The old grid goes first, as two are large.
@@ -1033,7 +1037,7 @@ priv fn Scene.slab(s: Scene, clear: Vec<bool>, numbers: Vec<u64>, water: [u64; 3
                 let at = math.Vec3 { x: x.to_f32(), y: y.to_f32(), z: z.to_f32() }
                 let number = numbers[n.to_u64()]
                 for ways in me.parts {
-                    let w = if ways.len() == 1 { 0 } else { pick(ways, scatter(x, y, z)) }
+                    let w = if ways.len() == 1 { 0 } else { pick(ways, scatter(x + s.stands[0], y + s.stands[1], z + s.stands[2])) }
                     let own = number
                     for i in 0..ways.len() {
                         if i < w { own += ways[i].faces.len() }

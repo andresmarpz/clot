@@ -285,9 +285,9 @@ priv fn faced(d: clot.scene.Drawing) -> Option<([i64; 3], [i64; 3])> {
 /// The sun with what it sees of a drawing. The graphics card draws that by itself. `old` is the sun of the drawing before it,
 /// at the same time of day, if since then only blocks between `low` and `high` changed: then only their part is drawn again.
 /// With `watch` it also says where its picture is another than the old one, or nothing if that isn't known.
-priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, hour: clot.hour.Hour, card: bool, move old: clot.raster.Sun, near: Option<([i64; 3], [i64; 3])>, watch: bool) -> (clot.raster.Sun, Option<Vec<clot.raster.Spread>>) needs { std.tasks.Tasks } {
+priv fn shine(d: clot.scene.Drawing, corner: [i64; 3], textures: Vec<clot.picture.Texture>, hour: clot.hour.Hour, card: bool, move old: clot.raster.Sun, near: Option<([i64; 3], [i64; 3])>, watch: bool) -> (clot.raster.Sun, Option<Vec<clot.raster.Spread>>) needs { std.tasks.Tasks } {
     if !hour.sunny() { return (clot.raster.no_sun(), .Some([])) }
-    let (c, wide, deep) = clot.camera.from_sun(vec(d.low), vec(d.high), hour.sun)
+    let (c, wide, deep) = clot.camera.from_sun(vec(d.low), vec(d.high), hour.sun, corner)
     let side = if card { 0 } else { SUN }
     let now = clot.raster.Sun { seen: clot.raster.Sheet.dark(0, 0), matrix: c.matrix, beam: hour.beam, span: deep, grain: wide / SUN.to_f32() }
     if card { return (move now, .None) }
@@ -442,6 +442,7 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
     pictures.off = off
     h.drawing.gone.clear()
     s.cut = cut
+    s.stands = base(o)
     let hour = hour_of(o)
     let light = clot.light.none()
     let dark: Vec<[i64; 3]> = []
@@ -514,7 +515,7 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
     let sun = std.mem.replace(mut h.sun, clot.raster.no_sun())
     // In another box much may have changed far from the edit, such as lava at the old edges, so the faces say where.
     if boxed && !card && hour.sunny() { near = faced(h.drawing) }
-    let (shone, spreads) = shine(h.drawing, l.textures, hour, card, move sun, near, pictures.any())
+    let (shone, spreads) = shine(h.drawing, s.stands, l.textures, hour, card, move sun, near, pictures.any())
     pictures.follow(h.drawing, shone, spreads)
     h.drawing.gone.clear()
     h.sun = move shone

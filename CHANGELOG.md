@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- An edited build and its saved file now look alike: textures that the game turns by chance, and the edges of shadows,
+  no longer depend on how much empty room the open build has around its blocks. Pictures of a file that says where it
+  stood, other than at 0,0,0, may differ from before in just these.
 - Another view of an open build is drawn 9 to 15 % faster on a MacBook Pro, with the same picture to the byte. A first
   picture takes 2 to 4 % less time.
 - An edit that makes the box of the build taller is faster on the processor: on a MacBook Pro 6 to 13 ms instead of 11 to

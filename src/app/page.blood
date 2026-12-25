@@ -932,8 +932,9 @@ const view = (() => {
         const long = Math.max(...state.high.map((v, k) => v - state.low[k]));
         let step = 1;
         while (step * 64 <= long) step *= 2;
-        const box = corners(state.low.map(v => Math.floor(v / step) * step - 2),
-            state.high.map(v => Math.ceil(v / step) * step + 2));
+        const round = (to, v, k) => to((v + state.base[k]) / step) * step - state.base[k];
+        const box = corners(state.low.map((v, k) => round(Math.floor, v, k) - 2),
+            state.high.map((v, k) => round(Math.ceil, v, k) + 2));
         const span = axis => {
             const all = box.map(p => dot(p, axis));
             return [Math.min(...all), Math.max(...all)];
