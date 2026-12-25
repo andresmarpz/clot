@@ -261,9 +261,9 @@ def race_page(r, n, t, seconds):
     x = head[2] / head[1]
     w = stamp(im, (EDGE, 262), f"{x:.1f}×" if x < 10 else f"{x:.0f}×", 34)
     text(im, (EDGE + w + 14, 262), "faster than", 32, GREY)
-    for k, s in enumerate([rival, f"at drawing a {head[0]}", "from nothing."]):
+    for k, s in enumerate([rival, *r["say"]]):
         text(im, (EDGE, 312 + k * 50), s, 32, GREY)
-    text(im, (570, 262), "build", 30, DIM)
+    text(im, (570, 262), r["what"], 30, DIM)
     text(im, (780, 262), "Clot", 30, RED)
     text(im, (1530 if len(rival) > 11 else 1590, 262), "Clot", 30, GREY, anchor="rs")
     text(im, (1824, 262), rival, 30, GREY, anchor="rs")
@@ -275,7 +275,7 @@ def race_page(r, n, t, seconds):
         x = mine / other if lost else other / mine
         gain = (f"{x:.2f}" if x < 10 else f"{x:.0f}") + ("× slower" if lost else "× faster")
         text(im, (1440, y), gain, 32, GREY if lost else RED, anchor="rs")
-        text(im, (1590, y), f"{mine:.0f} ms", 32, anchor="rs")
+        text(im, (1590, y), (f"{mine:.1f} ms" if mine < 10 else f"{mine:.0f} ms"), 32, anchor="rs")
         text(im, (1824, y), f"{other:,.0f} ms", 32, GREY, anchor="rs")
     for k, s in enumerate(tab.get("notes", r["notes"])):
         text(im, (570, 858 + k * 42), s, 27, GREY)

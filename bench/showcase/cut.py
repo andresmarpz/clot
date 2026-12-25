@@ -204,7 +204,7 @@ class Cut:
 
     def hook(self, t, b):
         """Whoever scrolls by decides within a second: fire, how much it is and how fast, from the first frame on."""
-        times = {row[0]: row[1] for row in self.race["tabs"][0]["rows"]}
+        times = self.race["cold"]
         at, beats, n, name, title = [v for v in ((0, 2, 27, "dragon", "dragon"), (2, 2, 28, "dragon", "dragon"), (4, 1, 22, "angel", "guardian"), (5, 1, 26, "falls", "skyfalls"),
                                                  (6, 1, 23, "citadel", "citadel"), (7, 1, 24, "nightcity", "harbour")) if v[0] <= b][-1]
         q = b - at
@@ -376,7 +376,7 @@ class Cut:
             o = Image.new("RGBA", (W, H))
             look = self.word_shot(t, b, [x, "FASTER"], 1.0 if b < 1 else 0.0, much=0.03)
             if b >= 0.5:
-                p.text(o, (W / 2, H - 42), f"than {tab['rival']} at drawing a {r['headline']}", 40, WHITE, anchor="ms")
+                p.text(o, (W / 2, H - 42), f"than {tab['rival']} {' '.join(r['say'])}", 40, WHITE, anchor="ms")
             return dict(look, over=o)
         im = p.race_page(r, n, (b - 2) * BEAT, t)
         z = 1 + 0.02 * (b - 2) / 6
