@@ -311,7 +311,6 @@ pub fn show(given: clot.options.Options, move files: clot.jar.Jar, file: [u8], m
     let held = nothing_held()
     held.pictures.off = true
     held.ready(o, mut l, mut s, false, mut steps)?
-    spare(o, held.drawing, mut s)?
     compose(o, s, l, mut held, font, mut steps)?
 }
 
@@ -321,7 +320,6 @@ pub fn show_on(mut card: clot.gpu.Card, given: clot.options.Options, move files:
     let held = nothing_held()
     held.pictures.off = true
     held.ready(o, mut l, mut s, true, mut steps)?
-    spare(o, held.drawing, mut s)?
     compose_on(mut card, o, s, l, held, font, mut steps)?
 }
 
@@ -475,8 +473,11 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
         h.drawing.mark(drawn, clot.bake.danger(mut l))
     }
     steps.done("faces")
-    // With one picture to draw, nobody asks what changes in the light.
-    if off { light = clot.light.none() }
+    // With one picture to draw, nobody asks what changes in the light, and the grid goes before the sun's picture comes.
+    if off {
+        light = clot.light.none()
+        spare(o, h.drawing, mut s)?
+    }
     let sun = std.mem.replace(mut h.sun, clot.raster.no_sun())
     // In another box much may have changed far from the edit: water at the old edges, and all if the corner moved.
     let (shone, spreads) = shine(h.drawing, l.textures, hour, card, move sun, if boxed { .None } else { near }, pictures.any())
