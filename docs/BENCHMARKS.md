@@ -140,18 +140,35 @@ A process kept open at 768 x 512:
 | skyfalls | 806 | 765 | **435** | 1546 | 3193 |
 | harbour | 592 | 567 | **420** | 2362 | 3116 |
 
-## An agent that builds
+## A build that goes up
 
-`python bench/showcase/live.py steps castle OUT` plays 75 edits written beforehand through `clot mcp`, each followed by a
-picture. The clock counts the edits and the pictures; it leaves out the start of the server, the reading of the game and
-one picture to warm up. The median of 15 runs:
+`python bench/showcase/live.py grow angel OUT --size 1920x1080 --edits 60` sets the guardian, 1,062,440 blocks, in 59 large
+edits written beforehand, through `clot mcp`, with a picture after each. By release 0.2.1, 15 runs: **3.39 s** in the median,
+3.35 to 3.43 s. 0.2.0 took 5.30 s with 91 edits. The clock counts the edits and the pictures; it leaves out the start of the
+server, the reading of the game and one picture to warm up.
 
-| Picture | All 75 | Fastest to slowest | An edit | A picture |
-|---|---|---|---|---|
-| 1280 x 720 | 0.88 s | 0.87 to 0.90 s | 1.3 ms | 9.9 ms |
-| 1920 x 1080 | 1.29 s | 1.27 to 1.33 s | 1.3 ms | 15.0 ms |
+The last picture isn't quite that of a new process: 0.6 % of the pixels differ, 42 of them visibly, along the edges of
+shadows. The blocks are the same.
 
-All 75 pictures were the same, pixel for pixel, as those of a new process for each edit.
+## The numbers of the launch film
+
+A new process at 1600 x 900 as above, with release 0.2.1, in a later run. Four small builds are with them: a house of 923
+blocks, hills of 60,202, a village of 237,637 and a city of 271,225. deepslate-mcp was measured an hour or so before the
+others, with the same files.
+
+| Build | Clot | Clot `--flat` | Blockscope | Nucleation | deepslate-mcp |
+|---|---|---|---|---|---|
+| dragon | 118 | **72** | 169 | 321 | 2784 |
+| guardian | 126 | **81** | 175 | 342 | 5193 |
+| skyfalls | 129 | **76** | 194 | 361 | 4171 |
+| citadel | 138 | **86** | 191 | 393 | 6467 |
+| harbour | 152 | **93** | 228 | 428 | 7236 |
+| house | 23 | **20** | 71 | 220 | 271 |
+| hills | 29 | **23** | 86 | 235 | 589 |
+| village | 43 | **32** | 98 | 257 | 1371 |
+| city | 84 | **49** | 138 | 372 | 3893 |
+
+Blockscope took less memory than Clot there on the five large ones, 33 to 40 %, and more on the four small ones.
 
 ## Where others are better
 
