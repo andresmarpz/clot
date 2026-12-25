@@ -251,10 +251,17 @@ priv fn under(d: clot.scene.Drawing, c: clot.camera.Camera, area: [i64; 4], side
     (move some, move near)
 }
 
+/// Faces up to which it is quicker to compare them than to let the sun look at all again.
+const FACED: u64 = 20000
+
 /// The box, in blocks, around the solid faces that came or went since the drawing before: only there can the sun see
 /// something else. None if all are new.
 priv fn faced(d: clot.scene.Drawing) -> Option<([i64; 3], [i64; 3])> {
     if d.anew { return .None }
+    // To look at all again takes all cores some two milliseconds, to compare many faces takes one core longer.
+    let much: u64 = 0
+    for old in d.gone { if !old.quads.equals(d.quads[old.part]) { much += old.quads.len() + d.quads[old.part].len() } }
+    if much > FACED { return .None }
     let found: Vec<[math.Vec3; 4]> = []
     for old in d.gone {
         if old.quads.equals(d.quads[old.part]) { continue }
