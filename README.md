@@ -7,7 +7,7 @@ your own game. It changes them too, with short lines of text, and the result ope
 [Litematica](https://github.com/maruohon/litematica). Use it from the terminal or in the browser, or let an agent such as
 Claude lend a hand: you say "a small oak house with a red roof", and both of you watch it grow.
 
-- **Fast.** On a MacBook Pro a house is drawn again 5 ms after an edit, a city of 270,000 blocks after 30 ms.
+- **Fast.** On a MacBook Pro a harbour of 1.5 million blocks is drawn again 21 ms after an edit, and from nothing in 143 ms.
 - **Live.** The build stays open in your browser. You turn it while it grows, and when an agent helps, you point at blocks
   to tell it where you mean.
 - **One program.** No Node, no running game, nothing online. It reads models and textures from your own Minecraft.
@@ -89,17 +89,19 @@ beds and tall plants get their other half. A wrong name is refused with the near
 
 ## How fast it is
 
-From an edit in the server until the new picture is there, 768 x 512, with light and shadows, by release 0.1.0 on the
-processor of a MacBook Pro (Apple M5):
+Milliseconds at 768 x 512 with light and shadows, on the processor of a MacBook Pro (Apple M5). An edit counts from the
+change until the new picture is there, in a process that stays open; from nothing means a new process.
 
-| Build | |
-|---|---|
-| House, 20 x 12 x 17 | 5 ms |
-| Village, 128 x 64 x 128, 240,000 blocks | 14 ms |
-| City, 200 x 80 x 200, 270,000 blocks | 30 ms |
+| Build | Blocks | An edit | From nothing |
+|---|---|---|---|
+| Guardian, a marble angel | 1,062,440 | 21 | 119 |
+| Dragon around a broken tower | 553,985 | 17 | 110 |
+| Citadel on a mountain | 1,322,272 | 22 | 130 |
+| Skyfalls, floating islands | 541,684 | 20 | 121 |
+| Harbour with ships and pagodas | 1,508,503 | 21 | 143 |
 
-[docs/BENCHMARKS.md](docs/BENCHMARKS.md) compares Clot with three other
-renderers there, and says what they do better.
+Measured with commit `889292c`, shortly before 0.2.1. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) compares Clot with three
+other renderers: it was the fastest on all five, and Blockscope needs less memory.
 
 ## What it can't do yet
 
