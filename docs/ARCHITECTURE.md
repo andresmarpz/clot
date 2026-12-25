@@ -56,17 +56,22 @@ without a change in those that use it.
    and carried in anew. Where that isn't known, all cells are compared and the light is worked out again where the change
    can reach: 15 blocks each way, and all the way down for the sky. With a cut, or after a change of most of the build,
    all light is worked out anew and compared by `Field.changes`. In a box that grew or shrank, the old light is carried
-   over first: what is new around it is empty air, whose light is known.
+   over first: what is new around it is empty air, whose light is known. A flat picture has no light, and
+   `Field.follow_blocks` takes only the noted cells.
 4. `Scene.draw_over` makes new faces only for parts of the build, 16 rows of one layer each, that changed or have a
    change nearby. The others keep theirs, also in a larger or smaller box. Not after it grew to the west, north or down:
    faces count from the lowest corner, and so do the block variants that are picked by place, so all are made anew.
    The camera is aimed at the lowest and highest block of each column, which are kept and looked for again only in
-   changed rows.
+   changed rows. Of the outline that this gives, only lines beside a changed column are made anew, and while none is,
+   `clot.draw` keeps the camera that it fitted.
 5. The picture from the sun is drawn, then that from the eye. The card gets only the parts that are new. On the
    processor, `clot.repaint` keeps the last large pictures: the faces that came or went, and the space along the sun
    whose shadows changed, mark tiles of 24 pixels, and only these are drawn and shrunk again. Another camera or size,
-   time or cut, a build whose lowest corner moved, or water around the eye that changed draws all of it.
-6. `clot.png` packs the picture on all cores.
+   time or cut, a build whose lowest corner moved, or water around the eye that changed draws all of it. Which faces
+   can be in those tiles, or in the changed part of the sun's picture, is asked of many parts at a time, then by halves
+   (`clot.raster.near_of`).
+6. `clot.png` packs the picture on all cores, strip by strip. A process kept open packs again only the strips that
+   changed.
 
 Another view of the same build needs only the last picture and step 6.
 
