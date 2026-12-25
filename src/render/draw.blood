@@ -239,6 +239,18 @@ priv fn gloom(o: clot.options.Options, dark: Vec<[i64; 3]>, cut: i64) -> str {
     out
 }
 
+/// The parts of a drawing that may show in an area of the sun's picture of `side` by `side`, and which of their faces.
+priv fn under(d: clot.scene.Drawing, c: clot.camera.Camera, area: [i64; 4], side: u64) -> (Vec<u64>, clot.raster.Near) {
+    let width = std.num.max((d.high[0] - d.low[0] + 63) / 64, 8)
+    let full: Vec<bool> = []
+    for i in 0..d.quads.len() { full.push(d.quads[i].len() > 0) }
+    // A model may reach out of its block.
+    let near = clot.raster.near_of(d.boxes, full, width, { low, high => c.may_cover(vec(low).sub(math.Vec3.splat(REACH)), vec(high).add(math.Vec3.splat(REACH)), side, area) })
+    let some: Vec<u64> = []
+    for i in 0..near.lists.len() { if near.lists[i] != 0 { some.push(i) } }
+    (move some, move near)
+}
+
 /// The sun with what it sees of a drawing. The graphics card draws that by itself. `old` is the sun of the drawing before it,
 /// at the same time of day, if since then only blocks between `low` and `high` changed: then only their part is drawn again.
 /// With `watch` it also says where its picture is another than the old one, or nothing if that isn't known.
@@ -253,21 +265,14 @@ priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, hour: 
     let whole: Option<clot.raster.Sheet> = .None
     let area: [i64; 4] = [0, 0, side.to_i64(), side.to_i64()]
     let some: Vec<u64> = []
+    let within = clot.raster.all_near()
     if near is .Some(b) && same {
         if b.0 == b.1 { return (move old, .Some([])) }
         // The faces of the blocks beside a change come and go too, and a model may reach out of its block.
         area = c.covers(vec(b.0).sub(math.Vec3.splat(REACH)), vec(b.1).add(math.Vec3.splat(REACH)), side)
-        for i in 0..d.quads.len() {
-            if d.quads[i].len() == 0 { continue }
-            let (low, high) = d.boxes[i]
-            // Entities have no box.
-            if low[0] > high[0] {
-                some.push(i)
-                continue
-            }
-            let own = c.covers(vec(low).sub(math.Vec3.splat(REACH)), vec(high).add(math.Vec3.splat(REACH)), side)
-            if own[0] < area[2] && area[0] < own[2] && own[1] < area[3] && area[1] < own[3] { some.push(i) }
-        }
+        let found = under(d, c, area, side)
+        some = found.0.clone()
+        within = found.1.clone()
         now.seen = std.mem.replace(mut old.seen, clot.raster.Sheet.dark(0, 0))
         if watch { was = .Some(now.seen.patch(area)) }
     } else {
@@ -275,7 +280,7 @@ priv fn shine(d: clot.scene.Drawing, textures: Vec<clot.picture.Texture>, hour: 
         now.seen = clot.raster.Sheet.dark(side, side)
         if watch && same { whole = .Some(std.mem.replace(mut old.seen, clot.raster.Sheet.dark(0, 0))) }
     }
-    clot.raster.shade(mut now.seen, d.quads, some, textures, c.matrix, area)
+    clot.raster.shade(mut now.seen, d.quads, some, textures, c.matrix, area, within)
     let moved: Option<Vec<clot.raster.Spread>> = .None
     if was is .Some(patch) { moved = .Some(now.seen.since(patch)) }
     if whole is .Some(before) { moved = .Some(now.seen.unlike(before)) }

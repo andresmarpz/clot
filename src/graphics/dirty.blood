@@ -104,13 +104,29 @@ pub fn Mask.mark(mut m: Mask, points: [math.Vec3], camera: math.Mat4) {
     }
 }
 
-/// Whether anything of that space may be in a marked tile.
-pub fn Mask.touches(m: Mask, points: [math.Vec3], camera: math.Mat4) -> bool {
-    let .Some(t) = m.around(points, camera) else { return false }
-    for y in t[1]..t[3] {
-        for x in t[0]..t[2] { if m.bits[y * m.across + x] { return true } }
+/// For whoever asks many times what a mask touches: how many tiles are marked above and left of each corner of a tile.
+pub struct Sums {
+    before: Vec<u32>
+}
+
+pub fn Mask.sums(m: Mask) -> Sums {
+    let wide = m.across + 1
+    let before: Vec<u32> = Vec.filled(wide * (m.down + 1), 0)
+    for y in 0..m.down {
+        let row: u32 = 0
+        for x in 0..m.across {
+            if m.bits[y * m.across + x] { row += 1 }
+            before[(y + 1) * wide + x + 1] = before[y * wide + x + 1] + row
+        }
     }
-    false
+    Sums { before: move before }
+}
+
+/// Whether anything of that space may be in a marked tile. `sums` are those of the mask as it is.
+pub fn Mask.touches(m: Mask, sums: Sums, points: [math.Vec3], camera: math.Mat4) -> bool {
+    let .Some(t) = m.around(points, camera) else { return false }
+    let wide = m.across + 1
+    sums.before[t[3] * wide + t[2]] + sums.before[t[1] * wide + t[0]] > sums.before[t[1] * wide + t[2]] + sums.before[t[3] * wide + t[0]]
 }
 
 /// The marked tiles as rectangles in bands of `rows`, which two tiles fill. Runs with one clean tile between them are one.

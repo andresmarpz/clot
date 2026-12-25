@@ -42,3 +42,40 @@ test "the rectangles of marked tiles don't overlap, and take in all of them" {
     assert areas.bands[0][0] == [0, 0, 24, 24]
     assert areas.bands[2][0] == [72, 96, 100, 120]
 }
+
+/// A place that may be beside the picture.
+priv fn spot(n: u64) -> f32 { (n % 2400).to_f32() / 1000.0 - 1.2 }
+
+priv fn pair(a: f32, b: f32, c: f32, d: f32) -> Vec<math.Vec3> { [math.Vec3.new(a, b, -1.0), math.Vec3.new(c, d, -1.0)] }
+
+test "a mask says by its sums that it touches what has a marked tile in common with it" {
+    let seed: u64 = 9
+    let camera = math.Mat4.orthographic_rh_zo(-1.0, 1.0, -1.0, 1.0, 0.0, 10.0)
+    let yes: u64 = 0
+    let asked: u64 = 0
+    for turn in 0u64..40 {
+        let marks: Vec<Vec<math.Vec3>> = []
+        for _ in 0u64..turn % 5 {
+            seed = (seed * 48_271) % 2_147_483_647
+            marks.push(pair(spot(seed), spot(seed / 7), spot(seed) + 0.05, spot(seed / 7) + 0.05))
+        }
+        let m = Mask.new(500, 300)
+        for p in marks { m.mark(p.view_of(), camera) }
+        let sums = m.sums()
+        for _ in 0u64..100 {
+            seed = (seed * 48_271) % 2_147_483_647
+            let points = pair(spot(seed), spot(seed / 11), spot(seed / 5), spot(seed / 13))
+            // They have a tile in common if the two together mark less than each by itself.
+            let other = Mask.new(500, 300)
+            other.mark(points.view_of(), camera)
+            let both = Mask.new(500, 300)
+            for p in marks { both.mark(p.view_of(), camera) }
+            both.mark(points.view_of(), camera)
+            let want = m.share() + other.share() > both.share() + 0.0001
+            assert m.touches(sums, points.view_of(), camera) == want
+            asked += 1
+            if want { yes += 1 }
+        }
+    }
+    assert yes > asked / 20 && yes < asked * 19 / 20
+}

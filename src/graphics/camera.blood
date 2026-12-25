@@ -135,6 +135,24 @@ pub fn Camera.covers(c: Camera, low: math.Vec3, high: math.Vec3, side: u64) -> [
     [std.f32.clamp(out[0] - 1.0, 0.0, most).floor().to_i64(), std.f32.clamp(out[1] - 1.0, 0.0, most).floor().to_i64(), std.f32.clamp(out[2] + 1.0, 0.0, most).ceil().to_i64(), std.f32.clamp(out[3] + 1.0, 0.0, most).ceil().to_i64()]
 }
 
+/// Whether a box may show in an area of the picture of a camera without perspective, as `covers` would say, or more often.
+/// It is asked of many boxes, and takes a tenth of the time.
+pub fn Camera.may_cover(c: Camera, low: math.Vec3, high: math.Vec3, side: u64, area: [i64; 4]) -> bool {
+    let middle = low.add(high).scale(0.5)
+    let half = high.sub(low).scale(0.5)
+    let v = c.matrix.mul_vec4(middle.extend(1.0))
+    let m = c.matrix
+    let wide = std.f32.max(m.x_axis.x, -m.x_axis.x) * half.x + std.f32.max(m.y_axis.x, -m.y_axis.x) * half.y + std.f32.max(m.z_axis.x, -m.z_axis.x) * half.z
+    let tall = std.f32.max(m.x_axis.y, -m.x_axis.y) * half.x + std.f32.max(m.y_axis.y, -m.y_axis.y) * half.y + std.f32.max(m.z_axis.y, -m.z_axis.y) * half.z
+    let scale = 0.5 * side.to_f32()
+    let x = (v.x + 1.0) * scale
+    let y = (1.0 - v.y) * scale
+    // Two pixels to spare, one more than `covers` has.
+    let wide = wide * scale + 2.0
+    let tall = tall * scale + 2.0
+    x - wide < area[2].to_f32() && area[0].to_f32() < x + wide && y - tall < area[3].to_f32() && area[1].to_f32() < y + tall
+}
+
 /// Where a point is in the picture: x from 0 at the left to 1 at the right, y from 0 at the top to 1 at the bottom, and
 /// in z what the depth buffer would hold. None if it is behind the eye.
 pub fn Camera.project(c: Camera, p: math.Vec3) -> Option<math.Vec3> {

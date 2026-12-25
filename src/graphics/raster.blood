@@ -764,8 +764,9 @@ priv fn Screen.behind(v: Screen, corners: [math.Vec3; 4]) -> bool {
 priv fn prepare<L: clot.mesh.Faces>(lists: Vec<L>, list: u64, first: u64, h: u64, screen: Screen, area: [i64; 4], near_by: Near) -> Batch {
     let last = std.num.min(first + BATCH, lists[list].count())
     let bands = (h + ROWS - 1) / ROWS
-    let out = Batch { list, shards: Vec.with_capacity(last - first), order: [], begins: Vec.filled(bands + 1, 0) }
     let near_of = if near_by.lists.len() > 0 { near_by.lists[list] } else { std.u64.MAX }
+    // Where only some are asked for, most of a list may be left out, and room for all of it costs more than it saves.
+    let out = Batch { list, shards: Vec.with_capacity(if near_of == std.u64.MAX { last - first } else { 0 }), order: [], begins: Vec.filled(bands + 1, 0) }
     for number in first..last {
         let (corners, kind) = lists[list].places(number)
         if near_of != std.u64.MAX && !near_by.takes(near_of, corners[0]) { continue }
@@ -842,6 +843,62 @@ pub fn all_near() -> Near { Near { lists: [], scale: 0.0 } }
 @inline
 pub fn Near.takes(n: Near, bits: u64, first: math.Vec3) -> bool { (bits >> std.f32.clamp(first.x * n.scale, 0.0, 63.0).to_u32()) & 1 != 0 }
 
+/// Parts of the space, each with a box in blocks from `low` to `high`, and for each the stretches of it along x that are of
+/// use: those that `touches` says yes to, each `width` blocks but for the first and the last, which take the rest. Most are
+/// nowhere near, so it is asked about many parts at a time, then about halves: it has to say yes to a box that takes in one
+/// it would say yes to. A part without a box, whose `low` is beyond its `high`, is of use as a whole. One that isn't
+/// `full` has nothing to be near.
+pub fn near_of(boxes: Vec<([i64; 3], [i64; 3])>, full: Vec<bool>, width: i64, touches: ([i64; 3], [i64; 3]) -> bool) -> Near {
+    let lists: Vec<u64> = Vec.filled(boxes.len(), 0)
+    near_parts(boxes, full, 0, boxes.len(), width, touches, mut lists)
+    Near { lists: move lists, scale: 1.0 / width.to_f32() }
+}
+
+/// Parts that are asked about one by one, instead of in halves.
+const FEW: u64 = 6
+
+priv fn near_parts(boxes: Vec<([i64; 3], [i64; 3])>, full: Vec<bool>, first: u64, end: u64, width: i64, touches: ([i64; 3], [i64; 3]) -> bool, mut lists: Vec<u64>) {
+    if end - first > FEW {
+        let low: [i64; 3] = [std.i64.MAX, std.i64.MAX, std.i64.MAX]
+        let high: [i64; 3] = [std.i64.MIN, std.i64.MIN, std.i64.MIN]
+        let whole = false
+        for i in first..end {
+            if !full[i] { continue }
+            if boxes[i].0[0] > boxes[i].1[0] {
+                whole = true
+                continue
+            }
+            for k in 0u64..3 {
+                low[k] = std.num.min(low[k], boxes[i].0[k])
+                high[k] = std.num.max(high[k], boxes[i].1[k])
+            }
+        }
+        if !whole && (low[0] > high[0] || !touches(low, high)) { return }
+        let middle = (first + end) / 2
+        near_parts(boxes, full, first, middle, width, touches, mut lists)
+        near_parts(boxes, full, middle, end, width, touches, mut lists)
+        return
+    }
+    for i in first..end {
+        if !full[i] { continue }
+        let (low, high) = boxes[i]
+        if low[0] > high[0] {
+            lists[i] = std.u64.MAX
+        } else if touches(low, high) {
+            lists[i] = stretches(0, 64, low, high, width, touches)
+        }
+    }
+}
+
+priv fn stretches(first: u64, end: u64, low: [i64; 3], high: [i64; 3], width: i64, touches: ([i64; 3], [i64; 3]) -> bool) -> u64 {
+    let from = if first == 0 { low[0] } else { std.num.max(low[0], first.to_i64() * width) }
+    let to = if end == 64 { high[0] } else { std.num.min(high[0], end.to_i64() * width) }
+    if from > to || !touches([from, low[1], low[2]], [to, high[1], high[2]]) { return 0 }
+    if end - first == 1 { return 1u64 << first.to_u32() }
+    let middle = (first + end) / 2
+    stretches(first, middle, low, high, width, touches) | stretches(middle, end, low, high, width, touches)
+}
+
 /// The batches of some of the lists, in their order.
 priv fn batches<L: clot.mesh.Faces>(lists: Vec<L>, some: Vec<u64>, h: u64, screen: Screen, area: [i64; 4], near_by: Near) -> Vec<Batch> needs { std.tasks.Tasks } {
     let starts: Vec<(u64, u64)> = []
@@ -898,12 +955,12 @@ priv fn Desk.lay(mut b: Desk, q: clot.quad.Quad, screen: Screen, lit: bool, sun:
 
 /// Draws the depths of the solid quads of some of the lists, in an area of a dark sheet: from x and y up to and without x and
 /// y. What was there before is wiped away.
-pub fn shade<L: clot.mesh.Faces>(mut s: Sheet, lists: Vec<L>, some: Vec<u64>, textures: [clot.picture.Texture], camera: math.Mat4, area: [i64; 4]) needs { std.tasks.Tasks } {
+pub fn shade<L: clot.mesh.Faces>(mut s: Sheet, lists: Vec<L>, some: Vec<u64>, textures: [clot.picture.Texture], camera: math.Mat4, area: [i64; 4], near_by: Near) needs { std.tasks.Tasks } {
     let w = s.w
     if area[0] >= area[2] || area[1] >= area[3] { return }
     let none = no_sun()
     let screen = Screen.of(camera, w, s.h)
-    let ready = batches(lists, some, s.h, screen, area, all_near())
+    let ready = batches(lists, some, s.h, screen, area, near_by)
     let whole: Vec<bool> = []
     for t in textures {
         let all = true

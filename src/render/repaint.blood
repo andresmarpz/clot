@@ -177,27 +177,9 @@ priv fn around(low: [i64; 3], high: [i64; 3]) -> [math.Vec3; 8] {
 /// Which quads of each part can be in a marked tile, so that the others needn't be looked at.
 pub fn near(d: clot.scene.Drawing, mask: clot.dirty.Mask, camera: math.Mat4) -> clot.raster.Near {
     let width = std.num.max((d.high[0] - d.low[0] + 63) / 64, 8)
-    let lists: Vec<u64> = []
-    for i in 0..d.quads.len() {
-        let (low, high) = d.boxes[i]
-        // Entities have no box.
-        let none = d.quads[i].len() == 0 && d.panes[i].len() == 0
-        if none || low[0] > high[0] {
-            lists.push(if none { 0u64 } else { std.u64.MAX })
-            continue
-        }
-        let bits: u64 = 0
-        // Most parts are nowhere near.
-        if mask.touches(around(low, high), camera) {
-            for k in 0u64..64 {
-                // A quad is counted by its first corner, which may be a block or two off its own.
-                let from = if k == 0 { low[0] } else { std.num.max(low[0], k.to_i64() * width) }
-                let to = if k == 63 { high[0] } else { std.num.min(high[0], (k.to_i64() + 1) * width) }
-                if from > to { continue }
-                if mask.touches(around([from, low[1], low[2]], [to, high[1], high[2]]), camera) { bits = bits | 1u64 << k.to_u32() }
-            }
-        }
-        lists.push(bits)
-    }
-    clot.raster.Near { lists: move lists, scale: 1.0 / width.to_f32() }
+    let full: Vec<bool> = []
+    for i in 0..d.quads.len() { full.push(d.quads[i].len() > 0 || d.panes[i].len() > 0) }
+    let sums = mask.sums()
+    // A quad is counted by its first corner, which may be a block or two off its own.
+    clot.raster.near_of(d.boxes, full, width, { low, high => mask.touches(sums, around(low, high), camera) })
 }
