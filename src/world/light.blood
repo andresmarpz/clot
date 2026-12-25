@@ -48,12 +48,14 @@ pub fn lamps(s: clot.scene.Scene) -> Field {
     f
 }
 
-priv fn grid(s: clot.scene.Scene) -> Field {
+priv fn grid(s: clot.scene.Scene) -> Field { grid_of(s, s.cells.clone()) }
+
+priv fn grid_of(s: clot.scene.Scene, move cells: clot.cells.Cells) -> Field {
     let f = none()
     for shape in s.shapes { f.bodies.push(shape.body) }
     f.size = s.grid
     f.origin = s.origin
-    f.cells = s.cells.clone()
+    f.cells = move cells
     f.seen = s.mark()
     f
 }
@@ -84,10 +86,37 @@ pub fn blocks(s: clot.scene.Scene) -> Field {
 
 /// Both lights of a scene, each worked out by a core of its own. The lamps above the cut shine as well.
 pub fn both(s: clot.scene.Scene) -> Field needs { std.tasks.Tasks } {
-    let open = grid(s)
     // Only a cut takes blocks from the sky's grid. Without one the lamps use it too, as a second is large.
-    let whole: Option<Field> = if s.cut < s.size[1].to_i64() - 1 { .Some(grid(s)) } else { .None }
+    let whole: Option<Field> = if cuts(s) { .Some(grid(s)) } else { .None }
+    worked(grid(s), whole, s.cut)
+}
+
+/// Both lights for one picture, after which nobody follows changes. They are worked out in the scene's own grid, which
+/// it has back afterwards, so that so many millions of cells are there once. Without a cut the light keeps none, as
+/// `spare` leaves it.
+pub fn one_picture(mut s: clot.scene.Scene) -> Field needs { std.tasks.Tasks } {
+    let all = grid_of(s, std.mem.replace(mut s.cells, clot.cells.new()))
+    if !cuts(s) {
+        let f = worked(move all, .None, s.cut)
+        s.cells = std.mem.replace(mut f.cells, clot.cells.new())
+        return f
+    }
+    let open = grid(s)
+    open.cells = all.cells.clone()
     open.lift(s.cut)
+    let levels = std.tasks.par_map([true, false]) { lamp => if lamp { all.shine() } else { open.fall() } }
+    open.sky = levels.pop() ?? []
+    open.lamp = levels.pop() ?? []
+    s.cells = std.mem.replace(mut all.cells, clot.cells.new())
+    open
+}
+
+/// Whether the cut takes blocks away.
+priv fn cuts(s: clot.scene.Scene) -> bool { s.cut < s.size[1].to_i64() - 1 }
+
+/// The lights in a grid: the sky's in `open`, the lamps' in `whole` if it has other blocks.
+priv fn worked(move open: Field, move whole: Option<Field>, cut: i64) -> Field needs { std.tasks.Tasks } {
+    open.lift(cut)
     let levels = std.tasks.par_map([true, false]) { lamp => if !lamp { open.fall() } else if whole is .Some(w) { w.shine() } else { open.shine() } }
     open.sky = levels.pop() ?? []
     open.lamp = levels.pop() ?? []

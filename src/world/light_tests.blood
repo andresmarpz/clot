@@ -485,6 +485,11 @@ test "both lights of a scene are those worked out one after the other, with a cu
             let one = field(layers.clone(), cut)?
             let two = both(s)
             assert two.lamp == one.lamp && two.sky == one.sky && two.cells.list() == one.cells.list()
+            // In the scene's own grid, which it has back.
+            let blocks = s.cells.list()
+            let three = one_picture(mut s)
+            assert three.lamp == one.lamp && three.sky == one.sky && s.cells.list() == blocks
+            assert three.over(s).list() == one.cells.list()
         }
     }
 }

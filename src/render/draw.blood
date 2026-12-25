@@ -439,7 +439,7 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
         if changed is .Some {
             light = move old
         } else {
-            light = clot.light.both(s)
+            light = if off { clot.light.one_picture(mut s) } else { clot.light.both(s) }
             if same {
                 old.take_box(s)
                 changed = light.changes(old)
@@ -451,7 +451,8 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
         if changed is .Some {
             light = move old
         } else {
-            light = clot.light.blocks(s)
+            // One picture without a cut reads the blocks from the scene, which `none` stands for.
+            light = if off && whole { clot.light.none() } else { clot.light.blocks(s) }
             if same {
                 old.take_box(s)
                 changed = light.changes(old)
