@@ -13,7 +13,7 @@ priv fn typed() -> str needs { std.sys.Stdio } fails { std.sys.IoError, clot.Bad
 }
 
 /// A studio with a file open, if there is one of that name.
-priv fn opened(file: str) -> clot.studio.Studio needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
+priv fn opened(file: str) -> clot.studio.Studio needs { std.tasks.Tasks, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, clot.Bad, clot.assets.Error } {
     let s = clot.studio.new(clot.assets.load(clot.install.jar()?)?)?
     if file.len() > 0 {
         if std.sys.Fs.exists(file)? { let _ = s.open(file, std.sys.Fs.read(file)?, .None)? } else { s.begin(file) }
@@ -90,7 +90,7 @@ priv fn change(args: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
 }
 
 /// Follows a file for the live view until the program is stopped. It asks for the file's time, as that works everywhere.
-priv fn follow(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Option<std.sys.Waker>, file: str) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+priv fn follow(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Option<std.sys.Waker>, file: str) needs { std.tasks.Tasks, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
     let stamp = std.sys.Fs.stat(file)?
     while true {
         std.sys.Clock.sleep(std.time.millis(WAIT))

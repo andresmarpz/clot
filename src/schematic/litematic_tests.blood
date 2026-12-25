@@ -41,7 +41,10 @@ priv fn small_cells() -> Vec<u32> {
 }
 
 /// A schematic of 5 x 3 x 3 with a negative size along x, as a region dragged to the west has.
-priv fn small_nbt() -> std.bytes.Bytes {
+priv fn small_nbt() -> std.bytes.Bytes { nbt_of(3, 3, small_cells()) }
+
+/// The same of 5 x `y` x `z`, with these states of a palette of five.
+priv fn nbt_of(y: u32, z: u32, states: Vec<u32>) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     put_name(mut b, 10, "")
     put_int(mut b, "Version", 7)
@@ -49,8 +52,8 @@ priv fn small_nbt() -> std.bytes.Bytes {
     put_name(mut b, 10, "hut")
     put_name(mut b, 10, "Size")
     put_int(mut b, "x", 4294967291)
-    put_int(mut b, "y", 3)
-    put_int(mut b, "z", 3)
+    put_int(mut b, "y", y)
+    put_int(mut b, "z", z)
     b.push_byte(0)
     put_name(mut b, 10, "Position")
     put_int(mut b, "x", 10)
@@ -71,7 +74,7 @@ priv fn small_nbt() -> std.bytes.Bytes {
     put_text(mut b, "type", "single")
     b.push_byte(0)
     b.push_byte(0)
-    let longs = pack(small_cells(), 3)
+    let longs = pack(states, 3)
     put_name(mut b, 12, "BlockStates")
     b.push_u32_be(longs.len().to_u32())
     for v in longs { b.push_u64_be(v) }
@@ -82,44 +85,50 @@ priv fn small_nbt() -> std.bytes.Bytes {
 }
 
 test "a small schematic comes back as it was written" {
-    let regions = read(std.compress.gzip.compress(small_nbt()))?
-    assert regions.len() == 1
-    let r = regions[0]
-    assert r.name == "hut"
-    assert r.size[0] == 5 && r.size[1] == 3 && r.size[2] == 3
-    // Dragged from 10 to the west: 10, 9, 8, 7 and 6.
-    assert r.at[0] == 6 && r.at[1] == -2 && r.at[2] == 7
-    assert r.palette.len() == 5
-    assert r.palette[1] == "minecraft:stone"
-    assert r.palette[4] == "minecraft:chest[facing=north,type=single]"
-    assert r.cells.list() == small_cells()
-    for n in r.counts() { assert n == 9 }
+    provide { std.tasks.PoolTasks } {
+        let regions = read(std.compress.gzip.compress(small_nbt()))?
+        assert regions.len() == 1
+        let r = regions[0]
+        assert r.name == "hut"
+        assert r.size[0] == 5 && r.size[1] == 3 && r.size[2] == 3
+        // Dragged from 10 to the west: 10, 9, 8, 7 and 6.
+        assert r.at[0] == 6 && r.at[1] == -2 && r.at[2] == 7
+        assert r.palette.len() == 5
+        assert r.palette[1] == "minecraft:stone"
+        assert r.palette[4] == "minecraft:chest[facing=north,type=single]"
+        assert r.cells.list() == small_cells()
+        for n in r.counts() { assert n == 9 }
+    }
 }
 
 /// Where a file with this beside its regions says that it stood.
-priv fn origin_of(more: str) -> Option<[i64; 3]> fails { Error } {
+priv fn origin_of(more: str) -> Option<[i64; 3]> needs { std.tasks.Tasks } fails { Error } {
     let b = clot.sample.begin()
     clot.sample.put_region(mut b, "one", [0, 0, 0], [1, 1, 1], ["stone"])
     open(clot.sample.close_with(mut b, more))?.origin
 }
 
 test "a file says where it stood with three whole numbers, or not at all" {
-    assert origin_of("{'Psychomode':{'Origin':{'x':-120,'y':-60,'z':3000},'Dimension':'minecraft:overworld'}}")? == .Some([-120i64, -60, 3000])
-    assert origin_of("{}")? == .None
-    // Never from the text for people, nor from a place that is not whole or in no world.
-    assert origin_of("{'Metadata':{'Description':'1 2 3','Origin':{'x':1,'y':2,'z':3}}}")? == .None
-    assert origin_of("{'Psychomode':{'Dimension':'minecraft:overworld'}}")? == .None
-    assert origin_of("{'Psychomode':{'Origin':{'x':1,'y':2}}}")? == .None
-    assert origin_of("{'Psychomode':{'Origin':{'x':1,'y':'2','z':3}}}")? == .None
-    assert origin_of("{'Psychomode':{'Origin':{'x':1,'y':2,'z':30000001}}}")? == .None
-    assert origin_of("{'Psychomode':3}")? == .None
+    provide { std.tasks.PoolTasks } {
+        assert origin_of("{'Psychomode':{'Origin':{'x':-120,'y':-60,'z':3000},'Dimension':'minecraft:overworld'}}")? == .Some([-120i64, -60, 3000])
+        assert origin_of("{}")? == .None
+        // Never from the text for people, nor from a place that is not whole or in no world.
+        assert origin_of("{'Metadata':{'Description':'1 2 3','Origin':{'x':1,'y':2,'z':3}}}")? == .None
+        assert origin_of("{'Psychomode':{'Dimension':'minecraft:overworld'}}")? == .None
+        assert origin_of("{'Psychomode':{'Origin':{'x':1,'y':2}}}")? == .None
+        assert origin_of("{'Psychomode':{'Origin':{'x':1,'y':'2','z':3}}}")? == .None
+        assert origin_of("{'Psychomode':{'Origin':{'x':1,'y':2,'z':30000001}}}")? == .None
+        assert origin_of("{'Psychomode':3}")? == .None
+    }
 }
 
 test "states of every width survive the borders of the longs" {
-    for bits in 2u64..=17 {
-        let cells: Vec<u32> = []
-        for i in 0u64..200 { cells.push(((i * 40503 + 7) % (1u64 << bits)).to_u32()) }
-        assert unpack(pack(cells, bits), bits, 200)?.list() == cells
+    provide { std.tasks.PoolTasks } {
+        for bits in 2u64..=17 {
+            let cells: Vec<u32> = []
+            for i in 0u64..200 { cells.push(((i * 40503 + 7) % (1u64 << bits)).to_u32()) }
+            assert unpack(pack(cells, bits), bits, 200)?.list() == cells
+        }
     }
 }
 
@@ -140,13 +149,17 @@ test "a file cut short anywhere is refused, not trapped on" {
 }
 
 test "what is no gzip is refused" {
-    let r = try read(b"not a schematic")
-    assert r.is_err()
+    provide { std.tasks.PoolTasks } {
+        let r = try read(b"not a schematic")
+        assert r.is_err()
+    }
 }
 
 test "too few longs are refused" {
-    let r = try unpack([0u64, 0u64], 3, 45)
-    assert r.is_err()
+    provide { std.tasks.PoolTasks } {
+        let r = try unpack([0u64, 0u64], 3, 45)
+        assert r.is_err()
+    }
 }
 
 test "nesting as deep as the game allows is read" {
@@ -163,4 +176,33 @@ test "nesting without end is refused" {
     for _ in 0u64..100_000 { put_name(mut b, 10, "") }
     let r = try clot.nbt.read(b)
     assert r.is_err()
+}
+
+test "states that many cores unpack are those that were packed, at every width" {
+    provide { std.tasks.PoolTasks } {
+        // More than three pieces, the last of them short.
+        let count: u64 = 3 * 65_536 + 7
+        for bits in 2u64..=16 {
+            let cells: Vec<u32> = []
+            for i in 0..count { cells.push(((i * 40503 + i / 65_536 + 7) % (1u64 << bits)).to_u32()) }
+            assert unpack(pack(cells, bits), bits, count)?.list() == cells
+        }
+    }
+}
+
+test "a state outside of the palette is found wherever it is" {
+    provide { std.tasks.PoolTasks } {
+        let cells: Vec<u32> = []
+        for i in 0u64..200_000 { cells.push((i % 5).to_u32()) }
+        // A region without blocks is read too.
+        assert read(std.compress.gzip.compress(nbt_of(0, 3, [])))?[0].cells.len() == 0
+        let good = read(std.compress.gzip.compress(nbt_of(200, 200, cells.clone())))?
+        assert good[0].cells.list() == cells
+        for at in [0u64, 65_535, 65_536, 131_100, 199_999] {
+            let bad = cells.clone()
+            bad[at] = 5
+            let r = try read(std.compress.gzip.compress(nbt_of(200, 200, bad)))
+            assert r.is_err()
+        }
+    }
 }

@@ -1,7 +1,7 @@
 /// Commands that look into a file, the jar or the program itself.
 namespace clot.cli
 
-pub fn info(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, clot.Bad } {
+pub fn info(path: str) needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, clot.Bad } {
     let file = std.sys.Fs.read(path)?
     let regions = clot.litematic.read(file) catch { e => fail clot.Bad { why: "$path: ${clot.litematic.why(e)}" } }
     let out = ""

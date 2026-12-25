@@ -62,7 +62,7 @@ priv fn file(entities: Vec<str>) -> Vec<u8> {
     clot.sample.close(mut b)
 }
 
-priv fn being(more: str) -> Being fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn being(more: str) -> Being needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
     let r = clot.litematic.read(file(["{'Pos':[1.5,1.0,2.5],$more}"]))?
     look(mut l, r[0].entities[0].data, math.Vec3.new(1.5, 1.0, 2.5))?
@@ -96,20 +96,22 @@ priv fn side_of(b: Being, box: [f32; 4]) -> str {
 }
 
 test "a villager stands on its feet at its place and looks where its angle says" {
-    for i in 0u64..4 {
-        let b = being("'id':'minecraft:villager','Rotation':[${i * 90}.0,0.0]")?
-        assert side_of(b, [8.0, 8.0, 16.0, 18.0]) == AROUND[i]
-        // Its nose goes ahead of all else but the rim of its hat.
-        let (low, high) = bounds(b)
-        assert near(low.y, 1.0) && high.y > 2.9 && high.y < 3.05
-        assert near((low.x + high.x) * 0.5, 1.5) && near((low.z + high.z) * 0.5, 2.5)
+    provide { std.tasks.PoolTasks } {
+        for i in 0u64..4 {
+            let b = being("'id':'minecraft:villager','Rotation':[${i * 90}.0,0.0]")?
+            assert side_of(b, [8.0, 8.0, 16.0, 18.0]) == AROUND[i]
+            // Its nose goes ahead of all else but the rim of its hat.
+            let (low, high) = bounds(b)
+            assert near(low.y, 1.0) && high.y > 2.9 && high.y < 3.05
+            assert near((low.x + high.x) * 0.5, 1.5) && near((low.z + high.z) * 0.5, 2.5)
+        }
+        let small = bounds(being("'id':'villager','Age':-1")?)
+        assert near(small.0.y, 1.0) && small.1.y < 2.1
     }
-    let small = bounds(being("'id':'villager','Age':-1")?)
-    assert near(small.0.y, 1.0) && small.1.y < 2.1
 }
 
 /// The colour of the head of a villager, and that of its body: s for skin, b for its biome, t for its trade.
-priv fn worn(biome: str, trade: str) -> str fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
+priv fn worn(biome: str, trade: str) -> str needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
     let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
     let r = clot.litematic.read(file(["{'id':'villager','Pos':[1.5,1.0,2.5],'VillagerData':{'type':'minecraft:$biome','profession':'minecraft:$trade','level':3}}"]))?
     let b = look(mut l, r[0].entities[0].data, math.Vec3.ZERO)?
@@ -123,67 +125,77 @@ priv fn worn(biome: str, trade: str) -> str fails { clot.assets.Error, clot.lite
 }
 
 test "of the hats of biome and trade the one of the trade counts, as the game has it" {
-    // Head, rim of the hat, body.
-    assert worn("plains", "none")? == "bbb"
-    assert worn("plains", "mason")? == "bbb"
-    assert worn("plains", "farmer")? == "tsb"
-    // A trade that covers a part of the head takes away only a hat that covers all of it.
-    assert worn("plains", "butcher")? == "bbb"
-    assert worn("snow", "butcher")? == "ssb"
+    provide { std.tasks.PoolTasks } {
+        // Head, rim of the hat, body.
+        assert worn("plains", "none")? == "bbb"
+        assert worn("plains", "mason")? == "bbb"
+        assert worn("plains", "farmer")? == "tsb"
+        // A trade that covers a part of the head takes away only a hat that covers all of it.
+        assert worn("plains", "butcher")? == "bbb"
+        assert worn("snow", "butcher")? == "ssb"
+    }
 }
 
 test "entities count from the position of their region, blocks from its lowest corner" {
-    let b = clot.sample.begin()
-    // From 9 back to 7; the position itself is the highest corner.
-    clot.sample.put_region_with(mut b, "one", [9, 0, 0], [-3, 1, 1], ["stone", "stone", "stone"], clot.sample.Extras { entities: ["{'id':'cow','Pos':[-0.75,1.0,0.25]}"] })
-    let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
-    let s = clot.scene.build(mut l, clot.litematic.read(clot.sample.close(mut b))?, 99)?
-    let (low, high) = bounds(s.beings[0])
-    // 8.25 in the file is 1.25 from the lowest corner. A cow is 0.9 wide and 1.4 high.
-    assert near(low.x, 0.8) && near(high.x, 1.7) && near(low.z, -0.2) && near(high.z, 0.7) && near(low.y, 1.0) && near(high.y, 2.4)
+    provide { std.tasks.PoolTasks } {
+        let b = clot.sample.begin()
+        // From 9 back to 7; the position itself is the highest corner.
+        clot.sample.put_region_with(mut b, "one", [9, 0, 0], [-3, 1, 1], ["stone", "stone", "stone"], clot.sample.Extras { entities: ["{'id':'cow','Pos':[-0.75,1.0,0.25]}"] })
+        let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+        let s = clot.scene.build(mut l, clot.litematic.read(clot.sample.close(mut b))?, 99)?
+        let (low, high) = bounds(s.beings[0])
+        // 8.25 in the file is 1.25 from the lowest corner. A cow is 0.9 wide and 1.4 high.
+        assert near(low.x, 0.8) && near(high.x, 1.7) && near(low.z, -0.2) && near(high.z, 0.7) && near(low.y, 1.0) && near(high.y, 2.4)
+    }
 }
 
 test "a frame hangs at the wall behind it, and its item is before it" {
-    // Facing counts down, up, north, south, west, east; the middle of the frame is 1/32 from the wall.
-    let places: [(u64, str); 6] = [(0, "1.5,1.96875,2.5"), (1, "1.5,1.03125,2.5"), (2, "1.5,1.5,2.96875"), (3, "1.5,1.5,2.03125"), (4, "1.96875,1.5,2.5"), (5, "1.03125,1.5,2.5")]
-    let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
-    for p in places {
-        let r = clot.litematic.read(file(["{'id':'item_frame','Facing':${p.0},'Pos':[${p.1}],'Item':{'id':'minecraft:thing','count':1}}"]))?
-        let e = r[0].entities[0].at
-        let b = look(mut l, r[0].entities[0].data, math.Vec3.new(e[0].to_f32(), e[1].to_f32(), e[2].to_f32()))?
-        assert b.known == .Model && b.lacks == ""
+    provide { std.tasks.PoolTasks } {
+        // Facing counts down, up, north, south, west, east; the middle of the frame is 1/32 from the wall.
+        let places: [(u64, str); 6] = [(0, "1.5,1.96875,2.5"), (1, "1.5,1.03125,2.5"), (2, "1.5,1.5,2.96875"), (3, "1.5,1.5,2.03125"), (4, "1.96875,1.5,2.5"), (5, "1.03125,1.5,2.5")]
+        let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+        for p in places {
+            let r = clot.litematic.read(file(["{'id':'item_frame','Facing':${p.0},'Pos':[${p.1}],'Item':{'id':'minecraft:thing','count':1}}"]))?
+            let e = r[0].entities[0].at
+            let b = look(mut l, r[0].entities[0].data, math.Vec3.new(e[0].to_f32(), e[1].to_f32(), e[2].to_f32()))?
+            assert b.known == .Model && b.lacks == ""
+            let (low, high) = bounds(b)
+            let deep: [f32; 6] = [2.0 - high.y, low.y - 1.0, 3.0 - high.z, low.z - 2.0, 2.0 - high.x, low.x - 1.0]
+            assert near(deep[p.0], 0.0)
+            // The picture of the item, which is the last but one, looks away from the wall.
+            assert b.faces[b.faces.len() - 2].side == p.0
+        }
+        assert being("'id':'item_frame','Facing':3,'Item':{'id':'minecraft:lost','count':1}")?.lacks == "without its lost"
+        // Drawn as a block, a quarter as large.
+        let b = being("'id':'item_frame','Facing':3,'Invisible':1,'Item':{'id':'minecraft:stone','count':1}")?
         let (low, high) = bounds(b)
-        let deep: [f32; 6] = [2.0 - high.y, low.y - 1.0, 3.0 - high.z, low.z - 2.0, 2.0 - high.x, low.x - 1.0]
-        assert near(deep[p.0], 0.0)
-        // The picture of the item, which is the last but one, looks away from the wall.
-        assert b.faces[b.faces.len() - 2].side == p.0
+        assert b.faces.len() == 6 && near(high.x - low.x, 0.25)
     }
-    assert being("'id':'item_frame','Facing':3,'Item':{'id':'minecraft:lost','count':1}")?.lacks == "without its lost"
-    // Drawn as a block, a quarter as large.
-    let b = being("'id':'item_frame','Facing':3,'Invisible':1,'Item':{'id':'minecraft:stone','count':1}")?
-    let (low, high) = bounds(b)
-    assert b.faces.len() == 6 && near(high.x - low.x, 0.25)
 }
 
 test "a stand shows its arms, plate and pose as its file says" {
-    let bare = being("'id':'armor_stand'")?
-    assert near(bounds(bare).0.y, 1.0) && near(bounds(bare).1.y, 2.876)
-    assert being("'id':'armor_stand','ShowArms':1")?.faces.len() == bare.faces.len() + 12
-    assert being("'id':'armor_stand','NoBasePlate':1")?.faces.len() == bare.faces.len() - 6
-    assert being("'id':'armor_stand','Invisible':1")?.known == .Invisible
-    let small = bounds(being("'id':'armor_stand','Small':1")?)
-    assert near(small.0.y, 1.0) && small.1.y < 2.1
-    // An arm straight ahead: to the south, as it looks there.
-    let ahead = bounds(being("'id':'armor_stand','ShowArms':1,'Pose':{'RightArm':[-90.0,0.0,0.0]}")?)
-    assert ahead.1.z > 3.0 && ahead.0.z > 2.0
-    assert being("'id':'armor_stand','equipment':{'head':{'id':'x','count':1}}")?.lacks != "" && bare.lacks == ""
+    provide { std.tasks.PoolTasks } {
+        let bare = being("'id':'armor_stand'")?
+        assert near(bounds(bare).0.y, 1.0) && near(bounds(bare).1.y, 2.876)
+        assert being("'id':'armor_stand','ShowArms':1")?.faces.len() == bare.faces.len() + 12
+        assert being("'id':'armor_stand','NoBasePlate':1")?.faces.len() == bare.faces.len() - 6
+        assert being("'id':'armor_stand','Invisible':1")?.known == .Invisible
+        let small = bounds(being("'id':'armor_stand','Small':1")?)
+        assert near(small.0.y, 1.0) && small.1.y < 2.1
+        // An arm straight ahead: to the south, as it looks there.
+        let ahead = bounds(being("'id':'armor_stand','ShowArms':1,'Pose':{'RightArm':[-90.0,0.0,0.0]}")?)
+        assert ahead.1.z > 3.0 && ahead.0.z > 2.0
+        assert being("'id':'armor_stand','equipment':{'head':{'id':'x','count':1}}")?.lacks != "" && bare.lacks == ""
+    }
 }
 
 test "a boat lies along the way that it looks" {
-    let (low, high) = bounds(being("'id':'oak_boat','Rotation':[0.0,0.0]")?)
-    assert high.z - low.z > 1.6 && low.y > 0.7 && low.y < 1.3
-    let l = bounds(being("'id':'oak_boat','Rotation':[90.0,0.0]")?)
-    assert near(l.1.x - l.0.x, high.z - low.z)
+    provide { std.tasks.PoolTasks } {
+        let (low, high) = bounds(being("'id':'oak_boat','Rotation':[0.0,0.0]")?)
+        assert high.z - low.z > 1.6 && low.y > 0.7 && low.y < 1.3
+        let l = bounds(being("'id':'oak_boat','Rotation':[90.0,0.0]")?)
+        assert near(l.1.x - l.0.x, high.z - low.z)
+    }
 }
 
 priv fn draw(entities: Vec<str>, more: Vec<str>) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error, zip.Error, image.Error } {

@@ -19,7 +19,7 @@ priv fn library() -> clot.bake.Library fails { zip.Error, image.Error, clot.asse
 }
 
 /// What the reader keeps of the data of a sign.
-priv fn told(data: str) -> str fails { clot.litematic.Error } {
+priv fn told(data: str) -> str needs { std.tasks.Tasks } fails { clot.litematic.Error } {
     let b = clot.sample.begin()
     clot.sample.put_region_with(mut b, "one", [0, 0, 0], [1, 1, 1], ["oak_sign[rotation=0]"], clot.sample.Extras { tiles: ["{'x':0,'y':0,'z':0,$data}"] })
     let r = clot.litematic.read(clot.sample.close(mut b))?
@@ -27,16 +27,18 @@ priv fn told(data: str) -> str fails { clot.litematic.Error } {
 }
 
 test "the words of both sides are read in the forms that files have" {
+    provide { std.tasks.PoolTasks } {
 
-    assert told("'front_text':{'messages':['a','','b c','']}")? == "sign\nblack -\na\n\nb c\n\nblack -\n\n\n\n"
-    let back = told("'back_text':{'color':'red','has_glowing_text':1,'messages':['a','','','']}")?
-    assert back.ends_with("\nred glow\na\n\n\n")
-    let parts = told("'front_text':{'messages':[{'text':'a','extra':[{'text':'b'}]},{'translate':'k'},{'text':''},{'text':'d'}]}")?
-    assert parts.starts_with("sign\nblack -\nab\nk\n\nd\n")
-    // Text in JSON, and what only looks like it.
-    let old = told("'Color':'blue','Text1':'{\\'text\\':\\'a\\',\\'extra\\':[\\'b\\']}','Text2':'[broken'")?
-    assert old.starts_with("sign\nblue -\nab\n[broken\n\n\n")
-    assert told("'front_text':{'messages':['','','','']}")? == "" && told("'front_text':3")? == ""
+        assert told("'front_text':{'messages':['a','','b c','']}")? == "sign\nblack -\na\n\nb c\n\nblack -\n\n\n\n"
+        let back = told("'back_text':{'color':'red','has_glowing_text':1,'messages':['a','','','']}")?
+        assert back.ends_with("\nred glow\na\n\n\n")
+        let parts = told("'front_text':{'messages':[{'text':'a','extra':[{'text':'b'}]},{'translate':'k'},{'text':''},{'text':'d'}]}")?
+        assert parts.starts_with("sign\nblack -\nab\nk\n\nd\n")
+        // Text in JSON, and what only looks like it.
+        let old = told("'Color':'blue','Text1':'{\\'text\\':\\'a\\',\\'extra\\':[\\'b\\']}','Text2':'[broken'")?
+        assert old.starts_with("sign\nblue -\nab\n[broken\n\n\n")
+        assert told("'front_text':{'messages':['','','','']}")? == "" && told("'front_text':3")? == ""
+    }
 }
 
 test "the front of a sign is written where it looks, the back behind it, both before the board" {

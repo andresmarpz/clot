@@ -79,34 +79,55 @@ pub fn bits_for(n: u64) -> u64 {
     bits
 }
 
-/// Unpacks `count` states of `bits` bits each. They are packed without gaps, so one may begin in a long and end in
-/// the next.
-pub fn unpack(longs: [u64], bits: u64, count: u64) -> clot.cells.Cells fails { Error } {
+/// States that a core unpacks at a time.
+const PIECE: u64 = 65_536
+
+/// Unpacks `count` states of `bits` bits each, on all cores. They are packed without gaps, so one may begin in a long and
+/// end in the next.
+pub fn unpack(longs: [u64], bits: u64, count: u64) -> clot.cells.Cells needs { std.tasks.Tasks } fails { Error } {
     let need = (count * bits + 63) / 64
     if longs.len() < need { fail Error.Missing { what: "block states" } }
-    let mask = (1u64 << bits) - 1
-    let out = clot.cells.with_capacity(count)
     // Nearly always all states fit in the lower halves, which are then written as they are.
     if bits <= 16 {
-        for i in 0..count {
-            let bit = i * bits
-            let word = bit / 64
-            let shift = bit % 64
-            let v = longs[word] >> shift
-            if shift + bits > 64 { v |= longs[word + 1] << (64 - shift) }
-            out.low.push((v & mask).to_u16())
-        }
+        let out = clot.cells.filled(count, 0)
+        std.tasks.par_for_chunks_mut(mut out.low, PIECE) { k, mut part => unpack_low(longs, bits, k * PIECE, mut part) }
         return out
     }
-    for i in 0..count {
-        let bit = i * bits
-        let word = bit / 64
-        let shift = bit % 64
-        let v = longs[word] >> shift
-        if shift + bits > 64 { v |= longs[word + 1] << (64 - shift) }
-        out.push((v & mask).to_u32())
-    }
+    let mask = (1u64 << bits) - 1
+    let out = clot.cells.with_capacity(count)
+    for i in 0..count { out.push((state(longs, bits, i) & mask).to_u32()) }
     out
+}
+
+/// The bits from the state `i` on.
+@inline(always)
+priv fn state(longs: [u64], bits: u64, i: u64) -> u64 {
+    let bit = i * bits
+    let word = bit / 64
+    let shift = bit % 64
+    let v = longs[word] >> shift
+    if shift + bits > 64 { v |= longs[word + 1] << (64 - shift) }
+    v
+}
+
+/// The states from `first` on into `out`, of at most 16 bits each.
+priv fn unpack_low(longs: [u64], bits: u64, first: u64, mut out: [u16]) {
+    let mask = (1u64 << bits) - 1
+    for i in 0..out.len() { out[i] = (state(longs, bits, first + i) & mask).to_u16() }
+}
+
+/// Whether all states are below a limit, as `Cells.below` says, on all cores.
+priv fn below(cells: clot.cells.Cells, limit: u64) -> bool needs { std.tasks.Tasks } {
+    if cells.high.len() > 0 { return cells.below(limit) }
+    let pieces: Vec<u64> = []
+    for k in 0..(cells.len() + PIECE - 1) / PIECE { pieces.push(k) }
+    let most = std.tasks.par_map(pieces) { k =>
+        let some: u16 = 0
+        for v in cells.low.view_of()[k * PIECE..std.num.min((k + 1) * PIECE, cells.len())] { some = std.num.max(some, v) }
+        some
+    }
+    for m in most { if m.to_u64() >= limit { return false } }
+    true
 }
 
 priv fn need(t: clot.nbt.Tag, name: str) -> view clot.nbt.Tag from { t } fails { Error } {
@@ -193,7 +214,7 @@ priv fn read_entities(t: clot.nbt.Tag, raw: Vec<Vec<u8>>) -> Vec<Entity> fails {
     out
 }
 
-priv fn read_region(name: str, t: clot.nbt.Tag, data: [u8]) -> Region fails { Error } {
+priv fn read_region(name: str, t: clot.nbt.Tag, data: [u8]) -> Region needs { std.tasks.Tasks } fails { Error } {
     let (x, left) = span(t, "x")?
     let (y, low) = span(t, "y")?
     let (z, north) = span(t, "z")?
@@ -212,7 +233,7 @@ priv fn read_region(name: str, t: clot.nbt.Tag, data: [u8]) -> Region fails { Er
     } else {
         fail Error.Missing { what: "BlockStates" }
     }
-    if !cells.below(palette.len()) { fail .BadState }
+    if !below(cells, palette.len()) { fail .BadState }
     let tiles: Vec<Vec<u8>> = []
     let entities: Vec<Vec<u8>> = []
     let from = clot.nbt.within(data, ["Regions", name.clone()]) catch { _ => fail Error.Nbt }
@@ -245,13 +266,13 @@ pub fn lowest(regions: Vec<Region>) -> [i64; 3] {
 }
 
 /// Every region of a .litematic, from the bytes of the file.
-pub fn read(file: [u8]) -> Vec<Region> fails { Error } {
+pub fn read(file: [u8]) -> Vec<Region> needs { std.tasks.Tasks } fails { Error } {
     let s = open(file)?
     move s.regions
 }
 
 /// The regions, and where they stood.
-pub fn open(file: [u8]) -> Schematic fails { Error } {
+pub fn open(file: [u8]) -> Schematic needs { std.tasks.Tasks } fails { Error } {
     let data = std.compress.gzip.decompress(file, MAX_BYTES) catch { _ => fail Error.Gzip }
     let root = clot.nbt.read(data) catch { _ => fail Error.Nbt }
     let out: Vec<Region> = []

@@ -115,7 +115,7 @@ priv fn Studio.note(mut s: Studio, text: str) {
 pub fn Studio.begin(mut s: Studio, file: str) { s.take(clot.build.new([1, 1, 1]), file) }
 
 /// Opens the bytes of a file, and says what is in it.
-pub fn Studio.open(mut s: Studio, file: str, bytes: [u8], origin: Option<[i64; 3]>) -> str fails { clot.Bad } {
+pub fn Studio.open(mut s: Studio, file: str, bytes: [u8], origin: Option<[i64; 3]>) -> str needs { std.tasks.Tasks } fails { clot.Bad } {
     let read = clot.litematic.open(bytes) catch { e => fail bad("$file: ${clot.litematic.why(e)}") }
     let .Some(b) = clot.build.from(move read, origin) else { fail bad("$file is too large to edit; `clot draw` may still draw it") }
     s.take(move b, file)
@@ -228,7 +228,7 @@ pub fn Studio.edit(mut s: Studio, text: str) -> str fails { clot.Bad } {
 }
 
 /// Puts the build, or a part of it, into the scene if it isn't there. A bare one has no entities.
-priv fn Studio.show(mut s: Studio, only: Option<clot.area.Area>, bare: bool, mut steps: clot.steps.Steps) -> [i64; 3] fails { clot.Bad, clot.assets.Error } {
+priv fn Studio.show(mut s: Studio, only: Option<clot.area.Area>, bare: bool, mut steps: clot.steps.Steps) -> [i64; 3] needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let key = "${s.change} $bare ${if only is .Some(a) { a.text() } else { "" }}"
     let low = s.build.low
     let part: Option<clot.area.Area> = .None
@@ -358,7 +358,7 @@ pub fn Studio.answer(mut s: Studio, question: str) -> str needs { std.tasks.Task
 }
 
 /// What there is to say of blocks that aren't drawn as in the game.
-pub fn Studio.doubts(mut s: Studio) -> str fails { clot.Bad, clot.assets.Error } {
+pub fn Studio.doubts(mut s: Studio) -> str needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let steps = clot.steps.Steps.new()
     if s.build.extent() is .None { return "" }
     let _ = s.show(.None, false, mut steps)?

@@ -331,7 +331,7 @@ priv fn spare(o: clot.options.Options, d: clot.scene.Drawing, mut s: clot.scene.
 }
 
 /// Reads all that a picture needs. The options come back with the origin that the file names.
-priv fn staged(given: clot.options.Options, move files: clot.jar.Jar, file: [u8], mut steps: clot.steps.Steps) -> (clot.options.Options, clot.bake.Library, clot.scene.Scene, Option<clot.font.Font>) fails { clot.Bad, clot.assets.Error } {
+priv fn staged(given: clot.options.Options, move files: clot.jar.Jar, file: [u8], mut steps: clot.steps.Steps) -> (clot.options.Options, clot.bake.Library, clot.scene.Scene, Option<clot.font.Font>) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let o = given.clone()
     let read = clot.litematic.open(file) catch { e => fail bad("${o.file}: ${clot.litematic.why(e)}") }
     if o.origin is .None && read.origin is .Some(p) {

@@ -166,17 +166,19 @@ test "seen from the south, east is at the right; from the north, at the left" {
 }
 
 test "a region with a negative size reaches back from its position" {
-    let b = clot.sample.begin()
-    clot.sample.put_region(mut b, "a", [10, 5, 10], [1, 1, 1], ["die[facing=north]"])
-    // From 12 back to 11, east of the first; its first cell is the one at 11.
-    clot.sample.put_region(mut b, "b", [12, 5, 10], [-2, 1, -1], ["air", "slab"])
-    let l = clot.bake.Library.new(clot.assets.open(small_jar()?)?)
-    let s = clot.scene.build(mut l, clot.litematic.read(clot.sample.close(mut b))?, 100)?
-    assert s.size[0] == 3 && s.size[1] == 1 && s.size[2] == 1
-    assert s.origin[0] == 10 && s.origin[1] == 5 && s.origin[2] == 10
-    assert s.shapes[s.at(0, 0, 0).to_u64()].id == "die"
-    assert s.at(1, 0, 0) == 0
-    assert s.shapes[s.at(2, 0, 0).to_u64()].id == "slab"
+    provide { std.tasks.PoolTasks } {
+        let b = clot.sample.begin()
+        clot.sample.put_region(mut b, "a", [10, 5, 10], [1, 1, 1], ["die[facing=north]"])
+        // From 12 back to 11, east of the first; its first cell is the one at 11.
+        clot.sample.put_region(mut b, "b", [12, 5, 10], [-2, 1, -1], ["air", "slab"])
+        let l = clot.bake.Library.new(clot.assets.open(small_jar()?)?)
+        let s = clot.scene.build(mut l, clot.litematic.read(clot.sample.close(mut b))?, 100)?
+        assert s.size[0] == 3 && s.size[1] == 1 && s.size[2] == 1
+        assert s.origin[0] == 10 && s.origin[1] == 5 && s.origin[2] == 10
+        assert s.shapes[s.at(0, 0, 0).to_u64()].id == "die"
+        assert s.at(1, 0, 0) == 0
+        assert s.shapes[s.at(2, 0, 0).to_u64()].id == "slab"
+    }
 }
 
 priv fn quads(size: [i64; 3], cells: Vec<str>, cut: i64) -> u64 needs { std.tasks.Tasks } fails { clot.assets.Error, clot.litematic.Error, zip.Error, image.Error } {
@@ -579,11 +581,13 @@ test "wrong options are refused with what is right" {
 }
 
 test "the sample has every row, and its mark in the north-west corner" {
-    let regions = clot.litematic.read(clot.sample.file())?
-    assert regions.len() == 2
-    // The mark is given from its far corner, with negative sizes, and lies on the floor of the rows.
-    assert regions[1].at[0] == regions[0].at[0] && regions[1].at[1] == regions[0].at[1] + 1 && regions[1].at[2] == regions[0].at[2]
-    assert regions[0].palette.contains("minecraft:oak_door[facing=north,half=upper,hinge=left,open=false]")
+    provide { std.tasks.PoolTasks } {
+        let regions = clot.litematic.read(clot.sample.file())?
+        assert regions.len() == 2
+        // The mark is given from its far corner, with negative sizes, and lies on the floor of the rows.
+        assert regions[1].at[0] == regions[0].at[0] && regions[1].at[1] == regions[0].at[1] + 1 && regions[1].at[2] == regions[0].at[2]
+        assert regions[0].palette.contains("minecraft:oak_door[facing=north,half=upper,hinge=left,open=false]")
+    }
 }
 
 /// The same picture from a scene and a light that keep all they have.

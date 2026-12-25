@@ -94,7 +94,7 @@ priv fn apart(s: Studio, t: Studio) -> str fails { clot.Bad } {
 }
 
 /// What the scene has in each cell, by the words that a shape is known by, and how many it counts of each.
-priv fn grid(mut s: Studio) -> str fails { clot.Bad, clot.assets.Error } {
+priv fn grid(mut s: Studio) -> str needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     // Asking for doubts puts the whole build into the scene.
     let _ = s.doubts()?
     let names: Vec<str> = []

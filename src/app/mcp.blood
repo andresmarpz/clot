@@ -93,7 +93,7 @@ priv fn live(s: clot.studio.Studio) needs { std.sys.Clock, std.sys.Fs } fails { 
     if s.live.len() > 0 && s.build.extent() is .Some(_) { write(s.live, s.bytes(now())?)? }
 }
 
-priv fn opened(mut s: clot.studio.Studio, c: std.json.Cursor) -> Answer needs { std.sys.Fs } fails { clot.Bad, clot.assets.Error, std.json.Bad, std.sys.IoError } {
+priv fn opened(mut s: clot.studio.Studio, c: std.json.Cursor) -> Answer needs { std.tasks.Tasks, std.sys.Fs } fails { clot.Bad, clot.assets.Error, std.json.Bad, std.sys.IoError } {
     let file = c.field("file")?.as_str()?
     if !file.ends_with(".litematic") { fail bad("a build is a file that ends in .litematic, not $file") }
     if s.at != s.saved && (word(c, "discard")? ?? "") != "true" { fail bad("${s.file} is still open and has changes that are not saved; save it, or open with discard") }

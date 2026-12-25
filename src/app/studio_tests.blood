@@ -80,10 +80,12 @@ test "areas are filled, and the build grows to the west without new coordinates"
 }
 
 test "walls have no floor, a box has one, and both are empty inside" {
-    let s = studio()?
-    s.edit("walls 0..3,0..3,0..3 stone\nbox 10..13,0..3,0..3 stone")?
-    assert s.answer("list 0..3,0..3,0..3")? == "48 stone\n"
-    assert s.answer("list 10..13,0..3,0..3")? == "56 stone\n"
+    provide { std.tasks.PoolTasks } {
+        let s = studio()?
+        s.edit("walls 0..3,0..3,0..3 stone\nbox 10..13,0..3,0..3 stone")?
+        assert s.answer("list 0..3,0..3,0..3")? == "48 stone\n"
+        assert s.answer("list 10..13,0..3,0..3")? == "56 stone\n"
+    }
 }
 
 test "one wrong step changes nothing, and is told with its line and better names" {
@@ -165,13 +167,15 @@ test "replace keeps what the new block has too, and changes the wood of all" {
 }
 
 test "a turned copy turns its blocks, a mirrored one too" {
-    let s = studio()?
-    s.edit("fill 0,0,0 oak_stairs[north]\nfill 1,0,0 oak_log[x]\ncopy 0..1,0,0 10,0,0 rot90\ncopy 0..1,0,0 20,0,0 flipx\ncopy 0..1,0,0 30,0,0 flipz")?
-    assert at(s, 10, 0, 0).starts_with("oak_stairs[facing=east") && at(s, 10, 0, 1) == "oak_log[axis=z]"
-    assert at(s, 21, 0, 0).starts_with("oak_stairs[facing=north") && at(s, 20, 0, 0) == "oak_log[axis=x]"
-    assert at(s, 30, 0, 0).starts_with("oak_stairs[facing=south")
-    s.edit("clear 0..40,0,0..5\nfill 0,0,0 stone\nmove 0,0,0 2,0,0\nstack 2,0,0 3 0,2,0")?
-    assert s.answer("find stone")? == "4 blocks: 2,0,0; 2,2,0; 2,4,0; 2,6,0\n"
+    provide { std.tasks.PoolTasks } {
+        let s = studio()?
+        s.edit("fill 0,0,0 oak_stairs[north]\nfill 1,0,0 oak_log[x]\ncopy 0..1,0,0 10,0,0 rot90\ncopy 0..1,0,0 20,0,0 flipx\ncopy 0..1,0,0 30,0,0 flipz")?
+        assert at(s, 10, 0, 0).starts_with("oak_stairs[facing=east") && at(s, 10, 0, 1) == "oak_log[axis=z]"
+        assert at(s, 21, 0, 0).starts_with("oak_stairs[facing=north") && at(s, 20, 0, 0) == "oak_log[axis=x]"
+        assert at(s, 30, 0, 0).starts_with("oak_stairs[facing=south")
+        s.edit("clear 0..40,0,0..5\nfill 0,0,0 stone\nmove 0,0,0 2,0,0\nstack 2,0,0 3 0,2,0")?
+        assert s.answer("find stone")? == "4 blocks: 2,0,0; 2,2,0; 2,4,0; 2,6,0\n"
+    }
 }
 
 test "four quarters are a whole turn, and a mirror twice is none" {
@@ -198,54 +202,62 @@ test "a roof goes up from both sides to a ridge, with its gables filled" {
 }
 
 test "maps and faces are read as they look" {
-    let s = studio()?
-    s.edit("map 0,0,0 #=stone p=oak_planks\n##.\n p\n/\n#\nend\nface 10,0,0 x #=stone D=oak_door[south]\n###\n#.#\n#D#\nend")?
-    assert at(s, 0, 0, 0) == "stone" && at(s, 1, 0, 1) == "oak_planks" && at(s, 0, 0, 1) == "air" && at(s, 0, 1, 0) == "stone"
-    assert at(s, 11, 2, 0) == "stone" && at(s, 11, 0, 0).contains("half=lower") && at(s, 11, 1, 0).contains("half=upper")
-    assert s.answer("layer 0 0..2,0,0..1")? == "y=0, x 0..2 to the right, z 0..1 down\ns=stone o=oak_planks\n  012\n0 ss.\n1 .o.\n"
+    provide { std.tasks.PoolTasks } {
+        let s = studio()?
+        s.edit("map 0,0,0 #=stone p=oak_planks\n##.\n p\n/\n#\nend\nface 10,0,0 x #=stone D=oak_door[south]\n###\n#.#\n#D#\nend")?
+        assert at(s, 0, 0, 0) == "stone" && at(s, 1, 0, 1) == "oak_planks" && at(s, 0, 0, 1) == "air" && at(s, 0, 1, 0) == "stone"
+        assert at(s, 11, 2, 0) == "stone" && at(s, 11, 0, 0).contains("half=lower") && at(s, 11, 1, 0).contains("half=upper")
+        assert s.answer("layer 0 0..2,0,0..1")? == "y=0, x 0..2 to the right, z 0..1 down\ns=stone o=oak_planks\n  012\n0 ss.\n1 .o.\n"
+    }
 }
 
 test "round shapes are round, and hollow ones closed" {
-    let s = studio()?
-    s.edit("ball 0,0,0 3 stone")?
-    let whole = s.answer("list")?
-    for p in ["3,0,0", "-3,0,0", "0,3,0", "0,-3,0", "0,0,3", "0,0,-3"] { assert s.answer("at $p")?.contains("stone") }
-    s.edit("clear -3..3,-3..3,-3..3\nball 0,0,0 3 stone hollow")?
-    assert s.answer("list")? != whole && at(s, 0, 0, 0) == "air" && at(s, 3, 0, 0) == "stone"
-    s.edit("cyl 20,0,0 2 3 stone hollow")?
-    assert at(s, 20, 0, 0) == "air" && at(s, 22, 2, 0) == "stone" && at(s, 22, 3, 0) == "air"
+    provide { std.tasks.PoolTasks } {
+        let s = studio()?
+        s.edit("ball 0,0,0 3 stone")?
+        let whole = s.answer("list")?
+        for p in ["3,0,0", "-3,0,0", "0,3,0", "0,-3,0", "0,0,3", "0,0,-3"] { assert s.answer("at $p")?.contains("stone") }
+        s.edit("clear -3..3,-3..3,-3..3\nball 0,0,0 3 stone hollow")?
+        assert s.answer("list")? != whole && at(s, 0, 0, 0) == "air" && at(s, 3, 0, 0) == "stone"
+        s.edit("cyl 20,0,0 2 3 stone hollow")?
+        assert at(s, 20, 0, 0) == "air" && at(s, 22, 2, 0) == "stone" && at(s, 22, 3, 0) == "air"
+    }
 }
 
 test "a file has all blocks, words on signs and the place to count from when it is read again" {
-    let s = studio()?
-    s.edit("fill -3..2,1..2,0..4 60%stone,40%oak_planks\nfill 0,3,0 oak_sign[rotation=4]\nsign 0,3,0 Hello|you & me")?
-    let bytes = s.bytes(1000)?
-    let t = studio()?
-    t.open("again.litematic", bytes, .None)?
-    assert t.build.low == [-3, 1, 0] && t.build.size == [6, 3, 5] && !t.build.world
-    for y in 1i64..4 { for z in 0i64..5 { for x in -3i64..3 { assert clot.defaults.complete(at(s, x, y, z)) == at(t, x, y, z) } } }
-    assert t.answer("at 0,3,0")?.contains("Hello|you & me")
-    assert t.build.about.version == 4242
-    // Written again it is the same but for the time.
-    let again = clot.litematic.open(t.bytes(1000)?)?
-    let first = clot.litematic.open(bytes)?
-    assert again.regions[0].cells.list() == first.regions[0].cells.list() && again.regions[0].tiles[0].raw == first.regions[0].tiles[0].raw
+    provide { std.tasks.PoolTasks } {
+        let s = studio()?
+        s.edit("fill -3..2,1..2,0..4 60%stone,40%oak_planks\nfill 0,3,0 oak_sign[rotation=4]\nsign 0,3,0 Hello|you & me")?
+        let bytes = s.bytes(1000)?
+        let t = studio()?
+        t.open("again.litematic", bytes, .None)?
+        assert t.build.low == [-3, 1, 0] && t.build.size == [6, 3, 5] && !t.build.world
+        for y in 1i64..4 { for z in 0i64..5 { for x in -3i64..3 { assert clot.defaults.complete(at(s, x, y, z)) == at(t, x, y, z) } } }
+        assert t.answer("at 0,3,0")?.contains("Hello|you & me")
+        assert t.build.about.version == 4242
+        // Written again it is the same but for the time.
+        let again = clot.litematic.open(t.bytes(1000)?)?
+        let first = clot.litematic.open(bytes)?
+        assert again.regions[0].cells.list() == first.regions[0].cells.list() && again.regions[0].tiles[0].raw == first.regions[0].tiles[0].raw
+    }
 }
 
 test "a file names every property of its blocks, and they are matched by name as before" {
-    let s = studio()?
-    s.edit("fill 0,0,0 oak_log\nfill 1,0,0 oak_log[y]\nfill 2,0,0 oak_log[x]\nfill 3,0,0 oak_slab\nfill 4,0,0 stone\nfill 5,0,0 mod:thing")?
-    assert at(s, 0, 0, 0) == "oak_log" && at(s, 3, 0, 0) == "oak_slab"
-    let file = clot.litematic.open(s.bytes(1)?)?
-    let r = file.regions[0]
-    // The bare log and the one with its default are one state of the file.
-    assert r.palette == ["minecraft:air", "minecraft:oak_log[axis=y]", "minecraft:oak_log[axis=x]", "minecraft:oak_slab[type=bottom,waterlogged=false]", "minecraft:stone", "mod:thing"]
-    assert r.cells.list() == [1u32, 1, 2, 3, 4, 5]
-    let t = studio()?
-    t.open("again.litematic", s.bytes(1)?, .None)?
-    assert t.answer("find oak_log")? == "3 blocks: 0..2,0,0\n" && t.answer("find oak_slab[type=bottom]")? == "1 blocks: 3,0,0\n"
-    t.edit("replace oak_log stone\nreplace oak_slab oak_planks")?
-    assert at(t, 0, 0, 0) == "stone" && at(t, 2, 0, 0) == "stone" && at(t, 3, 0, 0) == "oak_planks"
+    provide { std.tasks.PoolTasks } {
+        let s = studio()?
+        s.edit("fill 0,0,0 oak_log\nfill 1,0,0 oak_log[y]\nfill 2,0,0 oak_log[x]\nfill 3,0,0 oak_slab\nfill 4,0,0 stone\nfill 5,0,0 mod:thing")?
+        assert at(s, 0, 0, 0) == "oak_log" && at(s, 3, 0, 0) == "oak_slab"
+        let file = clot.litematic.open(s.bytes(1)?)?
+        let r = file.regions[0]
+        // The bare log and the one with its default are one state of the file.
+        assert r.palette == ["minecraft:air", "minecraft:oak_log[axis=y]", "minecraft:oak_log[axis=x]", "minecraft:oak_slab[type=bottom,waterlogged=false]", "minecraft:stone", "mod:thing"]
+        assert r.cells.list() == [1u32, 1, 2, 3, 4, 5]
+        let t = studio()?
+        t.open("again.litematic", s.bytes(1)?, .None)?
+        assert t.answer("find oak_log")? == "3 blocks: 0..2,0,0\n" && t.answer("find oak_slab[type=bottom]")? == "1 blocks: 3,0,0\n"
+        t.edit("replace oak_log stone\nreplace oak_slab oak_planks")?
+        assert at(t, 0, 0, 0) == "stone" && at(t, 2, 0, 0) == "stone" && at(t, 3, 0, 0) == "oak_planks"
+    }
 }
 
 test "an open build is drawn, joined, turned and asked as its file opened again" {
@@ -268,14 +280,16 @@ test "an open build is drawn, joined, turned and asked as its file opened again"
 }
 
 test "with an origin the coordinates are those of the world, in the file as well" {
-    let s = studio()?
-    s.edit("fill 0,0,0 stone")?
-    let t = studio()?
-    t.open("a.litematic", s.bytes(1)?, .Some([100, 64, -200]))?
-    assert at(t, 100, 64, -200) == "stone"
-    let u = studio()?
-    u.open("b.litematic", t.bytes(1)?, .None)?
-    assert u.build.world && at(u, 100, 64, -200) == "stone"
+    provide { std.tasks.PoolTasks } {
+        let s = studio()?
+        s.edit("fill 0,0,0 stone")?
+        let t = studio()?
+        t.open("a.litematic", s.bytes(1)?, .Some([100, 64, -200]))?
+        assert at(t, 100, 64, -200) == "stone"
+        let u = studio()?
+        u.open("b.litematic", t.bytes(1)?, .None)?
+        assert u.build.world && at(u, 100, 64, -200) == "stone"
+    }
 }
 
 test "the picture after a change is that of a new build of the same blocks" {
@@ -692,15 +706,17 @@ test "a wall has a post under a lantern" {
 }
 
 test "the words of a sign stay with its wood, go with a copy, and go away with one" {
-    let s = studio()?
-    s.edit("fill 0,0,0;2,0,0;4,0,0 oak_sign\nsign 0,0,0 FROM # 1\nsign 2,0,0 TO")?
-    s.edit("replace oak_* spruce_*")?
-    assert at(s, 0, 0, 0).starts_with("spruce_sign") && s.answer("at 0,0,0")?.contains("\"FROM # 1|||\"")
-    assert s.edit("copy 0,0,0 2,0,0")? == "done, no block changed\n" && s.answer("at 2,0,0")?.contains("FROM")
-    s.edit("copy 4,0,0 2,0,0")?
-    assert !s.answer("at 2,0,0")?.contains("FROM")
-    s.edit("undo")?
-    assert s.answer("at 2,0,0")?.contains("FROM")
+    provide { std.tasks.PoolTasks } {
+        let s = studio()?
+        s.edit("fill 0,0,0;2,0,0;4,0,0 oak_sign\nsign 0,0,0 FROM # 1\nsign 2,0,0 TO")?
+        s.edit("replace oak_* spruce_*")?
+        assert at(s, 0, 0, 0).starts_with("spruce_sign") && s.answer("at 0,0,0")?.contains("\"FROM # 1|||\"")
+        assert s.edit("copy 0,0,0 2,0,0")? == "done, no block changed\n" && s.answer("at 2,0,0")?.contains("FROM")
+        s.edit("copy 4,0,0 2,0,0")?
+        assert !s.answer("at 2,0,0")?.contains("FROM")
+        s.edit("undo")?
+        assert s.answer("at 2,0,0")?.contains("FROM")
+    }
 }
 
 test "strange steps are refused with a reason, and none ends the program" {
@@ -740,37 +756,41 @@ test "a new build may begin far away, and undo brings back what was saved" {
 }
 
 test "an entity outside of the box is no obstacle, and what it hangs on goes with it" {
-    let s = studio()?
-    s.edit("fill 0,0,0 stone")?
-    let raw = std.bytes.Bytes.new()
-    clot.write.text(mut raw, "id", "minecraft:item_frame")
-    clot.write.head(mut raw, 9, "Pos")
-    raw.push_byte(6)
-    raw.push_u32_be(3)
-    for v in [1.5f64, 0.5, -9.5] { raw.push_u64_be(std.f64.to_bits(v)) }
-    clot.write.head(mut raw, 11, "block_pos")
-    raw.push_u32_be(3)
-    for v in [1u32, 0, 7] { raw.push_u32_be(v) }
-    raw.push_byte(0)
-    let bytes = raw.into_vec()
-    s.build.entities.push(clot.litematic.Entity { at: [1.5, 0.5, -9.5], data: clot.nbt.Tag.Int(0), raw: bytes.clone() })
-    assert s.summary().contains("1 stone")
-    s.edit("fill -5,0,0 stone")?
-    let r = clot.litematic.open(s.bytes(1)?)?.regions[0].entities[0].clone()
-    assert r.at[0] == 6.5
-    let .Some(f) = clot.nbt.field(r.raw, 0, "block_pos")? else { fail clot.Bad { why: "no block_pos" } }
-    assert std.bytes.load_i32_be(r.raw, f.1 + 4) == 6
+    provide { std.tasks.PoolTasks } {
+        let s = studio()?
+        s.edit("fill 0,0,0 stone")?
+        let raw = std.bytes.Bytes.new()
+        clot.write.text(mut raw, "id", "minecraft:item_frame")
+        clot.write.head(mut raw, 9, "Pos")
+        raw.push_byte(6)
+        raw.push_u32_be(3)
+        for v in [1.5f64, 0.5, -9.5] { raw.push_u64_be(std.f64.to_bits(v)) }
+        clot.write.head(mut raw, 11, "block_pos")
+        raw.push_u32_be(3)
+        for v in [1u32, 0, 7] { raw.push_u32_be(v) }
+        raw.push_byte(0)
+        let bytes = raw.into_vec()
+        s.build.entities.push(clot.litematic.Entity { at: [1.5, 0.5, -9.5], data: clot.nbt.Tag.Int(0), raw: bytes.clone() })
+        assert s.summary().contains("1 stone")
+        s.edit("fill -5,0,0 stone")?
+        let r = clot.litematic.open(s.bytes(1)?)?.regions[0].entities[0].clone()
+        assert r.at[0] == 6.5
+        let .Some(f) = clot.nbt.field(r.raw, 0, "block_pos")? else { fail clot.Bad { why: "no block_pos" } }
+        assert std.bytes.load_i32_be(r.raw, f.1 + 4) == 6
+    }
 }
 
 test "names with emoji are written as Java does, and read again" {
-    let b = std.bytes.Bytes.new()
-    clot.write.words(mut b, "Haus \u{1f3e0}!")
-    let raw = b.into_vec()
-    assert raw.len() == 14 && raw[7] == 0xed && raw[10] == 0xed
-    let s = studio()?
-    s.edit("fill 0,0,0 stone")?
-    s.build.name = "Haus \u{1f3e0}!"
-    assert clot.litematic.open(s.bytes(1)?)?.regions[0].name == "Haus \u{1f3e0}!"
+    provide { std.tasks.PoolTasks } {
+        let b = std.bytes.Bytes.new()
+        clot.write.words(mut b, "Haus \u{1f3e0}!")
+        let raw = b.into_vec()
+        assert raw.len() == 14 && raw[7] == 0xed && raw[10] == 0xed
+        let s = studio()?
+        s.edit("fill 0,0,0 stone")?
+        s.build.name = "Haus \u{1f3e0}!"
+        assert clot.litematic.open(s.bytes(1)?)?.regions[0].name == "Haus \u{1f3e0}!"
+    }
 }
 
 /// The whole number after a word in the head of an answer.
