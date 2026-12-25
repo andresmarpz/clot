@@ -301,6 +301,25 @@ pub fn Field.follow(mut f: Field, s: clot.scene.Scene) -> Option<Change> needs {
     .Some(Change { rows: move rows, low, high })
 }
 
+/// Brings the cells of a field from `blocks` up to date, where the scene says which may be others, and says which rows of
+/// the grid are. None if the scene can't say, or the box is another one. The cut has to be the same as before.
+pub fn Field.follow_blocks(mut f: Field, s: clot.scene.Scene) -> Option<Vec<bool>> {
+    if f.cells.len() == 0 || f.cells.len() != s.cells.len() || f.size != s.grid || f.origin != s.origin { return .None }
+    let .Some(spots) = s.since(f.seen) else { return .None }
+    let wide = f.size[0]
+    let layer = wide * f.size[2]
+    let rows: Vec<bool> = Vec.filled(f.size[1] * f.size[2], false)
+    for i in spots {
+        // As `lift` leaves them.
+        let now = if (i / layer).to_i64() - RIM.to_i64() > s.cut && s.cells[i] != WALL { 0 } else { s.cells[i] }
+        if f.cells[i] == now { continue }
+        f.cells[i] = now
+        rows[i / wide] = true
+    }
+    f.seen = s.mark()
+    .Some(move rows)
+}
+
 /// Takes the grid of a scene into the box of it, without light, to compare what changed in flat pictures.
 pub fn Field.take_box(mut f: Field, s: clot.scene.Scene) needs { std.tasks.Tasks } {
     let had = Around { origin: f.origin, size: f.size }

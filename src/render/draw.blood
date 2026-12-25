@@ -429,10 +429,16 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
             }
         }
     } else {
-        light = clot.light.blocks(s)
-        if same {
-            old.take_box(s)
-            changed = light.changes(old)
+        // Without light only the blocks are held, to see later which rows are others.
+        if same { changed = old.follow_blocks(s) }
+        if changed is .Some {
+            light = move old
+        } else {
+            light = clot.light.blocks(s)
+            if same {
+                old.take_box(s)
+                changed = light.changes(old)
+            }
         }
     }
     steps.done("light")

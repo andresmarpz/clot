@@ -474,3 +474,41 @@ test "light that is mended after patches is the light that is worked out anew" {
         assert s.since(f.seen) is .None
     }
 }
+
+/// Flat pictures hold the blocks alone, and take the cells that changed, with a cut too.
+test "blocks that follow a patched scene are those that are taken anew, and say the same rows" {
+    provide { std.tasks.PoolTasks } {
+        let l = clot.bake.Library.new(clot.assets.open(jar()?)?)
+        let size: [u64; 3] = [20, 12, 18]
+        let b = clot.build.new(size)
+        let stone = b.number("stone")
+        let air = b.number("air")
+        for z in 0i64..18 { for x in 0i64..20 { b.put([x, 0, z], stone) } }
+        b.put([19, 11, 17], stone)
+        let roll: u64 = 41
+        for cut in [std.i64.MAX, 6] {
+            let s = clot.scene.empty(mut l)?
+            s.place(mut l, [b.region()])?
+            s.cut = cut
+            let held = blocks(s)
+            for turn in 0u64..60 {
+                let before = blocks(s)
+                let cells: Vec<u64> = []
+                for _ in 0..turn % 3 + 1 {
+                    let at: [u64; 3] = [dice(mut roll, 20), dice(mut roll, 12), dice(mut roll, 18)]
+                    b.put([at[0].to_i64(), at[1].to_i64(), at[2].to_i64()], if dice(mut roll, 2) == 0 { stone } else { air })
+                    cells.push((at[1] * size[2] + at[2]) * size[0] + at[0])
+                }
+                s.patch(mut l, b, move cells)?
+                let fresh = blocks(s)
+                let rows = held.follow_blocks(s)
+                assert rows.is_some() && rows == fresh.changes(before)
+                assert held.cells == fresh.cells
+            }
+            // After the scene takes all anew, nobody knows what changed.
+            s.place(mut l, [b.region()])?
+            assert held.follow_blocks(s) is .None
+        }
+    }
+}
+
