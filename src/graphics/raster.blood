@@ -382,6 +382,7 @@ priv fn bias(a: Spot, b: Spot) -> i64 {
     if dy < 0 || (dy == 0 && dx > 0) { 0 } else { -1 }
 }
 
+@inline(always)
 priv fn plane_of(a: Spot, b: Spot, c: Spot, fa: f32, fb: f32, fc: f32, area: f32) -> Plane {
     let sub = SUB.to_f32()
     let x1 = (b.x - a.x).to_f32() / sub
