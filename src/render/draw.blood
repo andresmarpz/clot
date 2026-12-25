@@ -582,6 +582,18 @@ priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library
     if keep { before = pictures.take(camera, o.w, o.h, fine, dive) }
     // Else one that is about to go gives its memory, all of which is then drawn again.
     if keep && before is .None { before = pictures.spare(o.w, o.h, fine) }
+    // One picture without names asks nothing of the depths, and is made a strip at a time.
+    if pictures.off && !named {
+        let sky = if hour.flat { Vec.filled(h, hour.backdrop) } else { hour.behind(a.camera, h) }
+        let glass: Vec<clot.mesh.Mesh> = [d.far_first(a.camera, clot.raster.all_near())]
+        let made = clot.raster.once(w, h, fine, sky, d.quads, glass, l.textures, camera, !hour.flat, sun, dive)
+        steps.done("draw")
+        let small = std.mem.replace(mut made.canvas, clot.picture.Canvas.new(0, 0, 0))
+        let n = Names { spots: [], outside: [], covered: [], strange: [] }
+        let out = tell(o, s, l, d, dark, a, n, font, made.blank, mut small)
+        steps.done("names")
+        return (move small, move out)
+    }
     let within = clot.dirty.everything(w, h, clot.repaint.ROWS)
     let near = clot.raster.all_near()
     let big = clot.raster.Sheet.dark(0, 0)

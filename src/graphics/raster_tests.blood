@@ -309,3 +309,50 @@ test "a box that the picture of the sun covers in an area may cover it" {
     assert yes > 10
 }
 
+
+test "a picture drawn a band at a time is that of the whole sheet, byte for byte" {
+    provide { std.tasks.PoolTasks } {
+        let textures: Vec<clot.picture.Texture> = [plain(RED), plain(128 << 24 | 0xff00), plain(0xffffffff)]
+        let camera = math.Mat4.perspective_rh_zo(1.2, 1.5, 0.1, 100.0)
+        let solid: Vec<clot.quad.Quad> = []
+        let clear: Vec<clot.quad.Quad> = []
+        for i in 0u64..60 {
+            let x = (i * 37 % 19).to_f32() / 4.0 - 2.5
+            let y = (i * 23 % 17).to_f32() / 4.0 - 2.5
+            let z = -2.0 - (i * 11 % 13).to_f32() / 3.0
+            let q = wall(x, y, x + 1.3, y + 1.1, z, if i % 3 == 0 { 2 } else { 0 })
+            if i % 4 == 1 {
+                q.texture = 1
+                q.kind = if i % 8 == 1 { .Water } else { .Clear }
+                clear.push(q)
+            } else {
+                solid.push(q)
+            }
+        }
+        for water in [Option<u32>.None, .Some(0xffaa5500)] {
+            for fine in [1u64, 2, 4] {
+                // Not a whole number of bands.
+                let w = 60 * fine
+                let h = 41 * fine
+                let sky: Vec<u32> = []
+                for y in 0..h { sky.push(0xff000000 | y.to_u32()) }
+                let s = Sheet.new(w, h, SKY)
+                s.back(sky.clone())
+                let under: Vec<Vec<clot.quad.Quad>> = [solid.clone()]
+                let over: Vec<Vec<clot.quad.Quad>> = [clear.clone()]
+                let all = clot.dirty.everything(w, h, ROWS)
+                draw_in(mut s, under, textures, camera, false, no_sun(), true, all, all_near())
+                draw_in(mut s, over, textures, camera, false, no_sun(), false, all, all_near())
+                if water is .Some(of) { dive(mut s, Lens.of(camera, false), of, all) }
+                let whole = shrink(s, fine)
+                let under2: Vec<Vec<clot.quad.Quad>> = [solid.clone()]
+                let over2: Vec<Vec<clot.quad.Quad>> = [clear.clone()]
+                let made = once(w, h, fine, sky, under2, over2, textures, camera, false, no_sun(), water)
+                assert made.canvas.colour == whole.colour && !made.blank && s.written() > 0
+            }
+        }
+        let none: Vec<Vec<clot.quad.Quad>> = []
+        let empty: Vec<Vec<clot.quad.Quad>> = []
+        assert once(8, 8, 2, Vec.filled(8, SKY), none, empty, textures, camera, false, no_sun(), .None).blank
+    }
+}

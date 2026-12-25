@@ -477,15 +477,17 @@ pub fn dive(mut s: Sheet, l: Lens, water: u32, within: clot.dirty.Region) needs 
     let w = s.w
     let h = s.h
     std.tasks.par_for_chunks_mut(mut s.bands, 1) { number, mut some =>
-        for b in mut some {
-            for r in within.bands[number] {
-                for y in r[1]..r[3] {
-                    for x in r[0]..r[2] {
-                        let i = (y - b.top).to_u64() * w + x.to_u64()
-                        let way = step_of(l.ahead(b.depth[i]) * l.aslant(w, h, x, y))
-                        b.colour[i] = clot.picture.mix(b.colour[i], light_of(water, l.glow[way]), l.keep[way])
-                    }
-                }
+        for b in mut some { dive_in(mut b, within.bands[number], w, h, l, water) }
+    }
+}
+
+priv fn dive_in(mut b: Band, areas: Vec<[i64; 4]>, w: u64, h: u64, l: Lens, water: u32) {
+    for r in areas {
+        for y in r[1]..r[3] {
+            for x in r[0]..r[2] {
+                let i = (y - b.top).to_u64() * w + x.to_u64()
+                let way = step_of(l.ahead(b.depth[i]) * l.aslant(w, h, x, y))
+                b.colour[i] = clot.picture.mix(b.colour[i], light_of(water, l.glow[way]), l.keep[way])
             }
         }
     }
@@ -1101,42 +1103,91 @@ pub fn draw_in<L: clot.mesh.Faces>(mut s: Sheet, lists: Vec<L>, textures: [clot.
     let ready = batches(lists, all, h, screen, [0, 0, w.to_i64(), h.to_i64()], near_by)
     if ready.len() == 0 { return }
     std.tasks.par_for_chunks_mut(mut s.bands, 1) { number, mut some =>
-        for band in mut some {
-            let veil = Veil.new(w)
-            // What is looked through comes after the solid faces, and most of it may lie behind those.
-            if !solid { std.slice.fill(mut veil.fresh.view_of_mut(), 1) }
-            let desk = Desk.new()
-            for clip in within.bands[number] {
-                for turn in 0..ready.len() {
-                    let b = ready[if solid { ready.len() - 1 - turn } else { turn }]
-                    let from = b.begins[number].to_u64()
-                    let to = b.begins[number + 1].to_u64()
-                    for k in from..to {
-                        let shard = b.shards[b.order[if solid { to - 1 - (k - from) } else { k }].to_u64()]
-                        if shard.right.to_i64() < clip[0] || shard.left.to_i64() >= clip[2] || shard.end.to_i64() < clip[1] || shard.top.to_i64() >= clip[3] { continue }
-                        // Only what is in the clip counts for what hides it.
-                        shard.left = std.num.max(shard.left, clip[0].to_i32())
-                        shard.right = std.num.min(shard.right, clip[2].to_i32() - 1)
-                        shard.top = std.num.max(shard.top, clip[1].to_i32())
-                        shard.end = std.num.min(shard.end, clip[3].to_i32() - 1)
-                        if veil.hides(band, w, shard) { continue }
-                        let q = lists[b.list].quad(shard.quad.to_u64())
-                        desk.lay(q, screen, lit, sun)
-                        if desk.spots.len() < 3 { continue }
-                        let t = textures[q.texture]
-                        let skin = Skin { light: q.light, kind: q.kind, sun: q.sun }
-                        let before = band.written
-                        for i in 2..desk.spots.len() {
-                            triangle(mut band, w, h, lens, desk.spots[0], desk.spots[i - 1], desk.spots[i], t, skin, false, lit, sun, solid, clip)
-                            // The far side of water is not seen, but it says where the water ends.
-                            if q.kind == .Water { triangle(mut band, w, h, lens, desk.spots[0], desk.spots[i], desk.spots[i - 1], t, skin, true, lit, sun, false, clip) }
-                        }
-                        if solid { veil.drew(band, shard, band.written - before) }
-                    }
+        for band in mut some { paint(mut band, number, within.bands[number], w, h, lists, ready, textures, lens, screen, lit, sun, solid) }
+    }
+}
+
+/// Draws what is ready for a band into it, in some areas of the band.
+priv fn paint<L: clot.mesh.Faces>(mut band: Band, number: u64, areas: Vec<[i64; 4]>, w: u64, h: u64, lists: Vec<L>, ready: Vec<Batch>, textures: [clot.picture.Texture], lens: Lens, screen: Screen, lit: bool, sun: Sun, solid: bool) {
+    let veil = Veil.new(w)
+    // What is looked through comes after the solid faces, and most of it may lie behind those.
+    if !solid { std.slice.fill(mut veil.fresh.view_of_mut(), 1) }
+    let desk = Desk.new()
+    for clip in areas {
+        for turn in 0..ready.len() {
+            let b = ready[if solid { ready.len() - 1 - turn } else { turn }]
+            let from = b.begins[number].to_u64()
+            let to = b.begins[number + 1].to_u64()
+            for k in from..to {
+                let shard = b.shards[b.order[if solid { to - 1 - (k - from) } else { k }].to_u64()]
+                if shard.right.to_i64() < clip[0] || shard.left.to_i64() >= clip[2] || shard.end.to_i64() < clip[1] || shard.top.to_i64() >= clip[3] { continue }
+                // Only what is in the clip counts for what hides it.
+                shard.left = std.num.max(shard.left, clip[0].to_i32())
+                shard.right = std.num.min(shard.right, clip[2].to_i32() - 1)
+                shard.top = std.num.max(shard.top, clip[1].to_i32())
+                shard.end = std.num.min(shard.end, clip[3].to_i32() - 1)
+                if veil.hides(band, w, shard) { continue }
+                let q = lists[b.list].quad(shard.quad.to_u64())
+                desk.lay(q, screen, lit, sun)
+                if desk.spots.len() < 3 { continue }
+                let t = textures[q.texture]
+                let skin = Skin { light: q.light, kind: q.kind, sun: q.sun }
+                let before = band.written
+                for i in 2..desk.spots.len() {
+                    triangle(mut band, w, h, lens, desk.spots[0], desk.spots[i - 1], desk.spots[i], t, skin, false, lit, sun, solid, clip)
+                    // The far side of water is not seen, but it says where the water ends.
+                    if q.kind == .Water { triangle(mut band, w, h, lens, desk.spots[0], desk.spots[i], desk.spots[i - 1], t, skin, true, lit, sun, false, clip) }
                 }
+                if solid { veil.drew(band, shard, band.written - before) }
             }
         }
     }
+}
+
+/// A picture of which only the shrunk form is wanted, and no depths afterwards.
+pub struct Once {
+    pub canvas: clot.picture.Canvas
+    /// Whether nothing at all was drawn.
+    pub blank: bool
+}
+
+/// What `Sheet.new`, `back` with `sky` (a colour for each row), `draw_in` of the solid lists and then of the others,
+/// `dive` and `shrink` make, byte for byte, but one band at a time from the first step to the last. So there are only as
+/// many large bands as cores, not all of them at once: of 3200 x 1800 they are 46 MB.
+pub fn once<L: clot.mesh.Faces>(w: u64, h: u64, fine: u64, sky: Vec<u32>, solid: Vec<L>, clear: Vec<L>, textures: [clot.picture.Texture], camera: math.Mat4, lit: bool, sun: Sun, water: Option<u32>) -> Once needs { std.tasks.Tasks } {
+    let lens = Lens.of(camera, lit)
+    let screen = Screen.of(camera, w, h)
+    let whole: [i64; 4] = [0, 0, w.to_i64(), h.to_i64()]
+    let first: Vec<u64> = []
+    for i in 0..solid.len() { first.push(i) }
+    let then: Vec<u64> = []
+    for i in 0..clear.len() { then.push(i) }
+    let under = batches(solid, first, h, screen, whole, all_near())
+    let over = batches(clear, then, h, screen, whole, all_near())
+    let numbers: Vec<u64> = []
+    for i in 0..(h + ROWS - 1) / ROWS { numbers.push(i) }
+    let tables = Tables.new(fine)
+    let done = std.tasks.par_map_dynamic(numbers, 1) { number =>
+        let top = number * ROWS
+        let rows = std.num.min(ROWS, h - top)
+        let colour: Vec<u32> = Vec.with_capacity(rows * w)
+        for y in top..top + rows { for _ in 0..w { colour.push(sky[y]) } }
+        let band = Band { top: top.to_i64(), colour: move colour, depth: Vec.filled(rows * w, 0.0), written: 0 }
+        let areas: Vec<[i64; 4]> = [[0, band.top, w.to_i64(), band.top + rows.to_i64()]]
+        paint(mut band, number, areas, w, h, solid, under, textures, lens, screen, lit, sun, true)
+        paint(mut band, number, areas, w, h, clear, over, textures, lens, screen, lit, sun, false)
+        if water is .Some(of) { dive_in(mut band, areas, w, h, lens, of) }
+        let part: Vec<u32> = Vec.filled(w / fine * (rows / fine), 0)
+        shrink_band(band, w, fine, mut part.view_of_mut(), w / fine, areas, tables)
+        (move part, band.written == 0)
+    }
+    let colour: Vec<u32> = Vec.with_capacity(w / fine * (h / fine))
+    let blank = true
+    for d in done {
+        colour.append_cloned(d.0)
+        blank = blank && d.1
+    }
+    Once { canvas: clot.picture.Canvas { w: w / fine, h: h / fine, colour: move colour }, blank }
 }
 
 /// A picture `n` times smaller each way. Colours are mixed as light, not as the numbers in the file. `ROWS` can be divided by
@@ -1149,33 +1200,48 @@ pub fn shrink(s: Sheet, n: u64) -> clot.picture.Canvas needs { std.tasks.Tasks }
 
 /// The same for a region only, into a picture that has the rest. The rectangles have to begin and end at multiples of `n`.
 pub fn shrink_into(s: Sheet, n: u64, mut out: clot.picture.Canvas, within: clot.dirty.Region) needs { std.tasks.Tasks } {
+    let tables = Tables.new(n)
+    let wide = out.w
+    std.tasks.par_for_chunks_mut(mut out.colour, wide * (ROWS / n)) { number, mut part => shrink_band(s.bands[number], s.w, n, mut part, wide, within.bands[number], tables) }
+}
+
+/// Between colours as numbers and as light, for `shrink`.
+struct Tables {
+    light: Vec<f32>
+    back: Vec<u32>
+    /// What brings a sum of so many lights to a place in `back`.
+    scale: f32
+}
+
+priv fn Tables.new(n: u64) -> Tables {
     let light: Vec<f32> = []
     for i in 0u64..256 { light.push(color.from_srgb_u8(i.to_u8())) }
     let back: Vec<u32> = []
     for i in 0u64..=4096 { back.push(color.to_srgb_u8(i.to_f32() / 4096.0).to_u32()) }
-    let scale = 4096.0 / (n * n).to_f32()
-    let wide = out.w
-    std.tasks.par_for_chunks_mut(mut out.colour, wide * (ROWS / n)) { number, mut part =>
-        let from = s.bands[number].colour.view_of()
-        let top = number * (ROWS / n)
-        for part_of in within.bands[number] {
-            let left = part_of[0].to_u64() / n
-            let right = part_of[2].to_u64() / n
-            for y in part_of[1].to_u64() / n - top..part_of[3].to_u64() / n - top {
-                for x in left..right {
-                    let r: f32 = 0.0
-                    let g: f32 = 0.0
-                    let b: f32 = 0.0
-                    for j in 0..n {
-                        for i in 0..n {
-                            let p = from[(y * n + j) * s.w + x * n + i]
-                            r += light[(p & 255).to_u64()]
-                            g += light[((p >> 8) & 255).to_u64()]
-                            b += light[((p >> 16) & 255).to_u64()]
-                        }
+    Tables { light: move light, back: move back, scale: 4096.0 / (n * n).to_f32() }
+}
+
+/// Shrinks some areas of a band into its rows of the picture, which are `wide`.
+priv fn shrink_band(band: Band, w: u64, n: u64, mut part: [u32], wide: u64, areas: Vec<[i64; 4]>, t: Tables) {
+    let from = band.colour.view_of()
+    let top = band.top.to_u64() / n
+    for part_of in areas {
+        let left = part_of[0].to_u64() / n
+        let right = part_of[2].to_u64() / n
+        for y in part_of[1].to_u64() / n - top..part_of[3].to_u64() / n - top {
+            for x in left..right {
+                let r: f32 = 0.0
+                let g: f32 = 0.0
+                let b: f32 = 0.0
+                for j in 0..n {
+                    for i in 0..n {
+                        let p = from[(y * n + j) * w + x * n + i]
+                        r += t.light[(p & 255).to_u64()]
+                        g += t.light[((p >> 8) & 255).to_u64()]
+                        b += t.light[((p >> 16) & 255).to_u64()]
                     }
-                    part[y * wide + x] = 0xff000000 | back[(r * scale + 0.5).to_u64()] | back[(g * scale + 0.5).to_u64()] << 8 | back[(b * scale + 0.5).to_u64()] << 16
                 }
+                part[y * wide + x] = 0xff000000 | t.back[(r * t.scale + 0.5).to_u64()] | t.back[(g * t.scale + 0.5).to_u64()] << 8 | t.back[(b * t.scale + 0.5).to_u64()] << 16
             }
         }
     }
