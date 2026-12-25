@@ -165,8 +165,9 @@ priv fn call(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> Answer
     fail bad("there is no tool $name")
 }
 
-/// The result of a call as JSON. What goes wrong in a tool is an answer too: the agent can do better the next time.
-priv fn called(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks, clot.gpu.Screen } {
+/// The message with the result of a call. What goes wrong in a tool is an answer too: the agent can do better the next
+/// time. It is written into one string from the start, as a picture makes it long.
+priv fn called(mut s: clot.studio.Studio, id: str, name: str, c: std.json.Cursor) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks, clot.gpu.Screen } {
     let failed = false
     let a = call(mut s, name, c) catch {
         clot.Bad { why } => {
@@ -191,13 +192,15 @@ priv fn called(mut s: clot.studio.Studio, name: str, c: std.json.Cursor) -> str 
         }
     }
     a.text.push("\n${s.pointed()}")
-    let out = "{\"content\":["
+    let out: str = ""
+    out.reserve(a.picture.len() / 3 * 4 + a.text.len() * 2 + 256)
+    out.push("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"content\":[")
     if a.picture.len() > 0 {
         out.push("{\"type\":\"image\",\"data\":\"")
         std.enc.push_base64(mut out, a.picture, a.picture.len(), .Standard)
         out.push("\",\"mimeType\":\"image/png\"},")
     }
-    out.push("{\"type\":\"text\",\"text\":${quote(a.text.trim())}}]${if failed { ",\"isError\":true" } else { "" }}}")
+    out.push("{\"type\":\"text\",\"text\":${quote(a.text.trim())}}]${if failed { ",\"isError\":true" } else { "" }}}}")
     out
 }
 
@@ -224,7 +227,7 @@ pub fn reply(mut s: clot.studio.Studio, line: [u8]) -> Option<str> needs { std.s
         } else if method == "tools/call" {
             let p = c.field("params")?
             let none = std.json.Cursor.new(std.bytes.of_str("{}"))
-            result = called(mut s, p.field("name")?.as_str()?, p.opt_field("arguments")? ?? none)
+            return .Some(called(mut s, id, p.field("name")?.as_str()?, p.opt_field("arguments")? ?? none))
         } else {
             return .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32601,\"message\":${quote("there is no method $method")}}}")
         }
@@ -244,7 +247,11 @@ pub fn serve(desk: std.sync.Shared<std.sync.Mutex<clot.live.Desk>>, waker: Optio
             d.studio.seen = d.guests > 0
             reply(mut d.studio, line)
         }
-        if answer is .Some(out) { std.sys.Stdio.write_out("$out\n")? }
+        if answer is .Some(out) {
+            // Not copied for its end, as a picture makes it long.
+            std.sys.Stdio.write_out(std.bytes.of_str(out))?
+            std.sys.Stdio.write_out("\n")?
+        }
         if waker is .Some(w) { w.wake() }
         // The card takes a while to wake up. That is done while the agent still thinks about its first step.
         if first {
