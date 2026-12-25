@@ -497,7 +497,7 @@ pub fn Held.ready(mut h: Held, o: clot.options.Options, mut l: clot.bake.Library
 
 /// One picture of a scene from what is held of it.
 pub fn compose(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library, mut held: Held, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
-    paint(o, s, l, held.drawing, held.sun, held.dark, mut held.pictures, mut held.fits, font, mut steps)?
+    paint(o, s, l, mut held.drawing, held.sun, held.dark, mut held.pictures, mut held.fits, font, mut steps)?
 }
 
 /// Where the eye is, and what the names and numbers of a picture need.
@@ -568,7 +568,7 @@ priv fn dived(s: clot.scene.Scene, l: clot.bake.Library, d: clot.scene.Drawing, 
     .None
 }
 
-priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library, d: clot.scene.Drawing, sun: clot.raster.Sun, dark: Vec<[i64; 3]>, mut pictures: clot.repaint.Pictures, mut fits: Fits, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
+priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library, mut d: clot.scene.Drawing, sun: clot.raster.Sun, dark: Vec<[i64; 3]>, mut pictures: clot.repaint.Pictures, mut fits: Fits, font: Option<clot.font.Font>, mut steps: clot.steps.Steps) -> (clot.picture.Canvas, str) needs { std.tasks.Tasks } fails { clot.Bad, clot.assets.Error } {
     let hour = hour_of(o)
     let a = aim(o, s, d, mut fits, font)?
     let fine = o.fine ?? FINE
@@ -587,6 +587,8 @@ priv fn paint(o: clot.options.Options, s: clot.scene.Scene, l: clot.bake.Library
     if pictures.off && !named {
         let sky = if hour.flat { Vec.filled(h, hour.backdrop) } else { hour.behind(a.camera, h) }
         let glass: Vec<clot.mesh.Mesh> = [d.far_first(a.camera, clot.raster.all_near())]
+        // They are all in that list now, and nobody draws the parts again.
+        d.panes = []
         let made = clot.raster.once(w, h, fine, sky, d.quads, glass, l.textures, camera, !hour.flat, sun, dive)
         steps.done("draw")
         let small = std.mem.replace(mut made.canvas, clot.picture.Canvas.new(0, 0, 0))
