@@ -751,25 +751,53 @@ priv fn Field.fall(f: Field) -> Vec<u8> {
     let level: Vec<u8> = Vec.filled(f.cells.len(), 0)
     // The lowest cell of each column that has the whole light of the sky.
     let foot: Vec<u64> = Vec.filled(layer, f.size[1])
-    let open: Vec<bool> = Vec.filled(layer, true)
+    // What a column gives to the next layer: 15, or 0 once something stopped it.
+    let open: Vec<u8> = Vec.filled(layer, 15)
+    let wide = f.size[0]
     let y = f.size[1] - 1
-    // Layer by layer, as the grid lies in memory.
+    // Layer by layer, as the grid lies in memory, and row by row: most rows are open air as far as the sky reaches, and
+    // are copied whole.
     while y > 1 {
         y -= 1
         let any = false
-        for c in 0..layer {
-            if !open[c] { continue }
-            let i = y * layer + c
-            if f.stops_sky(i, y) {
-                open[c] = false
-                continue
+        for z in 0..f.size[2] {
+            let first = z * wide
+            let at = y * layer + first
+            // Whether a column of the row is still open, and whether one of these meets anything but air (0), here or
+            // just above. Air below air stops nothing.
+            let still: u8 = 0
+            let met: u16 = 1
+            if f.cells.high.len() == 0 {
+                let row = open.view_of()[first..first + wide]
+                let me = f.cells.low.view_of()[at..at + wide]
+                let over = f.cells.low.view_of()[at + layer..at + layer + wide]
+                met = 0
+                for k in 0..row.len() {
+                    still |= row[k]
+                    met |= if row[k] != 0 { me[k] | over[k] } else { 0 }
+                }
+                if still == 0 { continue }
             }
-            level[i] = 15
-            foot[c] = y
+            if met != 0 {
+                still = 0
+                for c in first..first + wide {
+                    if open[c] == 0 { continue }
+                    if f.stops_sky(y * layer + c, y) {
+                        open[c] = 0
+                        if y + 2 < f.size[1] { foot[c] = y + 1 }
+                    } else {
+                        still = 15
+                    }
+                }
+            }
+            if still == 0 { continue }
             any = true
+            let _ = std.slice.copy_from(mut level.slice_mut(at, at + wide), open.view_of()[first..first + wide])
         }
         if !any { break }
     }
+    // What nothing stopped reaches the lowest layer.
+    for c in 0..layer { if open[c] != 0 { foot[c] = 1 } }
     let queue: Vec<u32> = []
     for z in 1..f.size[2] - 1 {
         for x in 1..f.size[0] - 1 {
