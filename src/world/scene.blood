@@ -78,6 +78,12 @@ pub struct Drawing {
     pub high: [i64; 3]
     /// Corners of blocks and entities: no part of the drawing lies outside of what they span, but for a rim of some models.
     pub outline: Vec<math.Vec3>
+    /// The number of the drawing in which the outline became what it is, so that who fitted something to it knows when
+    /// to do it again.
+    pub shaped: u64
+    /// Where in `outline` each line of corners along x ends, so that after an edit only lines beside a change are made
+    /// anew. What follows the last one are the entities.
+    priv lines: Vec<u64>
     /// For each column of the build, along x and then z, the lowest layer with something to see and the one after the
     /// highest: what `outline` is made of, so that after an edit only few columns are looked through again.
     priv columns: Vec<[u32; 2]>
@@ -99,7 +105,7 @@ const DEEP: u64 = 16
 /// The box around nothing.
 const NO_BOX: ([i64; 3], [i64; 3]) = ([std.i64.MAX, std.i64.MAX, std.i64.MAX], [0, 0, 0])
 
-pub fn nothing_drawn() -> Drawing { Drawing { quads: [], panes: [], stamps: [], boxes: [], water: .None, origin: [0, 0, 0], size: [0, 0, 0], low: [0, 0, 0], high: [0, 0, 0], outline: [], columns: [], gone: [], anew: false } }
+pub fn nothing_drawn() -> Drawing { Drawing { quads: [], panes: [], stamps: [], boxes: [], water: .None, origin: [0, 0, 0], size: [0, 0, 0], low: [0, 0, 0], high: [0, 0, 0], outline: [], shaped: 0, lines: [], columns: [], gone: [], anew: false } }
 
 /// How many faces can be looked through.
 pub fn Drawing.clear(d: Drawing) -> u64 {
@@ -437,8 +443,9 @@ priv fn Scene.highest(s: Scene, seen: Vec<bool>, x: i64, z: i64, a: i64, top: i6
 
 /// The lowest and the highest layer with something to see in each column below `top`. `had` are those of the drawing
 /// before, of a build of the size `was`, and `changed` the rows of the grid that are others since then. Without `had` all
-/// columns are looked through, a line by a core.
-priv fn Scene.columns(s: Scene, top: i64, move had: Vec<[u32; 2]>, was: [u64; 3], changed: Vec<bool>) -> Vec<[u32; 2]> needs { std.tasks.Tasks } {
+/// columns are looked through, a line by a core. In a build of the same size, `moved` gets which lines along x have a
+/// column that is another one now.
+priv fn Scene.columns(s: Scene, top: i64, move had: Vec<[u32; 2]>, was: [u64; 3], changed: Vec<bool>, mut moved: Vec<bool>) -> Vec<[u32; 2]> needs { std.tasks.Tasks } {
     let seen: Vec<bool> = []
     for shape in s.shapes { seen.push(!(shape.known is .Air | .Invisible) || !(shape.fluid is .None)) }
     if had.len() == 0 {
@@ -481,6 +488,7 @@ priv fn Scene.columns(s: Scene, top: i64, move had: Vec<[u32; 2]>, was: [u64; 3]
             }
             while a < top && !seen[s.at(x, a, z).to_u64()] { a += 1 }
             if a >= top {
+                if same && old[0] < old[1] { moved[z.to_u64()] = true }
                 out[n] = BARE
                 continue
             }
@@ -494,45 +502,93 @@ priv fn Scene.columns(s: Scene, top: i64, move had: Vec<[u32; 2]>, was: [u64; 3]
                     b = next
                 }
             }
-            out[n] = [a.to_u32(), (b + 1).to_u32()]
+            let now: [u32; 2] = [a.to_u32(), (b + 1).to_u32()]
+            if same && now != old { moved[z.to_u64()] = true }
+            out[n] = now
         }
     }
     move out
 }
 
-/// The corners of the lowest and the highest block of each column, and those of the entities. For the camera: a box around a
-/// house with a roof is mostly air. A corner that columns beside each other share is there once, as the camera only asks
-/// which lie farthest out.
-priv fn outline(s: Scene, columns: Vec<[u32; 2]>, low: [i64; 3], high: [i64; 3]) -> Vec<math.Vec3> {
-    let out: Vec<math.Vec3> = []
+/// The corners of the lowest and the highest block of each column that lie on one line along x, between the columns
+/// north and south of it. A corner that columns beside each other share is there once, as the camera only asks which lie
+/// farthest out.
+priv fn Scene.line(s: Scene, columns: Vec<[u32; 2]>, z: u64, mut out: Vec<math.Vec3>) {
     let wide = s.size[0]
     let deep = s.size[2]
     let heights: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
     // By the corners of the columns, each with up to four of them around it.
-    for z in 0..deep + 1 {
-        for x in 0..wide + 1 {
-            let n: u64 = 0
-            for k in (if z == 0 { 0 } else { z - 1 })..std.num.min(z + 1, deep) {
-                for i in (if x == 0 { 0 } else { x - 1 })..std.num.min(x + 1, wide) {
-                    let c = columns[k * wide + i]
-                    if c[0] >= c[1] { continue }
-                    for y in [c[0], c[1]] {
-                        let have = false
-                        for m in 0..n { have = have || heights[m] == y }
-                        if have { continue }
-                        heights[n] = y
-                        n += 1
-                        out.push(math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32()))
-                    }
+    for x in 0..wide + 1 {
+        let n: u64 = 0
+        for k in (if z == 0 { 0 } else { z - 1 })..std.num.min(z + 1, deep) {
+            for i in (if x == 0 { 0 } else { x - 1 })..std.num.min(x + 1, wide) {
+                let c = columns[k * wide + i]
+                if c[0] >= c[1] { continue }
+                for y in [c[0], c[1]] {
+                    let have = false
+                    for m in 0..n { have = have || heights[m] == y }
+                    if have { continue }
+                    heights[n] = y
+                    n += 1
+                    out.push(math.Vec3.new(x.to_f32(), y.to_f32(), z.to_f32()))
                 }
             }
         }
     }
+}
+
+/// What the outline ends with: the corners of the entities, or those of the box of all blocks if there is nothing else.
+priv fn Scene.tail(s: Scene, solid: u64, low: [i64; 3], high: [i64; 3]) -> Vec<math.Vec3> {
+    let out: Vec<math.Vec3> = []
     for b in s.beings {
         if s.shows(b) { for f in b.faces { for i in 0u64..4 { out.push(f.corners[i].at) } } }
     }
-    if out.len() == 0 { for p in [low, high] { out.push(math.Vec3.new(p[0].to_f32(), p[1].to_f32(), p[2].to_f32())) } }
+    if solid == 0 && out.len() == 0 { for p in [low, high] { out.push(math.Vec3.new(p[0].to_f32(), p[1].to_f32(), p[2].to_f32())) } }
     out
+}
+
+/// Makes the outline, which is for the camera: a box around a house with a roof is mostly air. `had`, `ends` and `shaped`
+/// are those of the drawing before, and `moved` says which lines of columns are others since then, empty if all are to be
+/// made. Lines beside no such one are kept, and if nothing at all is another one, so is the number.
+priv fn Drawing.frame(mut d: Drawing, s: Scene, moved: Vec<bool>, move had: Vec<math.Vec3>, move ends: Vec<u64>, shaped: u64, number: u64) {
+    let deep = s.size[2]
+    let again: Vec<bool> = []
+    let same = moved.len() == deep && ends.len() == deep + 1
+    let any = !same
+    for z in 0..deep + 1 {
+        let redo = !same || z < deep && moved[z] || z > 0 && moved[z - 1]
+        any = any || redo
+        again.push(redo)
+    }
+    if !any {
+        let solid = ends[deep]
+        if had[solid..had.len()] == s.tail(solid, d.low, d.high).view_of() {
+            d.outline = move had
+            d.lines = move ends
+            d.shaped = shaped
+            return
+        }
+    }
+    let out: Vec<math.Vec3> = Vec.with_capacity(had.len())
+    let lines: Vec<u64> = Vec.with_capacity(deep + 1)
+    for z in 0..deep + 1 {
+        if again[z] { s.line(d.columns, z, mut out) } else { for i in (if z == 0 { 0 } else { ends[z - 1] })..ends[z] { out.push(had[i]) } }
+        lines.push(out.len())
+    }
+    out.append_cloned(s.tail(out.len(), d.low, d.high))
+    d.outline = move out
+    d.lines = move lines
+    d.shaped = number
+}
+
+/// The outline of these columns, made from nothing.
+priv fn outline(s: Scene, columns: Vec<[u32; 2]>, low: [i64; 3], high: [i64; 3]) -> Vec<math.Vec3> {
+    let d = nothing_drawn()
+    d.columns = columns.clone()
+    d.low = low
+    d.high = high
+    d.frame(s, [], [], [], 0, 0)
+    std.mem.replace(mut d.outline, [])
 }
 
 @inline
@@ -868,6 +924,9 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
     let old: Vec<bool> = []
     let was = d.size
     let columns = std.mem.replace(mut d.columns, [])
+    let had = std.mem.replace(mut d.outline, [])
+    let ends = std.mem.replace(mut d.lines, [])
+    let shaped = d.shaped
     if d.quads.len() > 0 && d.origin == s.origin && across_of(d.size) > 0 {
         if changed is .Some(rows) {
             old = rows.clone()
@@ -933,6 +992,8 @@ pub fn Scene.draw_over(s: Scene, mut l: clot.bake.Library, light: clot.light.Fie
     d.low = all.0
     d.high = all.1
     d.water = water
-    d.columns = s.columns(std.num.max(top, 0), if d.anew { [] } else { move columns }, was, old)
-    d.outline = outline(s, d.columns, d.low, d.high)
+    let moved: Vec<bool> = Vec.filled(s.size[2], false)
+    d.columns = s.columns(std.num.max(top, 0), if d.anew { [] } else { move columns }, was, old, mut moved)
+    if d.anew || was != s.size { moved = [] }
+    d.frame(s, moved, move had, move ends, shaped, number)
 }

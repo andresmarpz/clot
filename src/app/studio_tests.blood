@@ -887,3 +887,25 @@ test "after edits that grow the box, all is that of a build drawn from nothing" 
         }
     }
 }
+
+/// An edit often leaves the outline as it was, or changes few of its lines, and then the camera is kept or fitted again.
+test "after edits that do and don't move the camera the picture is that of a build drawn from nothing" {
+    provide { clot.gpu.Nowhere, std.tasks.PoolTasks } {
+        let steps = clot.steps.Steps.new()
+        let args: Vec<str> = ["--size", "120x90", "--fine", "1", "--view", "south-east,north-west"]
+        let s = studio()?
+        s.edit("fill 0..30,0,0..30 stone\nfill 0,9,0 stone\nfill 30,9,30 stone\nfill 30,9,0 stone\nfill 0,9,30 stone")?
+        let _ = s.look(args, mut steps)?
+        // Inside: nothing of the outline, then lines of it but not its ends, then its ends, and back.
+        for line in ["fill 15,0,15 oak_planks", "fill 15,1..3,15 stone", "fill 15,1..3,15 air", "fill 12..18,0,12..18 air", "fill 30,10..20,30 stone", "undo", "fill 0..30,0,30 air", "fill 0..30,0,7 air", "undo", "fill 30,9,30 air"] {
+            s.edit(line)?
+            let t = studio()?
+            t.build = s.build.clone()
+            t.change = 2
+            let mine = s.look(args, mut steps)?
+            let fresh = t.look(args, mut steps)?
+            assert mine.0.colour == fresh.0.colour && mine.1 == fresh.1
+            assert s.held.drawing.outline == t.held.drawing.outline
+        }
+    }
+}
