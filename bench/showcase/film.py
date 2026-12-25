@@ -251,37 +251,67 @@ def frame(im, shot, x, y, w):
     ImageDraw.Draw(im).rectangle((x - 1, y - 1, x + w, y + h), outline=LINE)
 
 
+def times(x):
+    """How many times as fast, as the film writes it."""
+    return f"{x:.1f}\u00d7" if x < 10 else f"{x:.0f}\u00d7"
+
+
+def ms(x):
+    return f"{x:.1f} ms" if x < 10 else f"{x:,.0f} ms"
+
+
 def race_page(r, n, t, seconds):
-    """The benchmark, as blood-lang.org shows its own: the whole track is the time of the other."""
-    tab, names = r["tabs"][n], [v["name"] for v in r["tabs"]]
-    rival, rows = tab["rival"], tab["rows"]
-    # Always the same build, not the best one.
-    head = next(v for v in rows if v[0] == r["headline"])
-    im = page("really fast", names, n, spring(t, 420), max(n - 1, 0))
-    x = head[2] / head[1]
-    w = stamp(im, (EDGE, 262), f"{x:.1f}×" if x < 10 else f"{x:.0f}×", 34)
-    text(im, (EDGE + w + 14, 262), "faster than", 32, GREY)
-    for k, s in enumerate([rival, *r["say"]]):
-        text(im, (EDGE, 312 + k * 50), s, 32, GREY)
-    text(im, (570, 262), r["what"], 30, DIM)
-    text(im, (780, 262), "Clot", 30, RED)
-    text(im, (1530 if len(rival) > 11 else 1590, 262), "Clot", 30, GREY, anchor="rs")
-    text(im, (1824, 262), rival, 30, GREY, anchor="rs")
-    step = min(92, 500 // len(rows))
-    for k, (label, mine, other) in enumerate(rows):
-        y, lost, m = 340 + k * step, mine > other, spring(t - 0.03 * k)
-        text(im, (570, y), label, 32)
-        bar(im, (780, y - 26), 400, 32, min(mine / other, 1.0) * m, seconds, k, clamp(4 * m * (1 - m)), lost)
-        x = mine / other if lost else other / mine
-        gain = (f"{x:.2f}" if x < 10 else f"{x:.0f}") + ("× slower" if lost else "× faster")
-        text(im, (1440, y), gain, 32, GREY if lost else RED, anchor="rs")
-        text(im, (1590, y), (f"{mine:.1f} ms" if mine < 10 else f"{mine:.0f} ms"), 32, anchor="rs")
-        text(im, (1824, y), f"{other:,.0f} ms", 32, GREY, anchor="rs")
-    for k, s in enumerate(tab.get("notes", r["notes"])):
-        text(im, (570, 858 + k * 42), s, 27, GREY)
+    """The benchmark in three steps: from zero to a picture, one edit, and then both for all builds."""
+    im = page("really fast", [v["name"] for v in r["parts"]] + ["all five builds"], n, spring(t, 420), max(n - 1, 0))
     text(im, (EDGE, 984), r["machine"], 28, DIM)
-    if r.get("draft"):
-        stamp(im, (EDGE, 1040), "DRAFT: OLD NUMBERS", 28)
+    if n == 2:
+        return all_page(im, r["all"], t)
+    part = r["parts"][n]
+    mine, (rival, other) = part["clot"], part["others"][0]
+    # The multiplier with the two times it comes from.
+    w = stamp(im, (EDGE, 262), times(other / mine), 34)
+    text(im, (EDGE + w + 14, 262), "faster", 32, GREY)
+    for k, s in enumerate(["means", f"{ms(mine)}", "instead of", f"{ms(other)}."]):
+        text(im, (EDGE, 312 + k * 50), s, 32, WHITE if k % 2 else GREY)
+    text(im, (570, 262), r["build"], 30, DIM)
+    text(im, (1500, 262), "time", 30, GREY, anchor="rs")
+    text(im, (1824, 262), "Clot is", 30, GREY, anchor="rs")
+    # A tool that takes far longer than the rest gets a bar that is cut, or the others couldn't be seen.
+    whole = part["others"][1][1]
+    for k, (label, x) in enumerate([("Clot", mine), *part["others"]]):
+        y, m = 350 + k * 106, spring(t - 0.03 * k)
+        text(im, (570, y), label, 34, RED if k == 0 else WHITE)
+        bar(im, (850, y - 30), 450, 40, min(x / whole, 1.0) * m, seconds, k, clamp(4 * m * (1 - m)), k > 0)
+        if x > whole:
+            ImageDraw.Draw(im).polygon([(1236, y + 14), (1252, y - 34), (1268, y - 34), (1252, y + 14)], fill=GROUND)
+        text(im, (1500, y), ms(x), 34, anchor="rs")
+        if k:
+            text(im, (1824, y), times(x / mine) + " faster", 34, RED, anchor="rs")
+    for k, s in enumerate(part["notes"]):
+        text(im, (570, 816 + k * 42), s, 27, GREY)
+    return im
+
+
+def all_page(im, r, t):
+    """All builds beside the closest rival, first from zero and then for an edit."""
+    for k, s in enumerate(["against", r["rival"] + ",", "the closest", "of the three."]):
+        text(im, (EDGE, 262 + k * 50), s, 32, WHITE if k == 1 else GREY)
+    for x, s in ((1230, r["heads"][0]), (1824, r["heads"][1])):
+        text(im, (x, 262), s, 30, WHITE, anchor="rs")
+    for x, s in ((930, "Clot"), (1080, r["rival"]), (1524, "Clot"), (1674, r["rival"])):
+        text(im, (x, 316), s, 22, RED if s == "Clot" else GREY, anchor="rs")
+    for k, (label, *both) in enumerate(r["rows"]):
+        y = 382 + k * 84
+        ImageDraw.Draw(im).line((570, y + 28, 1824, y + 28), fill=LINE)
+        text(im, (570, y), label, 32)
+        if t < 0.03 * k:
+            continue
+        for x, (mine, other) in zip((0, 594), (both[:2], both[2:])):
+            text(im, (930 + x, y), ms(mine), 32, anchor="rs")
+            text(im, (1080 + x, y), ms(other), 32, GREY, anchor="rs")
+            text(im, (1230 + x, y), times(other / mine), 34, RED, anchor="rs")
+    for k, s in enumerate(r["notes"]):
+        text(im, (570, 858 + k * 42), s, 27, GREY)
     return im
 
 

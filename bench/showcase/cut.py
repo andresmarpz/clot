@@ -365,19 +365,19 @@ class Cut:
         return look
 
     def chart(self, t, b):
+        """What is measured, then the multiplier with its two times, then the page."""
         r = self.race
         n, b = int(b // 8), b % 8
-        tab = r["tabs"][n]
-        _, mine, other = next(v for v in tab["rows"] if v[0] == r["headline"])
-        x = other / mine
-        x = f"{x:.1f}×" if x < 10 else f"{x:.0f}×"
-        s = b * BEAT
         if b < 2:
+            if n < 2:
+                part = r["parts"][n]
+                mine, (rival, other) = part["clot"], part["others"][0]
+                lines, say = (part["card"], part["say"]) if b < 1 else ([p.times(other / mine), "FASTER"], f"{p.ms(mine)} instead of {p.ms(other)} with {rival}, the closest.")
+            else:
+                lines, say = (["ALL FIVE", "BUILDS."], r["all"]["say"][0]) if b < 1 else (["FASTEST."], r["all"]["say"][1])
             o = Image.new("RGBA", (W, H))
-            look = self.word_shot(t, b, [x, "FASTER"], 1.0 if b < 1 else 0.0, much=0.03)
-            if b >= 0.5:
-                p.text(o, (W / 2, H - 42), f"than {tab['rival']} {' '.join(r['say'])}", 40, WHITE, anchor="ms")
-            return dict(look, over=o)
+            p.text(o, (W / 2, H - 42), say, 40, WHITE, anchor="ms")
+            return dict(self.word_shot(t, b, lines, 1.0 if b < 1 else 0.0, much=0.03), over=o)
         im = p.race_page(r, n, (b - 2) * BEAT, t)
         z = 1 + 0.02 * (b - 2) / 6
         q = (b - 2) * BEAT
