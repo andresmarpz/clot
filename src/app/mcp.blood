@@ -88,9 +88,9 @@ priv fn temp() -> str needs { std.sys.Env } {
     if std.os.windows() { std.os.env("TEMP") ?? "." } else { std.os.env("TMPDIR") ?? "/tmp" }
 }
 
-/// Writes the build for the window, if there is one.
+/// Writes the build for the window, if there is one. It is a copy that nobody keeps, so nothing waits for the disk.
 priv fn live(s: clot.studio.Studio) needs { std.sys.Clock, std.sys.Fs } fails { clot.Bad, std.sys.IoError } {
-    if s.live.len() > 0 && s.build.extent() is .Some(_) { write(s.live, s.bytes(now())?)? }
+    if s.live.len() > 0 && s.build.extent() is .Some(_) { std.sys.Fs.write_atomic(s.live, s.bytes(now())?)? }
 }
 
 priv fn opened(mut s: clot.studio.Studio, c: std.json.Cursor) -> Answer needs { std.tasks.Tasks, std.sys.Fs } fails { clot.Bad, clot.assets.Error, std.json.Bad, std.sys.IoError } {

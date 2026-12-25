@@ -2,7 +2,8 @@
 namespace clot.cli
 
 pub fn save(c: clot.picture.Canvas, path: str) needs { std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
-    std.sys.Fs.write(path, clot.png.encode(c))?
+    // Nobody sees half a picture, but none is worth the wait until the disk has it for good, as with `write`.
+    std.sys.Fs.write_atomic(path, clot.png.encode(c))?
 }
 
 /// All of the standard input as text.
